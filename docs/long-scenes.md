@@ -116,6 +116,7 @@ video 2 / -video 2        the same for a video in the media loader (it brings it
 audio 4 / -audio 4        the same for a sound in the media loader, by the loader's number
 pin audio 4 frame 48      on a shot: the loader's sound 4 anchored from that frame on
 copy audio 4              on a shot: sound 4 is that shot's sound, the recording itself (above the first shot: the whole take's)
+roll audio 4              on a shot: sound 4 runs along the take from there, each piece handed its own stretch as a reference (above the first shot: from the start)
 keystone on / off         on a shot: open the way shot 1 opened, or not
 pin image 3 first         on a shot: lock picture 3 onto its first frame (also last, or frame 48)
 ```

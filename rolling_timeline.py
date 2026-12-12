@@ -97,7 +97,10 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "ends": (p.get("ends") or "both") if kind == "bridge" else None,
                     "key_set": p.get("keystone") if kind == "shot" and i > 0 else None,
                     # {"audio": N, "from": "take" | "shot"}: the media loader's sound N is this piece's sound (see "copy")
-                    "copy": p.get("copy")})
+                    "copy": p.get("copy"),
+                    # [[loader sound index, "take" or the index of the shot it started on, its number]]: the sounds
+                    # this piece is handed a stretch of, not the whole (see "roll" in the run)
+                    "roll": p.get("roll")})
     if out[-1]["kind"] == "bridge":
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
@@ -1651,6 +1654,20 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 p["cps"], p["cat"] = {"waveform": torch.cat([quiet, snd["waveform"]], -1), "sample_rate": snd["sample_rate"]}, 0
                 p["cpid"] = [snd_key(snd), "shot", p["lead"]]
         p["snd"] = sound_slice(p["cps"], p["cat"], p["render"]) if p["cps"] is not None else None
+        # roll: a loader sound running along the take from the take's start or from the shot that named it. This
+        # piece is handed the stretch that goes with the frames it renders, its run-up and held frames included,
+        # in place of the whole sound: a plain reference, which the words say what to do with
+        p["rolled"] = {}
+        for j, o, n in ([] if image else p.get("roll") or ()):
+            o0 = 0 if o == "take" else starts[o] - pieces[o]["lead"]
+            if not refs or j >= len(refs["sounds"]):
+                raise ValueError(f"{p['name']}: roll audio {n}: the media loader has no such sound")
+            off = p["astart"] - o0
+            sl = sound_slice(refs["sounds"][j], off, p["render"])
+            if sl is None:
+                raise ValueError(f"{p['name']}: roll audio {n} has run out by here. Put -audio {n} on this piece's line "
+                                 "(or the shot before it), or load a longer sound")
+            p["rolled"][j] = (sl, off, n)
 
     ve = None
     if edit:
@@ -1825,6 +1842,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if p["media"] not in (None, "all"):
             got = [f"picture_{j + 1}" for j in p["pics"]] + ["video"] * p["video"] + [("audio", "audio_2")[k] for k in p["auds"]]
             row += f" | media: {', '.join(got) or 'none'}"
+        for j, (sl, off, n) in sorted((p.get("rolled") or {}).items()):
+            row += f" | audio {n} rolls along: its stretch from {ts(off)}"
         if p.get("copy") and p["cps"] is not None:
             row += f" | audio {p['copy']['audio']} is copied into it" + (", along the take" if p["copy"].get("from") == "take" else ", from its start")
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
@@ -1950,6 +1969,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if any(p["refs"]):   # the loader's videos (each with its paired sound or without) and sounds this piece is handed
             lo += ["loader", [[ref_ids["v"][v], ref_ids["t"][v] if v in p["refs"][1] else None] for v in p["refs"][0]],
                    [ref_ids["s"][j] for j in p["refs"][2]]]
+        if p.get("rolled"):   # which stretch of a rolling sound this piece is handed
+            lo += ["roll", [[j, off] for j, (_, off, _) in sorted(p["rolled"].items())]]
         if cond_tag:
             lo += ["cond", cond_tag]
         if p["cps"] is not None and p["snd"] is not None:  # the sound itself and which stretch of it this piece holds
@@ -2033,7 +2054,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         rv, rt, rs = p["refs"]
         videos = [refs["videos"][v] for v in rv] + ([video] if video is not None else [])
         tracks = [refs["tracks"][v] if v in rt else None for v in rv] + ([track] if video is not None else [])
-        voices = [refs["sounds"][j] for j in rs] + voices
+        voices = [p["rolled"][j][0] if j in p["rolled"] else refs["sounds"][j] for j in rs] + voices
         if refmod_encoder is not None:
             cond, ref_map, latent = refmod_encoder.encode(
                 clip, words, width=w, height=h, length=p["render"],

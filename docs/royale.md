@@ -61,6 +61,7 @@ Three more things come from the loader, said in the storyboard or the settings:
 ```
 pin audio 4 frame 48      on a shot's line: sound 4 is anchored from that frame on; H3 is steered to it there
 copy audio 4              on a shot's line: sound 4 is that shot's sound, the recording itself; above the first shot, the whole take's
+roll audio 4              on a shot's line: sound 4 runs along the take from there, each piece handed its stretch of it as a reference; above the first shot, from the take's start
 lock = video 3            the loader's third video is the structure lock's control video, and not a reference
 ```
 
