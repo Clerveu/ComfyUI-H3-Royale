@@ -41,6 +41,8 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
      hold 5          this bridge holds 5 frames of each neighbour
      hold 22         ... 22 frames of each neighbour, starting 17 frames before the shot's end and drawing
                      that ending itself (carries pace across the join)
+     hold 5 22       5 frames of the shot before, 22 of the shot after (either order of 5 and 22; the first
+                     number is the way in, the second the way out)
    Without it a bridge uses the node's bridge_hold setting. It applies to that one bridge only.
      hold start      this bridge holds the shot before it only, and ends on a hard cut to the next shot
      hold end        ... the shot after it only: a hard cut in from the shot before
@@ -91,7 +93,7 @@ SETTINGS = [
     ("take", re.compile(r"\[?take\s+(\d+)\]?(?=[\s,]|$)")),
     ("seed", re.compile(r"\[?seed\s+(\d+)\]?(?=[\s,]|$)")),
     ("solo", re.compile(r"\[?solo\]?(?=[\s,]|$)")),
-    ("hold", re.compile(r"\[?hold\s+(5|22)\]?(?=[\s,]|$)")),
+    ("hold", re.compile(r"\[?hold\s+(5|22)(?:\s+(5|22))?\]?(?=[\s,]|$)")),
     ("ends", re.compile(r"\[?hold\s+(start|end)\]?(?=[\s,]|$)")),
     ("keystone", re.compile(r"\[?keystone\s+(on|off)\]?(?=[\s,]|$)")),
 ]
@@ -189,7 +191,8 @@ def parse(text):
                 elif key == "solo":
                     p["solo"] = True
                 elif key == "hold":
-                    p["hold"] = [22, 17] if s.group(1) == "22" else [5, 0]
+                    h_in, h_out = int(s.group(1)), int(s.group(2) or s.group(1))
+                    p["hold"] = [h_in, 17 if h_in == 22 else 0, h_out]   # way in, what it re-makes of the shot before, way out
                 elif key == "ends":
                     p["ends"] = s.group(1)
                 elif key == "seconds":

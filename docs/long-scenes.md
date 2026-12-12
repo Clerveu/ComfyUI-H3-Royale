@@ -107,6 +107,7 @@ take 2                    another roll of this piece only (a shot or a bridge)
 seed 5001                 this exact seed for this piece
 solo                      render only this piece (a bridge brings its two shots)
 hold 5 / hold 22          on a bridge: how much of its two shots it holds
+hold 5 22                 on a bridge: 5 of the shot before, 22 of the shot after
 hold start                on a bridge: it holds the shot before only, and ends on a hard cut to the next shot
 hold end                  on a bridge: a hard cut in from the shot before; it holds the shot after only
 image 2                   start handing picture 2 over, from this piece on

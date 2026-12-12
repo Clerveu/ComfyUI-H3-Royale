@@ -71,6 +71,7 @@ Settings go right after the marker, in lowercase, before the words.
 - `seed 5001` this exact seed for this piece
 - `solo` render only this piece, to try it by itself. A bridge brings its two shots
 - `hold 5` / `hold 22` on a bridge: how much of its two shots it holds on to. 22 when a movement has to keep its pace across the join
+- `hold 5 22` on a bridge: 5 frames of the shot before, 22 of the shot after (`hold 22 5` the other way round). For a join that starts still and silent and ends in movement or sound
 
 ## Hard cuts
 A bridge flows one shot into the next. Where you want a cut instead, leave the bridge out, or let it hold one side only.

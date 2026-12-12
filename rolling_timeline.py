@@ -382,14 +382,16 @@ def set_holds(pieces, hold, pin_mode):
     for p in pieces:
         if p["kind"] != "bridge":
             continue
-        h, d = (hold, drop) if p["hold_set"] is None else (int(p["hold_set"][0]), int(p["hold_set"][1]))
+        hs = p["hold_set"]
+        h, d = (hold, drop) if hs is None else (int(hs[0]), int(hs[1]))
+        ho = int(hs[2]) if hs is not None and len(hs) > 2 else h   # "hold 5 22": a different hold on the way out
         if (p["pin"] or pin_mode) != "mask":
-            h, d = PIN, 0
-        if (h - 5) % 17 or h < 5 or d % 17 or d < 0:
-            raise ValueError(f"{p['name']}: hold {h} / drop {d}: hold is 5, 22, 39 ... and drop is a multiple of 17")
+            h, d, ho = PIN, 0, PIN
+        if (h - 5) % 17 or h < 5 or d % 17 or d < 0 or (ho - 5) % 17 or ho < 5:
+            raise ValueError(f"{p['name']}: hold {h} / {ho} / drop {d}: hold is 5, 22, 39 ... and drop is a multiple of 17")
         ends = p.get("ends") or "both"
-        p["hold"] = h
-        p["hin"], p["hout"] = (0 if ends == "end" else h), (0 if ends == "start" else h)
+        p["hold"], p["hold_out"] = h, ho
+        p["hin"], p["hout"] = (0 if ends == "end" else h), (0 if ends == "start" else ho)
         p["drop"] = d if p["hin"] else 0
     return hold, drop, pin_mode
 
@@ -1808,8 +1810,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         row = f"  {name(i)}: frames {s}-{s + ln - 1} ({ts(s)}, {ln} frames)"
         if p["kind"] == "bridge":
             row += f", free {s + p['hin']}-{s + ln - p['hout'] - 1}"
-            if (p["hold"], p["drop"] if p["hin"] else drop) != (hold, drop):
-                row += f" | holds {p['hold']}" + (f", re-makes the last {p['drop']} of the shot before" if p["drop"] else "")
+            ho = p.get("hold_out", p["hold"])
+            if (p["hold"], p["drop"] if p["hin"] else drop) != (hold, drop) or ho != p["hold"]:
+                row += (f" | holds {p['hold']}" if ho == p["hold"] else f" | holds {p['hold']} in, {ho} out") \
+                       + (f", re-makes the last {p['drop']} of the shot before" if p["drop"] else "")
             if not p["hout"]:
                 row += f" | holds {name(i - 1)} only: a hard cut to {name(i + 1)}"
             if not p["hin"]:
@@ -1968,8 +1972,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if bridge:  # the shots it holds; a side that is a hard cut has no say in what the bridge renders
             fa, fb = fps[i - 1] if p["hin"] else ("cut", "cut"), fps[i + 1] if p["hout"] else ("cut", "cut")
             lo += [pin_of(i), fa[0], fb[0]] + ([pieces[i + 1]["lead"]] if p["hout"] and pieces[i + 1]["lead"] else [])
-            if (p["hold"], p["drop"]) != (PIN, 0):
-                lo += ["hold", p["hold"], p["drop"]]
+            ho = p.get("hold_out", p["hold"])
+            if (p["hold"], p["drop"]) != (PIN, 0) or ho != p["hold"]:
+                lo += ["hold", p["hold"], p["drop"]] + (["out", ho] if ho != p["hold"] else [])
         elif p["key"]:
             lo += ["keystone", fps[0][0]]
         lo = _fp(*lo)
@@ -2236,10 +2241,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         bv, ba = b_lat.unbind()[:2]
         # mask: what the piece already has (an edit's); the held frames are locked on top of it
         mv, ma = (torch.ones_like(v), torch.ones_like(a)) if mask is None else [t.clone() for t in mask.unbind()[:2]]
-        hold, drop = hd
+        hold, drop = hd[0], hd[1]
+        hold_out = hd[2] if len(hd) > 2 else hold   # frames held of the right shot ("hold 5 22")
         n = video_latent_t(hold)
+        n2 = video_latent_t(hold_out)
         t = v.shape[2]
         nh = round(hold * FRAME_RESCALE)
+        nh2 = round(hold_out * FRAME_RESCALE)
         if ends[0]:
             d = drop // 17 * 5  # latents at the left shot's end that the bridge re-makes instead of holding
             e = av.shape[2] - d
@@ -2252,11 +2260,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             ma[..., :k0] = 0
         if ends[1]:
             o = lead // 17 * 5  # latents in the right shot's run-up
-            v[:, :, t - n:] = bv[:, :, o:o + n].to(v)
-            mv[:, :, t - n:] = 0
-            b0 = round(FRAME_RESCALE * (bl - hold))
+            v[:, :, t - n2:] = bv[:, :, o:o + n2].to(v)
+            mv[:, :, t - n2:] = 0
+            b0 = round(FRAME_RESCALE * (bl - hold_out))
             ao = round(lead * FRAME_RESCALE)
-            k1 = max(0, min(nh, a.shape[-1] - b0, ba.shape[-1] - ao))
+            k1 = max(0, min(nh2, a.shape[-1] - b0, ba.shape[-1] - ao))
             if k1:
                 a[..., b0:b0 + k1] = ba[..., ao:ao + k1].to(a)
                 ma[..., b0:b0 + k1] = 0
@@ -2351,7 +2359,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         cur["i"] = i
         bl = pieces[i]["frames"]
         masked = pin_of(i) == "mask"
-        hd = (pieces[i]["hold"], pieces[i]["drop"])
+        hd = (pieces[i]["hold"], pieces[i]["drop"], pieces[i].get("hold_out", pieces[i]["hold"]))
         ends = (bool(pieces[i]["hin"]), bool(pieces[i]["hout"]))
         fresh = fresh_lo = False
         lo = load(f_lo)
