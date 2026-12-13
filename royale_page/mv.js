@@ -338,10 +338,11 @@
       if (r - l > MAXS) { if (b0 < a0) l = r - MAXS; else r = l + MAXS; }
       if (r < l) r = l; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px";
       const f = MV.fitLen(Math.round((r - l) * MV.FPS));
+      ticks(null, "grid");
       tip(e, `New shot <b>${(f / MV.FPS).toFixed(1)} s</b> · ${fmt(l)} – ${fmt(r)}` + (r - l >= MAXS - 0.01 ? ` <span class="dim">15 s is the most H3 makes in one shot</span>` : ""));
     };
     const up = () => {
-      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none"; tip();
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none"; tip(); ticks();
       let [a, b] = [snap(Math.min(a0, b0), "a"), snap(Math.max(a0, b0), "b")];
       if (b - a > MAXS) { if (b0 < a0) a = b - MAXS; else b = a + MAXS; }
       if (b - a < 0.5) return;
@@ -385,17 +386,26 @@
     sorted().forEach((s, i, all) => { if (s.cutAfter && all[i + 1]) { const c = el("div", { className: "pc cut", title: "Hard cut" }); const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot"); if (p) { c.style.left = p.songB * pxs + "px"; lane.append(c); } } });
   }
 
-  // While an edge is dragged, faint ticks show the notches it can land on (17 frames apart once the take has
-  // started); the first shot's start is free, so it gets none.
+  // The take's ruler, shown while anything is dragged. Every piece starts on the first shot's start plus a multiple of
+  // 17 frames (bridges keep that; a hard cut shifts it by the 5 frames the shot before it ends past a notch), so the
+  // notches are one ruler for the whole take, carried on to the end of the view for shots not made yet. Dragging the
+  // first shot slides the whole ruler. A shot's end lands 5 frames past a notch: dragging an end shows those instead.
   function ticks(s, what) {
-    lane.querySelectorAll(".tick").forEach((n) => n.remove());
-    if (!s) return;
-    const j = lay.pieces.findIndex((p) => p.owner === s && p.kind === "shot"); if (j < 0) return;
-    const p = lay.pieces[j], prev = lay.pieces[j - 1], at = [];
-    if (what === "b") for (let f = p.start + 22; f <= p.start + 362; f += 17) at.push(f);
-    else if (prev && prev.kind === "bridge") for (let L = 22; L <= 362; L += 17) at.push(prev.start + L - prev.hold);
-    else if (prev) for (let L = 22; L <= 362; L += 17) at.push(prev.start + L);
-    for (const f of at) { const t = lay.T0 + f / MV.FPS; const k = el("div", { className: "tick" }); k.style.left = t * pxs + "px"; lane.append(k); }
+    tl.querySelectorAll(".tick").forEach((n) => n.remove());
+    if (what === undefined || !lay.pieces.length) return;
+    const F = MV.FPS, v0 = (wrap.scrollLeft / pxs - lay.T0) * F, v1 = ((wrap.scrollLeft + wrap.clientWidth) / pxs - lay.T0) * F;
+    const mark = (f, cls) => { if (f < v0 || f > v1 || f < 0) return; const k = el("div", { className: "tick " + cls }); k.style.left = (lay.T0 + f / F) * pxs + "px"; tl.append(k); };
+    if (what === "b" && s) {
+      const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot");
+      if (p) for (let f = p.start + 22; f <= p.start + 362; f += 17) mark(f, "end");
+      return;
+    }
+    const anchors = [0];
+    lay.pieces.forEach((p, j) => { if (j && p.kind === "shot" && lay.pieces[j - 1].kind === "shot") anchors.push(p.start); });
+    anchors.forEach((a, i) => {
+      const until = i + 1 < anchors.length ? anchors[i + 1] : v1;
+      for (let f = a + 17 * Math.max(0, Math.ceil((v0 - a) / 17)); f < until && f <= v1; f += 17) mark(f, "");
+    });
   }
   // the label that rides with the pointer while dragging: the lengths as the engine will make them
   function tip(e, html) {
