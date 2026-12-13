@@ -431,7 +431,11 @@
     };
     const up = () => {
       document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); tip();
-      if (!moved) { if (!ev.shiftKey && what === "move") { picks = new Set([keyOf(p)]); anchor = keyOf(p); } clicked(p); changed(); }
+      if (!moved) {
+        if (!ev.shiftKey && what === "move") { picks = new Set([keyOf(p)]); anchor = keyOf(p); }
+        if (!ev.shiftKey && document.body.classList.contains("cardon")) sel = { id: p.owner.id, kind: p.kind };
+        clicked(p); changed();
+      }
     };
     document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
   }
@@ -461,6 +465,7 @@
     }
     chips($("csing"), P.cast, (id) => (c.d.sing || []).includes(id), "sing", (id) => { const l = c.d.sing ||= []; l.includes(id) ? l.splice(l.indexOf(id), 1) : l.push(id); });
   }
+  let cardShows = null;
   function drawCard() {
     const c = cur();
     if (!c) { if (document.body.classList.contains("cardon")) document.body.classList.remove("cardon"); return; }
@@ -468,7 +473,9 @@
     $("ctitle").textContent = isShot ? `Shot ${p ? p.index : ""}` : `Bridge after shot ${p ? p.index : ""}`;
     $("cdel").textContent = isShot ? "Delete" : "Make it a hard cut";
     $("cwhen").textContent = p ? `${fmt(p.songA)} – ${fmt(p.songB)} of the song · ${p.frames} frames (${(p.frames / MV.FPS).toFixed(1)} s)` : "";
-    if (document.activeElement !== $("ctext")) $("ctext").value = c.d.text || "";
+    // the box always shows the piece the card is on; it is only left alone while you're typing in that same piece
+    const showing = `${sel.id}:${sel.kind}`;
+    if (cardShows !== showing || document.activeElement !== $("ctext")) { $("ctext").value = c.d.text || ""; cardShows = showing; }
     $("ctake").value = c.d.take || "";
     $("choldrow").style.display = !isShot && P.settings.bmethod === "mask" ? "" : "none";
     $("chold").value = String(c.d.hold || 5);
