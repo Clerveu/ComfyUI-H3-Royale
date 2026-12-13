@@ -159,6 +159,45 @@
     return per.map((ls) => ls.join(" "));
   }
 
+  // ---------------------------------------------------------------- auto timeline
+  // Shot, bridge, shot, bridge ... over [from, to], ending on a shot, built straight from the lengths H3 makes
+  // (17k+5 frames) so every piece renders inside the limits asked. Each step tries every shot length and bridge
+  // length allowed and keeps the pair whose next shot starts best: just ahead of a sung line (about half a second
+  // before it), never on or just after one, else nearest the middle lengths. A bridge overlaps each shot by 5 frames,
+  // so the next shot starts at shot start + shot + bridge - 10 frames.
+  // -> [[a, b], ...]: shots in song seconds (the gaps between them are the bridges).
+  function autoTimeline(P, o) {
+    const off = P.song.offset || 0, H = 5, eps = 0.002;
+    const lines = (P.song.lines || []).filter((l) => l.text).map((l) => l.t + off);
+    const grid = (lo, hi) => { const g = []; for (let f = MIN_LEN; f <= MAX_LEN; f += 17) if (f >= lo * FPS - 0.5 && f <= hi * FPS + 0.5) g.push(f); return g.length ? g : [Math.min(MAX_LEN, Math.max(MIN_LEN, nearestLen(((lo + hi) / 2) * FPS)))]; };
+    const S = grid(o.smin, o.smax), B = grid(o.bmin, o.bmax);
+    const midS = (o.smin + o.smax) / 2 * FPS, midB = (o.bmin + o.bmax) / 2 * FPS, end = Math.floor((o.to - o.from) * FPS);
+    const onLine = (fr) => { const t = o.from + fr / FPS; return lines.some((L) => L - t >= -0.75 && L - t < 0.05); };   // what the page flags
+    const score = (f, ls, lb, bf) => {   // lower is better; f: the next shot's start, bf: the bridge's start
+      const t = o.from + f / FPS;
+      let best = Infinity;
+      for (const L of lines) { const d = L - t; if (d >= 0.25 && d <= 1.2) best = Math.min(best, Math.abs(d - 0.5)); }
+      return (onLine(f) ? 10 : 0) + (onLine(bf) ? 10 : 0) + (best < Infinity ? best : 2) + 0.03 * (Math.abs(ls - midS) + Math.abs(lb - midB)) / FPS;
+    };
+    const shots = []; let f = 0;
+    for (let guard = 0; guard < 1000; guard++) {
+      const room = end - f;
+      const last = S.filter((ls) => ls <= room).pop();
+      if (room < S[0] + B[0] - 2 * H + S[0]) {   // no room for another shot after this one: this one is the last
+        if (last) shots.push([f, last]); else if (shots.length) shots[shots.length - 1][1] = Math.min(MAX_LEN, shots[shots.length - 1][1] + Math.max(0, room));
+        break;
+      }
+      let pick = null;
+      for (const ls of S) for (const lb of B) {
+        const nf = f + ls + lb - 2 * H; if (end - nf < S[0]) continue;
+        const sc = score(nf, ls, lb, f + ls - H); if (!pick || sc < pick[0]) pick = [sc, ls, lb, nf];
+      }
+      if (!pick) { if (last) shots.push([f, last]); break; }
+      shots.push([f, pick[1]]); f = pick[3];
+    }
+    return shots.map(([f0, ls]) => [o.from + f0 / FPS + eps, o.from + (f0 + ls) / FPS + 2 * eps]);
+  }
+
   // ---------------------------------------------------------------- what the Royale is handed
   function compile(P, lay) {
     const notes = [], cast = P.cast || [], sets = P.sets || [];
@@ -322,6 +361,6 @@
     return { done: st.completed !== undefined || !!text, text };
   }
 
-  window.MV = { FPS, LANGS, nearestLen, fitLen, touching, analyze, beats, findLyrics, parseLRC, autoOffset, layout, compile,
+  window.MV = { FPS, LANGS, nearestLen, fitLen, touching, autoTimeline, analyze, beats, findLyrics, parseLRC, autoOffset, layout, compile,
                 upload, viewURL, runs, refmods, baseSettings, queue, wait };
 })();

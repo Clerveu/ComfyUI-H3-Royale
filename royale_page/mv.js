@@ -54,7 +54,7 @@
     $("songnote").textContent = `${fmt(an.dur)} long${bpm ? `, about ${Math.round(bpm)} bpm` : ""}.`;
     $("hint").style.display = P.shots.length ? "none" : "";
     $("hint").textContent = "↔ Drag across this strip to make a shot. Double-click a shot to say what happens in it."; $("hint").className = "ready";
-    sizeTimeline(); changed();
+    sizeTimeline(); changed(); autoDefaults();
   }
   $("songfile").onchange = async (ev) => {
     const f = ev.target.files[0]; if (!f) return;
@@ -84,7 +84,7 @@
   };
   function pickVersion(id) {
     const v = (P.song.versions || []).find((x) => x.id === id); if (!v) return;
-    P.song.lrc = v.id; P.song.lines = MV.parseLRC(v.synced); P.song.offset = 0;
+    P.song.lrc = v.id; P.song.lines = MV.parseLRC(v.synced); P.song.offset = 0; $("aufrom").value = $("auto").value = ""; setTimeout(autoDefaults, 0);
     drawVersions(); autoTime(); drawLyrics(); changed();
   }
   // once a version is picked the list folds down to that one line; "change" opens it again
@@ -195,6 +195,32 @@
   $("addcast").onclick = () => { P.cast.push({ id: uid(), name: "", pron: "her", desc: "", pics: [] }); drawEntities(); changed(); };
   $("addset").onclick = () => { P.sets.push({ id: uid(), name: "", desc: "", pics: [] }); drawEntities(); changed(); };
   $("look").oninput = () => { P.look = $("look").value; changed(); };
+
+  // ---------------------------------------------------------------- auto timeline
+  const parseT = (v) => { const m = String(v).trim().match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (+(m[1] || 0)) * 60 + +m[2] : NaN; };
+  function autoDefaults() {   // the sung part of the song, through the last line's words (spread over up to 8 s)
+    const sung = (P.song.lines || []).filter((l) => l.text), off = P.song.offset || 0;
+    if (!sung.length || !P.song.dur) return;
+    if (!$("aufrom").value) $("aufrom").value = fmt(Math.max(0, sung[0].t + off - 0.5));
+    if (!$("auto").value) $("auto").value = fmt(Math.min(P.song.dur, sung[sung.length - 1].t + off + 8.5));
+  }
+  $("aufill").onclick = () => {
+    if (!an) return status("Load a song first.", "bad");
+    autoDefaults();
+    const o = { from: parseT($("aufrom").value), to: parseT($("auto").value), smin: +$("ausmin").value, smax: +$("ausmax").value, bmin: +$("aubmin").value, bmax: +$("aubmax").value };
+    if (!(o.from >= 0 && o.to > o.from)) return status("From and to are times in the song, like 3:31 or 211.5.", "bad");
+    if (!(o.smin >= 1 && o.smax <= 15.1 && o.smin <= o.smax && o.bmin >= 1 && o.bmax <= 15.1 && o.bmin <= o.bmax)) return status("Shots and bridges are 1 to 15 seconds, the smaller number first.", "bad");
+    if (o.to - o.from < o.smin) return status("That stretch is shorter than the shortest shot.", "bad");
+    remember();
+    P.shots = P.shots.filter((x) => x.b <= o.from + 0.02 || x.a >= o.to - 0.02);   // the stretch is replaced
+    const text = $("autext").value.trim(), singer = P.cast[0] ? [P.cast[0].id] : [];
+    for (const [a, b] of MV.autoTimeline(P, o))
+      P.shots.push({ id: uid(), a, b, text, cast: P.cast.map((c) => c.id), set: P.sets[0] ? P.sets[0].id : null, sing: [...singer], bridge: { text, sing: [...singer], hold: 5 } });
+    picks.clear(); sel = null; document.body.classList.remove("cardon"); $("hint").style.display = "none";
+    status(`Laid down ${MV.autoTimeline(P, o).length} shots. Drag any of them; Ctrl+Z takes the whole fill back.`, "good");
+    sizeTimeline(); changed();
+    wrap.scrollLeft = o.from * pxs - 40;
+  };
 
   // ---------------------------------------------------------------- render settings
   $("seed").oninput = () => { P.settings.seed = +$("seed").value; changed(); };

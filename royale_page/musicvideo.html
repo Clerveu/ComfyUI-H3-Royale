@@ -126,6 +126,15 @@
         <div class="note" id="songnote"></div>
       </div>
 
+      <div class="grp"><span>Auto timeline</span></div>
+      <div class="sec">
+        <div class="row"><label class="dim sm">From</label><input type="text" id="aufrom" style="width:64px"><label class="dim sm">to</label><input type="text" id="auto" style="width:64px"><span class="sp"></span></div>
+        <div class="row"><label class="dim sm">Shots</label><input type="number" id="ausmin" value="4" step="0.5" min="1" max="15" style="width:58px"><span class="dim sm">to</span><input type="number" id="ausmax" value="9" step="0.5" min="1" max="15" style="width:58px"><span class="dim sm">s</span></div>
+        <div class="row"><label class="dim sm">Bridges</label><input type="number" id="aubmin" value="2" step="0.5" min="1" max="15" style="width:58px"><span class="dim sm">to</span><input type="number" id="aubmax" value="4" step="0.5" min="1" max="15" style="width:58px"><span class="dim sm">s</span></div>
+        <textarea id="autext" rows="2" placeholder="What's on screen in every piece (optional)"></textarea>
+        <div class="row"><button id="aufill">Fill the timeline</button><span class="note">Replaces the shots in that stretch. Ctrl+Z undoes it.</span></div>
+      </div>
+
       <div class="grp"><span>Cast</span><button id="addcast">+ Person</button></div>
       <div class="sec" id="cast"></div>
 
