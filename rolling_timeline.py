@@ -2698,10 +2698,17 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         del br
 
     settle(F)
+    vol = read_volume(volume)
     if sound and refs and any(p.get("mix") for p in pieces):
+        # level rides the scene's own sound first and the mixed song goes in after, so nothing pulls the song
+        # down under a line; then one gain for the whole file (match), the same loudness level would have given
+        if vol == "level":
+            from .rolling_core import ride_sound
+            st["audio"] = ride_sound(st["audio"], st["sr"])
+            vol = "match"
         mix_under(st["audio"], st["sr"], pieces, starts, refs, tag)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None
-    frames_out = st["sink"].finish(final_audio, read_volume(volume))
+    frames_out = st["sink"].finish(final_audio, vol)
     if st["sink"].path:
         plan += f"\n  full video: {st['sink'].path}"
     if use_cache:

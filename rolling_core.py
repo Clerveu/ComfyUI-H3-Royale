@@ -371,6 +371,28 @@ def volume_filter(exe, wav, how):
             f"alimiter=limit={10 ** (VOLUME_PEAK / 20):.4f}:level=disabled:attack=5:release=50")
 
 
+def ride_sound(waveform, sr):
+    """volume = level's ride (VOLUME_RIDE) on a sound, as a tensor of the same shape, without the final gain. Used
+    before a mixed song goes in, so the ride evens out the scene and never pulls the song down under a line.
+    The sound unchanged if ffmpeg isn't there or fails."""
+    import shutil
+    import subprocess
+    exe = shutil.which("ffmpeg")
+    if exe is None:
+        return waveform
+    wf = waveform[0].float().clamp(-1, 1)
+    ch, n = wf.shape
+    r = subprocess.run([exe, "-v", "error", "-f", "f32le", "-ar", str(int(sr)), "-ac", str(ch), "-i", "-",
+                        "-af", VOLUME_RIDE, "-f", "f32le", "-ar", str(int(sr)), "-ac", str(ch), "-"],
+                       input=wf.t().contiguous().numpy().tobytes(), capture_output=True)
+    if r.returncode != 0:
+        print("[H3 Rolling] volume: the ride before the mix failed; the scene's sound is mixed as it was")
+        return waveform
+    out = torch.frombuffer(bytearray(r.stdout), dtype=torch.float32).reshape(-1, ch).t()
+    out = out[:, :n] if out.shape[1] >= n else torch.nn.functional.pad(out, (0, n - out.shape[1]))
+    return out.unsqueeze(0).to(waveform.dtype)
+
+
 def _stream_path(lab, F, H, W):
     """Where to stream the output, or None to assemble it in RAM as usual."""
     import os
