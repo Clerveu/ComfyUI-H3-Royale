@@ -90,7 +90,9 @@
   function autoTime() {
     if (!an || !P.song.lines.length) return offText();
     const r = MV.autoOffset(P.song.lines, an);
-    P.song.offset = r.offset; P.song.sure = r.sure; offText(); drawLyrics(); changed();
+    // an answer it isn't sure of never moves the lyrics: the page says so and leaves them where lrclib.net has them
+    if (r.sure) P.song.offset = r.offset;
+    P.song.sure = r.sure; offText(); drawLyrics(); changed();
   }
   function offText() {
     if (!P.song.lines.length) { $("offv").textContent = "no lyrics yet"; return; }
@@ -198,11 +200,15 @@
       for (const b of beatT) if (b >= t0 && b <= t1) g.fillRect(b * pxs - x0, 20, 1, h - 20);
     }
     g.font = "11px system-ui, sans-serif";
+    let room = -1e9;   // a line's words are drawn only where the one before them has ended, so zoomed out they don't pile up
     for (const l of P.song.lines || []) {
       const t = l.t + (P.song.offset || 0); if (t < t0 - 10 || t > t1) continue;
       const x = t * pxs - x0;
       g.fillStyle = l.text ? "#ffb454" : "#8d93a0"; g.fillRect(x, 0, 1, h);
-      if (l.text) { g.fillStyle = "#e4e6ea"; g.fillText(l.text.length > 40 ? l.text.slice(0, 38) + "…" : l.text, x + 3, 12); }
+      if (l.text && x > room) {
+        const s = l.text.length > 40 ? l.text.slice(0, 38) + "…" : l.text;
+        g.fillStyle = "#e4e6ea"; g.fillText(s, x + 3, 12); room = x + g.measureText(s).width + 10;
+      }
     }
     for (let s = Math.ceil(t0 / 10) * 10; s < t1; s += 10) { g.fillStyle = "#8d93a0"; g.fillText(fmt(s).replace(/\.0$/, ""), s * pxs - x0 + 2, h - 3); }
     moveHead();
