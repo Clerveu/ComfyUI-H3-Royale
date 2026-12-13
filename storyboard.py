@@ -31,11 +31,11 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
                              last frame; frame 48: starting there). A stretch of it is a pin given as JSON
      pin audio 4 frame 48    the media loader's sound 4 (<Audio 4>), from its start, pinned from this shot's frame 48 on
                              (Comfy's Add Guide: H3 is steered to it from there; pin audio = pin audio 1)
-     copy audio 4            the media loader's sound 4 is this shot's sound, the recording itself, from the shot's
-                             first frame: written into the shot before H3 renders and locked, the picture drawn to
-                             fit it. A sound longer than the shot is cut at its end; after a shorter one H3 makes
-                             the rest. Above the first piece, on a line of its own: the take's sound, along the
-                             whole of it, each piece holding its own stretch
+     copy audio 4            the media loader's sound 4 is the sound from this shot on, the recording itself, from
+                             the shot's first frame: written into each piece before H3 renders and locked, the
+                             picture drawn to fit it. It runs on through the pieces after it, bridges included,
+                             until it ends (H3 makes the rest) or -audio 4 stops it; trim it in the loader to fit
+                             one shot. Above the first piece, on a line of its own: from the take's first frame
      roll audio 4            the media loader's sound 4 runs along the take from this shot on: every piece from
                              here is handed its own stretch of it as <Audio 4>, a plain reference (the prompt says
                              what it is for), the stretch going with the frames the piece renders. Above the first
@@ -588,6 +588,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                              "to \"alone\" in the loader to mix it on its own")
     have_refs["audio"] -= mixed
     mixing, mix_first = {}, []
+    # copy audio N: above the first piece, from the take's first frame; on a shot's line, from that shot on. Either
+    # runs through the pieces after it until the sound ends or "-audio N" stops it. (number, the shot it started on)
+    copying = (sb["copy"], "take") if sb["copy"] is not None else None
     for n, db in sb["mix"]:
         mixing[n] = MIX_LEVEL if db is None else db
         mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"])
@@ -718,14 +721,19 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                         + [("track_%d" if ref_items[n - 1][0] == "t" else "sound_%d") % (ref_items[n - 1][1] + 1) for n in my_audio]}
         if not out["prompt"]:
             notes.append(f"{where} has no words (nothing after its marker and no prompt in the prompt box); H3 gets an empty prompt")
-        if p.get("copy") is not None or sb["copy"] is not None:
-            n_copy = p["copy"] if p.get("copy") is not None else sb["copy"]
+        if copying is not None and any(k == "audio" and n == copying[0] and not on for k, n, on in p.get("refs") or ()):
+            copying = None   # -audio N stops a copied sound from this piece on
+        if p.get("copy") is not None:
+            if p["kind"] != "shot":
+                notes.append(f"{where}: copy audio {p['copy']} goes on a shot (>), or above the first piece for the whole take; on a bridge it does nothing")
+            else:
+                copying = (p["copy"], i)
+        if copying is not None:
+            n_copy = copying[0]
             if not 1 <= n_copy <= there["audio"]:
                 raise ValueError(f"{where}: copy audio {n_copy}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
-            if p.get("copy") is not None and p["kind"] != "shot":
-                notes.append(f"{where}: copy audio {n_copy} goes on a shot (>), or above the first piece for the whole take; on a bridge it does nothing")
-            else:   # on a shot's line: that shot, from the sound's start. Above the first piece: along the whole take
-                out["copy"] = {"audio": n_copy, "from": "shot" if p.get("copy") is not None else "take"}
+            out["copy"] = ({"audio": n_copy, "from": "take"} if copying[1] == "take" else
+                           {"audio": n_copy, "from": "shot", "origin": copying[1]})
         my_rolls = [[ref_items[n - 1][1], o, n] for n, o in sorted(rolling.items()) if n in my_audio]
         if my_rolls:   # [loader sound index, where it started ("take" or a piece's index), its number]
             out["roll"] = my_rolls

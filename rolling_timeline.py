@@ -1724,11 +1724,14 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             snd = ref_sound(own["audio"], p["name"])
             if own.get("from") == "take":
                 p["cps"], p["cpid"] = snd, [snd_key(snd), "take"]
-            else:
-                quiet = torch.zeros(snd["waveform"].shape[:-1] + (round(p["lead"] / FPS * snd["sample_rate"]),),
+            else:   # from the shot that named it (its hidden run-up silent ahead of the sound), on through later pieces
+                o = own.get("origin", i)
+                lead_o = pieces[o]["lead"]
+                quiet = torch.zeros(snd["waveform"].shape[:-1] + (round(lead_o / FPS * snd["sample_rate"]),),
                                     dtype=snd["waveform"].dtype)
-                p["cps"], p["cat"] = {"waveform": torch.cat([quiet, snd["waveform"]], -1), "sample_rate": snd["sample_rate"]}, 0
-                p["cpid"] = [snd_key(snd), "shot", p["lead"]]
+                p["cps"] = {"waveform": torch.cat([quiet, snd["waveform"]], -1), "sample_rate": snd["sample_rate"]}
+                p["cat"] = p["astart"] - pieces[o]["astart"]
+                p["cpid"] = [snd_key(snd), "shot", lead_o]
         p["snd"] = sound_slice(p["cps"], p["cat"], p["render"]) if p["cps"] is not None else None
         # roll: a loader sound running along the take from the take's start or from the shot that named it. This
         # piece is handed the stretch that goes with the frames it renders, its run-up and held frames included,
@@ -1921,7 +1924,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         for j, (sl, off, n) in sorted((p.get("rolled") or {}).items()):
             row += f" | audio {n} rolls along: its stretch from {ts(off)}"
         if p.get("copy") and p["cps"] is not None:
-            row += f" | audio {p['copy']['audio']} is copied into it" + (", along the take" if p["copy"].get("from") == "take" else ", from its start")
+            row += f" | audio {p['copy']['audio']} is copied into it" + (", along the take" if p["copy"].get("from") == "take" else ", from its start" if p["copy"].get("origin", i) == i else f", running on from {name(p['copy']['origin'])}")
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
             row += (" | the copied sound " if cp is not None or p.get("copy") else " | the source video's sound ") + ("has ended: H3 makes this piece's" if p["snd"] is None else
                                              f"ends {p['snd']['waveform'].shape[-1] / p['cps']['sample_rate']:.2f}s into this piece: H3 makes the rest")

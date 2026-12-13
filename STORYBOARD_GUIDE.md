@@ -104,7 +104,7 @@ Pictures stay in play from piece to piece until you say otherwise.
 - `pin image 3 first` on a shot: lock picture 3 onto that shot's first frame. Also last, or a frame number
 - `pin source first` on a shot: the source video, starting on that shot's first frame
 - `pin audio 4 frame 48` on a shot: the media loader's sound 4, from its start, anchored from that frame on. H3 is steered to it there
-- `copy audio 4` on a shot: sound 4 is that shot's sound, the recording itself, from the shot's first frame
+- `copy audio 4` on a shot: sound 4 is the sound from that shot on, the recording itself, running on through the pieces after it until it ends or `-audio 4` stops it. Above the first piece, on a line of its own: from the take's first frame
 - `roll audio 4` on a shot: sound 4 runs along the take from that shot on, and every piece is handed its own stretch of it as `<Audio 4>`, a plain reference. Above the first piece, on a line of its own: from the take's first frame. `-audio 4` stops it
 - `mix audio 4 -8` on a shot: sound 4 is laid under the finished take's own sound from that shot on, 8 dB below it (-8 when the number is left out). H3 never hears it. `mix audio 4 -4` on a later shot changes the level, gliding across the bridge before it; `-audio 4` stops it the same way. Above the first piece, on a line of its own: from the take's first frame
 
@@ -143,7 +143,7 @@ She walks out, paced like <Video 2>, over the music of <Audio 4>.
 - The loader counts sounds in this order: the soundtracks of videos set to `paired`, then the sounds on their own (a video set to `alone` gives one)
 - H3 takes 3 videos and 3 sounds on their own in a piece. More is refused, with the lines to type
 - No `keep:` under a video or a sound, no retention line: copy or reference, edit or structure are yours to say
-- `copy audio 4` on a shot's line puts the recording itself into that shot from its first frame, and the picture is drawn to fit it (lip-sync to a line, a music bed that must not change). Longer than the shot, it is cut at the shot's end; shorter, H3 makes the rest. On a line of its own above the first shot it is the whole take's sound, running along every shot and bridge
+- `copy audio 4` on a shot's line puts the recording itself into the take from that shot's first frame, and the picture is drawn to fit it (lip-sync to a line, a song, a music bed that must not change). It runs on through the shots and bridges after it until the sound ends (then H3 makes the rest) or a later line says `-audio 4`: a musical number in the middle of a scene, with H3's own sound on either side. For one shot only, trim the sound in the loader to that shot's length. On a line of its own above the first shot it starts on the take's first frame
 - `roll audio 4` hands each piece the stretch of sound 4 that goes with its frames, as a reference, the way `audio 4` hands the whole of it. H3 hears it and makes the sound itself, so a song comes back as H3's own version. A sound on its own only; when it runs out, the next piece is refused until `-audio 4` stops it. For a song to be heard as it is: `copy audio 4` or `mix audio 4`, and the Music section below
 - `mix audio 4` is for a song under a scene where people still talk: H3 makes the scene's own sound (voices, footsteps, the room) and the song is added underneath afterwards, at one steady level below it, no ducking. The level is measured against the whole take, so -8 sits the same under a loud scene as a quiet one. -8 is a background bed under talk; a song over footsteps and street sound wants 0 or above (+4, +6), and one meant to be noticed louder still. `copy audio 4` instead when the picture should move to the song and nobody talks
 - `pin audio 4 frame 48` on a shot's line anchors the sound from that frame of the shot on: H3 is steered to it there and still makes the sound itself
@@ -163,6 +163,7 @@ a break:     ... Her mouth stays closed; she does not sing.
 - Type the lyrics, each line in the piece its time falls in. A line that crosses a join is split across it. Without them the mouth only roughly follows the words, and less the harder the vocal is to make out
 - Start the cut about half a second before the first sung word: a word on the take's first frame gets missed
 - The pieces can be anywhere: a bridge can sing, and a bridge's warp from one place to the next makes a music-video transition for free
+- A number in the middle of a scene: `copy audio 1` on the shot it starts on, `-audio 1` on the shot after it ends. The pieces before and after keep H3's own sound
 
 **It plays over the picture: a soundtrack, nobody talking.** The same `copy audio 1`, with the song as the score. The picture moves to the music.
 ```

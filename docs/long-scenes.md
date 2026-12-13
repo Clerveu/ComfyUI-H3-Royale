@@ -115,7 +115,7 @@ image 2                   start handing picture 2 over, from this piece on
 video 2 / -video 2        the same for a video in the media loader (it brings its paired soundtrack)
 audio 4 / -audio 4        the same for a sound in the media loader, by the loader's number
 pin audio 4 frame 48      on a shot: the loader's sound 4 anchored from that frame on
-copy audio 4              on a shot: sound 4 is that shot's sound, the recording itself (above the first shot: the whole take's)
+copy audio 4              on a shot: sound 4 is the sound from there, the recording itself, until it ends or -audio 4 (above the first shot: from the start)
 roll audio 4              on a shot: sound 4 runs along the take from there, each piece handed its own stretch as a reference (above the first shot: from the start)
 mix audio 4 -8           on a shot: sound 4 laid under the finished take's sound, 8 dB below it; a later level glides across the bridge; -audio 4 stops it
 keystone on / off         on a shot: open the way shot 1 opened, or not
