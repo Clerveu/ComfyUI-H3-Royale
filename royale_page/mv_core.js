@@ -37,7 +37,7 @@
       peaks[f] = pk; eAll[f] = Math.log(1e-6 + sa / hop); eVox[f] = Math.log(1e-6 + sv / hop);
     }
     const rise = (e) => { const o = new Float32Array(frames); for (let f = 2; f < frames; f++) o[f] = Math.max(0, e[f] - Math.min(e[f - 1], e[f - 2])); return o; };
-    return { dur: audio.duration, peaks, vocal: smooth(rise(eVox), 2), beatEnv: rise(eAll) };
+    return { dur: audio.duration, buffer: audio, peaks, vocal: smooth(rise(eVox), 2), beatEnv: rise(eAll) };
   }
   function smooth(a, r) { const o = new Float32Array(a.length); for (let i = 0; i < a.length; i++) { let s = 0, k = 0; for (let j = i - r; j <= i + r; j++) if (j >= 0 && j < a.length) { s += a[j]; k++; } o[i] = s / k; } return o; }
 

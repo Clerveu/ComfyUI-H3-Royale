@@ -12,17 +12,28 @@
   const el = (tag, attrs, ...kids) => { const e = document.createElement(tag); Object.assign(e, attrs || {}); kids.flat().forEach((k) => e.append(k)); return e; };
 
   // ---------------------------------------------------------------- the player
-  // Song time is what the timeline is drawn in. Today the player is the song itself; a rendered take will plug in
-  // here as a <video> whose time is song time minus lay.T0, so the same playhead and scrubbing drive it.
-  const audio = new Audio();
+  // Song time is what the timeline is drawn in. The song plays from the same decoded samples the waveform is drawn
+  // from, so what is heard is always where the playhead is (an <audio> element seeks a VBR mp3 by estimate and lands
+  // seconds off). A rendered take will plug in here as a <video> whose time is song time minus lay.T0, so the same
+  // playhead and scrubbing drive it.
+  let actx = null, src = null, startedAt = 0, from = 0;
   const player = {
-    time: () => audio.currentTime || 0,
-    seek: (t) => { audio.currentTime = Math.max(0, t); draw(); },
-    toggle: () => { if (!audio.src) return; audio.paused ? audio.play() : audio.pause(); },
+    playing: false,
+    time: () => player.playing ? from + actx.currentTime - startedAt : from,
+    play() {
+      if (!an || !an.buffer || player.playing) return;
+      actx ||= new AudioContext(); actx.resume();
+      if (from >= an.dur - 0.05) from = 0;
+      src = actx.createBufferSource(); src.buffer = an.buffer; src.connect(actx.destination);
+      const mine = src; src.onended = () => { if (src === mine && player.playing) { from = an.dur; player.playing = false; played(); } };
+      src.start(0, Math.max(0, from)); startedAt = actx.currentTime; player.playing = true; played();
+    },
+    pause() { if (!player.playing) return; from = player.time(); player.playing = false; const s = src; src = null; s.stop(); played(); },
+    seek(t) { const was = player.playing; if (was) player.pause(); from = Math.max(0, Math.min(t, an ? an.dur : t)); if (was) player.play(); draw(); },
+    toggle: () => player.playing ? player.pause() : player.play(),
   };
-  audio.addEventListener("play", () => { $("play").textContent = "Pause"; tick(); });
-  audio.addEventListener("pause", () => { $("play").textContent = "Play"; });
-  function tick() { moveHead(); if (!audio.paused) requestAnimationFrame(tick); }
+  function played() { $("play").textContent = player.playing ? "Pause" : "Play"; if (player.playing) tick(); else moveHead(); }
+  function tick() { moveHead(); if (player.playing) requestAnimationFrame(tick); }
 
   // ---------------------------------------------------------------- keep, change, redraw
   function changed() {
@@ -48,7 +59,6 @@
     const guess = f.name.replace(/\.[^.]+$/, "").replace(/^\d+[\s._-]+/, "").split(/\s+-\s+/);
     if (guess.length > 1) { P.song.artist ||= guess[0]; P.song.title ||= guess.slice(1).join(" - "); } else P.song.title ||= guess[0];
     $("artist").value = P.song.artist || ""; $("title").value = P.song.title || ""; songTitle();
-    audio.src = URL.createObjectURL(f);
     const buf = await f.arrayBuffer();
     status("Sending the song to Comfy…");
     try { P.song.file = await MV.upload(f); status(""); } catch (e) { status("Couldn't send the song to Comfy: " + e.message, "bad"); }
@@ -111,7 +121,7 @@
       const t = l.t + (P.song.offset || 0);
       const row = el("div", { className: "ly" }); row.dataset.i = i;
       row.innerHTML = `<span class="tm">${fmt(t)}</span><span class="tx">${esc(l.text || "♪")}</span>`;
-      row.onclick = () => { player.seek(t - 0.3); if (audio.paused) audio.play(); };
+      row.onclick = () => { player.seek(t - 0.3); player.play(); };
       box.append(row);
     });
   }
@@ -219,7 +229,7 @@
     const off = P.song.offset || 0; let now = -1;
     (P.song.lines || []).forEach((l, i) => { if (l.t + off <= t) now = i; });
     document.querySelectorAll(".ly").forEach((r) => r.classList.toggle("now", +r.dataset.i === now));
-    if (!audio.paused) { const x = t * pxs; if (x < wrap.scrollLeft || x > wrap.scrollLeft + wrap.clientWidth - 40) wrap.scrollLeft = x - 80; }
+    if (player.playing) { const x = t * pxs; if (x < wrap.scrollLeft || x > wrap.scrollLeft + wrap.clientWidth - 40) wrap.scrollLeft = x - 80; }
   }
   cv.onclick = (ev) => player.seek((ev.offsetX + wrap.scrollLeft) / pxs);
   $("play").onclick = player.toggle;
@@ -394,7 +404,6 @@
     $("bsec").value = P.settings.bsec || 3; $("rname").value = P.settings.name || "";
     drawEntities(); drawVersions(); drawLyrics(); offText();
     if (P.song.file) {
-      audio.src = MV.viewURL(P.song.file);
       try { await loadSong(await (await fetch(MV.viewURL(P.song.file))).arrayBuffer()); } catch (e) { $("songnote").textContent = "The song isn't in Comfy's input folder any more; load it again."; }
     } else { sizeTimeline(); changed(); }
   }
