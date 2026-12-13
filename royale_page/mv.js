@@ -269,12 +269,18 @@
   });
 
   // snapping: beats, and line starts half a second early (a word on a take's first frame gets missed)
+  // a start aimed anywhere from half a second before a line to the line itself lands on the half second before it
   function snap(t, edge) {
-    const cands = [];
-    if ($("snapb").checked) cands.push(...beatT);
-    if ($("snapl").checked) for (const l of P.song.lines || []) if (l.text) cands.push(l.t + (P.song.offset || 0) - (edge === "a" ? 0.5 : 0));
+    const cands = [];   // [point to measure from, where it lands]
+    if ($("snapb").checked) for (const b of beatT) cands.push([b, b]);
+    if ($("snapl").checked) for (const l of P.song.lines || []) {
+      if (!l.text) continue;
+      const c = l.t + (P.song.offset || 0);
+      if (edge === "a") { cands.push([c - 0.5, c - 0.5]); if (t >= c - 0.5 && t <= c + 8 / pxs) return Math.max(0, c - 0.5); }
+      else cands.push([c, c]);
+    }
     let best = t, d = 8 / pxs;
-    for (const c of cands) if (Math.abs(c - t) < d) { d = Math.abs(c - t); best = c; }
+    for (const [c, to] of cands) if (Math.abs(c - t) < d) { d = Math.abs(c - t); best = to; }
     return Math.max(0, Math.min(P.song.dur || 1e9, best));
   }
   const sorted = () => [...P.shots].sort((a, b) => a.a - b.a);
@@ -323,18 +329,21 @@
   lane.addEventListener("mousedown", (ev) => {
     if (ev.target !== lane || !an) return;
     if (!ev.shiftKey && picks.size) { picks.clear(); drawLane(); }
-    const a0 = snap(tAt(ev), "a"), ghost = $("ghost"); let b0 = a0;
+    const a0 = tAt(ev), ghost = $("ghost"); let b0 = a0;
     ghost.style.display = "block";
     const mv = (e) => {
-      b0 = snap(tAt(e), "b");
+      b0 = tAt(e);
       if (Math.abs(b0 - a0) > MAXS) b0 = a0 + Math.sign(b0 - a0) * MAXS;
-      const [l, r] = [Math.min(a0, b0), Math.max(a0, b0)]; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px";
+      let [l, r] = [snap(Math.min(a0, b0), "a"), snap(Math.max(a0, b0), "b")];
+      if (r - l > MAXS) { if (b0 < a0) l = r - MAXS; else r = l + MAXS; }
+      if (r < l) r = l; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px";
       const f = MV.fitLen(Math.round((r - l) * MV.FPS));
       tip(e, `New shot <b>${(f / MV.FPS).toFixed(1)} s</b> · ${fmt(l)} – ${fmt(r)}` + (r - l >= MAXS - 0.01 ? ` <span class="dim">15 s is the most H3 makes in one shot</span>` : ""));
     };
     const up = () => {
       document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none"; tip();
-      let [a, b] = [Math.min(a0, b0), Math.max(a0, b0)];
+      let [a, b] = [snap(Math.min(a0, b0), "a"), snap(Math.max(a0, b0), "b")];
+      if (b - a > MAXS) { if (b0 < a0) a = b - MAXS; else b = a + MAXS; }
       if (b - a < 0.5) return;
       for (const s of P.shots) { if (s.a < b && s.b > a) { if (s.a >= a) b = s.a; else a = s.b; } }   // never over another shot
       if (b - a < 0.5) return;
@@ -356,7 +365,7 @@
     lay.pieces.forEach((p, j) => {
       const s = p.owner, isShot = p.kind === "shot";
       const d = isShot ? s : (s.bridge || {});
-      const box = el("div", { className: `pc ${p.kind}` + (picks.has(keyOf(p)) ? " sel" : "") });
+      const box = el("div", { className: `pc ${p.kind}` + (picks.has(keyOf(p)) ? " sel" : "") + (C && C.tight[j] ? " warn" : "") });
       box.style.left = p.songA * pxs + "px"; box.style.width = Math.max(4, p.frames / MV.FPS * pxs) + "px";
       const who = (d.sing || []).map(nameOf).join(", ");
       box.innerHTML = `<div class="t">${isShot ? "Shot " + p.index : "Bridge"} <span class="dim">${(p.frames / MV.FPS).toFixed(1)}s</span></div>` +

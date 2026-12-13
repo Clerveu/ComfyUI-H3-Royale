@@ -112,7 +112,7 @@
         if (prev.cutAfter) start = ep;
         else {
           const h = mask && prev.bridge && +prev.bridge.hold === 22 ? 22 : 5, drop = h === 22 ? 17 : 0;
-          const bs = ep - h - drop, want = fr(s.a) - bs + h, len = fitLen(want);
+          const bs = ep - h - drop, want = fr(s.a) - bs + h, len = Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((want - 5) / 17) + 5));   // rounded down: the next shot never starts later than dragged, which would eat its lead-in
           if (want < MIN_LEN) notes.push(`The bridge before shot ${i + 1} wants room: the shots are too close, so shot ${i + 1} starts a little later.`);
           if (want > MAX_LEN) notes.push(`The gap before shot ${i + 1} is longer than a 15 second bridge; shot ${i + 1} starts earlier than dragged.`);
           pieces.push({ kind: "bridge", owner: prev, start: bs, frames: len, hold: h, drop, index: i });
@@ -239,6 +239,24 @@
       if (!text) notes.push(`${p.kind === "shot" ? "Shot " + p.index : "The bridge after shot " + p.index} doesn't say what's on screen yet.`);
       return `${p.kind === "shot" ? ">" : "~"} ${tok.join(" ")} ${text}${text && !/[.!?]$/.test(text) ? "." : ""} ${act}`.replace(/\s+/g, " ").trim();
     });
+    // A sung line that begins within half a second of a piece's start, on either side, gets its first word missed:
+    // just after the cut H3 hasn't started the mouth yet, just before it the word is split off into the piece before.
+    const off = P.song.offset || 0;
+    const tight = lay.pieces.map((p) => {
+      for (const l of P.song.lines || []) {
+        if (!l.text) continue;
+        const d = l.t + off - p.songA;
+        if (d > -0.5 && d < 0.5) return [d, l.text.split(/\s+/).slice(0, 4).join(" ")];
+      }
+      return null;
+    });
+    lay.pieces.forEach((p, j) => {
+      if (!tight[j]) return;
+      const [d, w] = tight[j], name = p.kind === "shot" ? "Shot " + p.index : "The bridge after shot " + p.index;
+      notes.push(d >= 0
+        ? `${name} starts ${d < 0.05 ? "right on" : "only " + d.toFixed(2) + " s before"} "${w}…": H3 tends to miss a word that close to a piece's start. Start it half a second earlier.`
+        : `${name} starts ${(-d).toFixed(2)} s into "${w}…", cutting off its first word. Start it half a second before the line.`);
+    });
     head.push("copy audio 1");
     const storyboard = head.join("\n") + "\n\n" + lines.join("\n\n");
     const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }));
@@ -247,7 +265,7 @@
     else notes.push("No song yet.");
     const picks = mods.map((c) => ({ visual: { file: c.refmod, w: 1 } }));   // the voice isn't used: the song is copied
     if (pics.length > 9) notes.push(`${pics.length} pictures: H3 takes 9 in a piece; a shot that holds more is refused before rendering.`);
-    return { prompt, storyboard, media, picks, notes, words: sung };
+    return { prompt, storyboard, media, picks, notes, words: sung, tight };
   }
 
   // ---------------------------------------------------------------- Comfy
