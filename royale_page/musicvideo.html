@@ -70,6 +70,7 @@
   .pc .eg { position:absolute; top:0; bottom:0; width:7px; cursor:ew-resize; }
   .pc .eg.l { left:0; } .pc .eg.r { right:0; }
   .pc.warn { border-color:var(--bad); }
+  .tick { position:absolute; top:0; height:100%; width:1px; background:#ffb45466; pointer-events:none; z-index:4; }   /* where a dragged edge can land */
   #ghost { position:absolute; top:12px; height:70px; background:#ffb45433; border:1px dashed var(--accent); border-radius:5px; pointer-events:none; display:none; }
   #hint { position:absolute; left:14px; top:30px; color:var(--dim); font-size:13px; pointer-events:none; }
   #hint.ready { color:var(--accent); font-size:15px; font-weight:600; }

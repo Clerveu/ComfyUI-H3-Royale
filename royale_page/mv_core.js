@@ -105,36 +105,24 @@
     if (!shots.length) return { pieces, T0: 0, total: 0, notes };
     const T0 = shots[0].a, mask = (P.settings.bmethod || "mask") === "mask";
     const fr = (sec) => Math.round((sec - T0) * FPS);
-    // A cut can only fall every 17 frames once the take has started (every piece is 17k+5 frames). A sung line that
-    // begins within half a second of a cut, on either side, loses its first word, so a cut that lands that close is
-    // stepped back a notch at a time (taking 17 frames off the piece before it) until the line has its run-up.
-    const off = P.song.offset || 0, sung = (P.song.lines || []).filter((l) => l.text).map((l) => [l.t + off, l.text]);
-    const near = (f) => { const t = T0 + f / FPS; const l = sung.find(([c]) => c - t > -0.5 && c - t < 0.5); return l ? l[1] : null; };
-    const words = (t) => `"${t.split(/\s+/).slice(0, 4).join(" ")}…"`;
+    // Once the take has started, cuts can only fall every 17 frames (every piece is 17k+5 frames). Every length is
+    // rounded down, so each cut lands on the notch at or before where it was dropped and nothing moves on its own.
+    const down = (f) => Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((f - 5) / 17) + 5));
     let start = 0;
     shots.forEach((s, i) => {
       if (i) {
         const prev = shots[i - 1], pp = pieces[pieces.length - 1];
-        if (prev.cutAfter) {
-          start = pp.start + pp.frames;
-          let moved = 0, w; while ((w = near(start)) && pp.frames - 17 >= MIN_LEN) { pp.frames -= 17; start -= 17; moved += 17; }
-          if (moved) notes.push(`The cut into shot ${i + 1} was moved ${(moved / FPS).toFixed(2)} s earlier so ${words(near(start + moved) || "")} gets its run-up.`);
-        } else {
+        if (prev.cutAfter) start = pp.start + pp.frames;
+        else {
           const h = mask && prev.bridge && +prev.bridge.hold === 22 ? 22 : 5, drop = h === 22 ? 17 : 0;
-          let bs = pp.start + pp.frames - h - drop, moved = 0, w;
-          while ((w = near(bs)) && pp.frames - 17 >= MIN_LEN) { pp.frames -= 17; bs -= 17; moved += 17; }
-          if (moved) notes.push(`The bridge after shot ${i} starts ${(moved / FPS).toFixed(2)} s earlier so ${words(near(bs + moved) || "")} gets its run-up.`);
-          const want = fr(s.a) - bs + h;
-          let len = Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((want - 5) / 17) + 5));   // rounded down: never later than dragged
+          const bs = pp.start + pp.frames - h - drop, want = fr(s.a) - bs + h, len = down(want);
           if (want < MIN_LEN) notes.push(`The bridge before shot ${i + 1} wants room: the shots are too close, so shot ${i + 1} starts a little later.`);
           if (want > MAX_LEN) notes.push(`The gap before shot ${i + 1} is longer than a 15 second bridge; shot ${i + 1} starts earlier than dragged.`);
-          start = bs + len - h; moved = 0;
-          while ((w = near(start)) && len - 17 >= MIN_LEN) { len -= 17; start -= 17; moved += 17; }
-          if (moved) notes.push(`Shot ${i + 1} starts ${(moved / FPS).toFixed(2)} s earlier than dragged so ${words(near(start + moved) || "")} gets its run-up.`);
           pieces.push({ kind: "bridge", owner: prev, start: bs, frames: len, hold: h, drop, index: i });
+          start = bs + len - h;
         }
       }
-      const want = fr(s.b) - start, len = Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((want - 5) / 17) + 5));   // rounded down like the bridges: every cut lands at or before where it was dropped
+      const want = fr(s.b) - start, len = down(want);
       if (want > MAX_LEN) notes.push(`Shot ${i + 1} is longer than 15 seconds, the most H3 makes in one piece; it was cut to 15.`);
       pieces.push({ kind: "shot", owner: s, start, frames: len, index: i + 1 });
     });
@@ -142,6 +130,7 @@
     const last = pieces[pieces.length - 1];
     return { pieces, T0, total: last.start + last.frames, notes };
   }
+
 
 
   // Words to pieces: a line runs to the next line (at most 8 s); its words are spread evenly over that time, and each
@@ -255,23 +244,23 @@
       if (!text) notes.push(`${p.kind === "shot" ? "Shot " + p.index : "The bridge after shot " + p.index} doesn't say what's on screen yet.`);
       return `${p.kind === "shot" ? ">" : "~"} ${tok.join(" ")} ${text}${text && !/[.!?]$/.test(text) ? "." : ""} ${act}`.replace(/\s+/g, " ").trim();
     });
-    // A sung line that begins within half a second of a piece's start, on either side, gets its first word missed:
-    // just after the cut H3 hasn't started the mouth yet, just before it the word is split off into the piece before.
+    // One flag, nothing moved: a cut that lands right on a line (a word on a piece's first frame gets missed) or just
+    // after one has started (within 0.75 s), so its first word is sung in the piece before, or before the video starts.
     const off = P.song.offset || 0;
     const tight = lay.pieces.map((p) => {
       for (const l of P.song.lines || []) {
         if (!l.text) continue;
-        const d = l.t + off - p.songA;
-        if (d > -0.5 && d < 0.5) return [d, l.text.split(/\s+/).slice(0, 4).join(" ")];
+        const d = p.songA - (l.t + off);
+        if (d > -0.05 && d <= 0.75) return [d, l.text.split(/\s+/).slice(0, 4).join(" ")];
       }
       return null;
     });
     lay.pieces.forEach((p, j) => {
       if (!tight[j]) return;
       const [d, w] = tight[j], name = p.kind === "shot" ? "Shot " + p.index : "The bridge after shot " + p.index;
-      notes.push(d >= 0
-        ? `${name} starts ${d < 0.05 ? "right on" : "only " + d.toFixed(2) + " s before"} "${w}…": H3 tends to miss a word that close to a piece's start. Start it half a second earlier.`
-        : `${name} starts ${(-d).toFixed(2)} s into "${w}…", cutting off its first word. Start it half a second before the line.`);
+      notes.push(d < 0.05 ? `${j === 0 ? "The video" : name} starts right on "${w}…": a word on a piece's first frame tends to get missed.`
+                 : j === 0 ? `The video starts ${d.toFixed(2)} s into "${w}…", so its first word isn't in it.`
+                 : `${name} starts ${d.toFixed(2)} s into "${w}…", so its first word is sung in the piece before.`);
     });
     head.push("copy audio 1");
     const storyboard = head.join("\n") + "\n\n" + lines.join("\n\n");

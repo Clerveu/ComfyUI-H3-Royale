@@ -385,6 +385,18 @@
     sorted().forEach((s, i, all) => { if (s.cutAfter && all[i + 1]) { const c = el("div", { className: "pc cut", title: "Hard cut" }); const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot"); if (p) { c.style.left = p.songB * pxs + "px"; lane.append(c); } } });
   }
 
+  // While an edge is dragged, faint ticks show the notches it can land on (17 frames apart once the take has
+  // started); the first shot's start is free, so it gets none.
+  function ticks(s, what) {
+    lane.querySelectorAll(".tick").forEach((n) => n.remove());
+    if (!s) return;
+    const j = lay.pieces.findIndex((p) => p.owner === s && p.kind === "shot"); if (j < 0) return;
+    const p = lay.pieces[j], prev = lay.pieces[j - 1], at = [];
+    if (what === "b") for (let f = p.start + 22; f <= p.start + 362; f += 17) at.push(f);
+    else if (prev && prev.kind === "bridge") for (let L = 22; L <= 362; L += 17) at.push(prev.start + L - prev.hold);
+    else if (prev) for (let L = 22; L <= 362; L += 17) at.push(prev.start + L);
+    for (const f of at) { const t = lay.T0 + f / MV.FPS; const k = el("div", { className: "tick" }); k.style.left = t * pxs + "px"; lane.append(k); }
+  }
   // the label that rides with the pointer while dragging: the lengths as the engine will make them
   function tip(e, html) {
     const t = $("dragtip");
@@ -426,11 +438,11 @@
         const d = Math.max(lo, Math.min(hi, snap(la + dt, "a") - la));
         for (const x of group) { const [a0, b0] = orig.get(x.id); x.a = a0 + d; x.b = b0 + d; }
       }
-      changed();
+      changed(); ticks(what === "move" ? group[0] : s, what === "move" ? "a" : what);
       tip(e, group.length > 1 ? `Moving ${group.length} shots · ${fmt(group[0].a)} – ${fmt(group[group.length - 1].b)}` : pieceSizes(group[0] || s));
     };
     const up = () => {
-      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); tip();
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); tip(); ticks();
       if (!moved) {
         if (!ev.shiftKey && what === "move") { picks = new Set([keyOf(p)]); anchor = keyOf(p); }
         if (!ev.shiftKey && document.body.classList.contains("cardon")) sel = { id: p.owner.id, kind: p.kind };
