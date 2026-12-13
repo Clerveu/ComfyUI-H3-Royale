@@ -41,6 +41,11 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
                              what it is for), the stretch going with the frames the piece renders. Above the first
                              piece, on a line of its own: from the take's first frame. -audio 4 on a later line
                              stops it. A sound on its own, not a video's soundtrack
+     mix audio 4 -12         the media loader's sound 4 is laid under the finished take's own sound from this
+                             shot on, 12 dB below it (the number is optional: -12 when left out). H3 never hears
+                             it. On a later shot, mix audio 4 -4 changes its level, gliding across the bridge
+                             before that shot; -audio 4 stops it the same way. Above the first piece, on a line
+                             of its own: from the take's first frame
    A pin holds one frame; whether the picture is also handed over as a reference is still "image 3" / "-image 3".
    On a bridge only:
      hold 5          this bridge holds 5 frames of each neighbour
@@ -91,6 +96,7 @@ SETTINGS = [
     ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|frame\s+-?\d+)\]?(?=[\s,]|$)")),
     ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
     ("roll", re.compile(r"\[?roll\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
+    ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("seconds", re.compile(r"\[?(\d+(?:\.\d+)?)s\]?(?=[\s,]|$)")),
     ("frames", re.compile(r"\[?(\d+)f\]?(?=[\s,]|$)")),
     ("image", re.compile(r"\[?([+-]?)image\s+(\d+)\]?(?=[\s,]|$)")),
@@ -107,6 +113,8 @@ IMAGE_LINE = re.compile(r"(?i)^\s*images?\s+(\d+(?:\s*,\s*(?:images?\s+)?\d+)*)\
 REF_LINE = re.compile(r"(?i)^\s*(video|audio)s?\s+(\d+(?:\s*,\s*(?:(?:video|audio)s?\s+)?\d+)*)\s*:\s*(.*)$")
 COPY_LINE = re.compile(r"(?i)^\s*copy\s+audio\s+(\d+)\s*$")
 ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
+MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\s*$")
+MIX_LEVEL = -12.0   # dB under the take's own sound, when a mix line gives no number
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
@@ -135,6 +143,7 @@ def parse(text):
     described, start_refs = {"video": {}, "audio": {}}, {"video": [], "audio": []}
     copy_take = None   # "copy audio N" above the first piece: that sound is the take's, along the whole of it
     roll_take = []     # "roll audio N" above the first piece: those sounds run along the take from its start
+    mix_take = []      # "mix audio N [dB]" above the first piece: laid under the take's sound from its start
 
     cur, last = None, None  # the entries being written, and which of their fields the last line went to
     for line in header.split("\n"):
@@ -163,6 +172,11 @@ def parse(text):
             roll_take.append(int(m.group(1)))
             cur = None
             continue
+        m = MIX_LINE.match(line)
+        if m:
+            mix_take.append((int(m.group(1)), float(m.group(2)) if m.group(2) else None))
+            cur = None
+            continue
         m = KEEP_LINE.match(line)
         if m:
             if cur is None:
@@ -182,7 +196,7 @@ def parse(text):
         if cur is not None:  # a description or keep that runs onto another line
             cur[last] = (cur[last] + " " + line.strip()).strip()
         else:
-            notes.append(f"storyboard line ignored (it is above the first > or ~ and isn't image, video, audio, keep, start, copy audio or roll audio): "
+            notes.append(f"storyboard line ignored (it is above the first > or ~ and isn't image, video, audio, keep, start, copy audio, roll audio or mix audio): "
                          f"{line.strip()[:60]!r}")
 
     pieces = []
@@ -205,6 +219,8 @@ def parse(text):
                     p["solo"] = True
                 elif key == "roll":
                     p.setdefault("roll", []).append(int(s.group(1)))
+                elif key == "mix":
+                    p.setdefault("mix", []).append((int(s.group(1)), float(s.group(2)) if s.group(2) else None))
                 elif key == "hold":
                     h_in, h_out = int(s.group(1)), int(s.group(2) or s.group(1))
                     p["hold"] = [h_in, 17 if h_in == 22 else 0, h_out]   # way in, what it re-makes of the shot before, way out
@@ -223,7 +239,7 @@ def parse(text):
         p["text"] = body.strip()
         pieces.append(p)
     return {"images": images, "videos": described["video"], "audios": described["audio"], "start": start,
-            "start_refs": start_refs if start is not None else None, "copy": copy_take, "roll": roll_take, "pieces": pieces, "notes": notes}
+            "start_refs": start_refs if start is not None else None, "copy": copy_take, "roll": roll_take, "mix": mix_take, "pieces": pieces, "notes": notes}
 
 
 # ---------------------------------------------------------------- pins: a picture locked onto a frame of a shot
@@ -561,6 +577,21 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         if ref_items[n - 1][0] != "s":
             raise ValueError(f"{where}roll audio {n}: that is video {ref_items[n - 1][1] + 1}'s soundtrack, and it goes "
                              "with its video. Set the video's sound to \"alone\" in the loader to roll it on its own")
+    # mix audio N: laid under the finished take's sound, never handed to H3. Events go on the piece they happen at:
+    # [loader sound index, its number, "start" | "level" | "stop", dB or None, "take" above the first piece]
+    mixed = {n for n, _ in sb["mix"]} | {n for p in raw for n, _ in p.get("mix") or ()}
+    for n in mixed:
+        if not 1 <= n <= there["audio"]:
+            raise ValueError(f"mix audio {n}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
+        if ref_items[n - 1][0] != "s":
+            raise ValueError(f"mix audio {n}: that is video {ref_items[n - 1][1] + 1}'s soundtrack. Set the video's sound "
+                             "to \"alone\" in the loader to mix it on its own")
+    have_refs["audio"] -= mixed
+    mixing, mix_first = {}, []
+    for n, db in sb["mix"]:
+        mixing[n] = MIX_LEVEL if db is None else db
+        mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"])
+
     rolling = {}
     for n in sb["roll"]:
         roll_check(n, "")
@@ -618,6 +649,29 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             rolling[n] = i
             have_refs["audio"].add(n)
         rolling = {n: o for n, o in rolling.items() if n in have_refs["audio"]}   # -audio N stops a rolling sound
+        my_mix = list(mix_first) if i == 0 else []
+        for kind, n, on in p.get("refs") or ():
+            if kind == "audio" and n in mixed:
+                if on:
+                    notes.append(f"{where}: audio {n} is mixed under the take, and isn't handed to H3 as well")
+                elif n in mixing:
+                    if p["kind"] != "shot":
+                        notes.append(f"{where}: -audio {n} stops a mixed sound on a shot (>); on a bridge it does nothing")
+                    else:
+                        del mixing[n]
+                        my_mix.append([ref_items[n - 1][1], n, "stop", None, None])
+        for n, db in p.get("mix") or ():
+            if p["kind"] != "shot":
+                notes.append(f"{where}: mix audio {n} goes on a shot (>), or above the first piece; on a bridge it does nothing")
+                continue
+            if n in mixing:
+                if db is not None:
+                    mixing[n] = db
+                    my_mix.append([ref_items[n - 1][1], n, "level", db, None])
+            else:
+                mixing[n] = MIX_LEVEL if db is None else db
+                my_mix.append([ref_items[n - 1][1], n, "start", mixing[n], None])
+        have_refs["audio"] -= mixed
         my_videos = sorted(have_refs["video"])
         my_audio = [n for n in sorted(have_refs["audio"]) if ref_items[n - 1][0] == "s" or ref_items[n - 1][1] + 1 in have_refs["video"]]
         my_alone = [n for n in my_audio if ref_items[n - 1][0] == "s"]
@@ -675,6 +729,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         my_rolls = [[ref_items[n - 1][1], o, n] for n, o in sorted(rolling.items()) if n in my_audio]
         if my_rolls:   # [loader sound index, where it started ("take" or a piece's index), its number]
             out["roll"] = my_rolls
+        if my_mix:
+            out["mix"] = my_mix
         if my_pins:
             out["pins"] = [{k: g[k] for k in ("what", "where", "start", "frames") if k in g} for g in my_pins]
         if "frames" in p:

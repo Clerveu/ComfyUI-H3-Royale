@@ -106,6 +106,7 @@ Pictures stay in play from piece to piece until you say otherwise.
 - `pin audio 4 frame 48` on a shot: the media loader's sound 4, from its start, anchored from that frame on. H3 is steered to it there
 - `copy audio 4` on a shot: sound 4 is that shot's sound, the recording itself, from the shot's first frame
 - `roll audio 4` on a shot: sound 4 runs along the take from that shot on, and every piece is handed its own stretch of it as `<Audio 4>`, a plain reference. Above the first piece, on a line of its own: from the take's first frame. `-audio 4` stops it
+- `mix audio 4 -12` on a shot: sound 4 is laid under the finished take's own sound from that shot on, 12 dB below it (-12 when the number is left out). H3 never hears it. `mix audio 4 -4` on a later shot changes the level, gliding across the bridge before it; `-audio 4` stops it the same way. Above the first piece, on a line of its own: from the take's first frame
 
 ## Describing the pictures once
 Optional, above the first line of the storyboard. Say what each picture is, and the node writes the matching lines into every piece's prompt for the pictures that piece has. It saves rewriting them when pictures come and go.
@@ -144,6 +145,7 @@ She walks out, paced like <Video 2>, over the music of <Audio 4>.
 - No `keep:` under a video or a sound, no retention line: copy or reference, edit or structure are yours to say
 - `copy audio 4` on a shot's line puts the recording itself into that shot from its first frame, and the picture is drawn to fit it (lip-sync to a line, a music bed that must not change). Longer than the shot, it is cut at the shot's end; shorter, H3 makes the rest. On a line of its own above the first shot it is the whole take's sound, running along every shot and bridge
 - `roll audio 4` is for a sound that plays under the scene, a music bed or a room: each piece gets the stretch of it that goes with its frames, handed over the way `audio 4` is, and the words say what it is for (`<Audio 4>: reference - the background music, still playing under the scene`). H3 makes the sound itself. A sound on its own only; when it runs out, the next piece is refused until `-audio 4` stops it
+- `mix audio 4` is for a song under a scene where people still talk: H3 makes the scene's own sound (voices, footsteps, the room) and the song is added underneath afterwards, at one steady level below it, no ducking. The level is measured against the whole take, so -12 sits the same under a loud scene as a quiet one. Louder for a song in the foreground (-4), quieter under talk (-16). `copy audio 4` instead when the picture should move to the song and nobody talks
 - `pin audio 4 frame 48` on a shot's line anchors the sound from that frame of the shot on: H3 is steered to it there and still makes the sound itself
 - Nothing is fitted to the shot: make a clip the length the shot needs
 

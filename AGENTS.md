@@ -271,7 +271,7 @@ cached and reviewed exactly as in Part 1; this part is what is added.
   `-audio N` (the same for the media loader's videos and sounds, by its numbers; a video brings its paired
   soundtrack, and `-audio N` on a paired soundtrack drops only the sound), `take N`, `seed N`, `solo`, `hold 5` /
   `hold 22`, `hold 5 22` (the way in, then the way out) and `hold start` / `hold end` (hold one shot only, a hard cut on the other side) on a bridge, `keystone on` / `keystone off` on a shot after the first, and on a shot, pins
-  (`pin image 3 first`, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference). Optional `image N: …` descriptions above the first
+  (`pin image 3 first`, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference) and `mix audio 4 -12` (laid under the finished take's own sound, never handed to H3). Optional `image N: …` descriptions above the first
   piece let the node write each piece's subject and retention lines from the pictures that piece has; `video N: …`
   and `audio N: …` do the same for the loader's videos and sounds (`<Video>` / `<Audio>` stand for the tag; a
   retention line is written only from a `keep:` typed under one). `start: image 1, video 1, audio 2` says what the

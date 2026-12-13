@@ -100,7 +100,10 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "copy": p.get("copy"),
                     # [[loader sound index, "take" or the index of the shot it started on, its number]]: the sounds
                     # this piece is handed a stretch of, not the whole (see "roll" in the run)
-                    "roll": p.get("roll")})
+                    "roll": p.get("roll"),
+                    # [[loader sound index, its number, "start" | "level" | "stop", dB, "take" or None]]: a sound laid
+                    # under the finished take's own sound from this piece (see mix_under)
+                    "mix": p.get("mix")})
     if out[-1]["kind"] == "bridge":
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
@@ -1468,6 +1471,79 @@ def check_sound_words(pieces, roles, sounds, has_video, n_pics, runup, shape=Non
         all_sound_words(p["text"], roles, has_video, auds, video, ended, where, 0, shape, pick_refs(p["media"], shape, where))
 
 
+def gated_db(wf, sr):
+    """How loud a sound is, in dB, from its 400 ms blocks louder than -50 dB (the quiet gaps left out): the measure
+    the mix sets a song's level by, so a level means the same against a busy scene and a quiet one. None: silent."""
+    x = wf.float().reshape(-1, wf.shape[-1]).pow(2).mean(0)
+    n = int(0.4 * sr)
+    if x.shape[-1] < n:
+        return None
+    blocks = x[: x.shape[-1] // n * n].reshape(-1, n).mean(-1)
+    loud = blocks[blocks > 10 ** (-50 / 10)]
+    return None if loud.numel() == 0 else float(10 * torch.log10(loud.mean()))
+
+
+def mix_under(out, sr, pieces, starts, refs, tag=""):
+    """Lay the storyboard's mixed sounds under the take's finished sound, in place. Each runs from the shot that
+    started it (or the take's first frame), at its level below the take's own sound (measured over the whole take,
+    one gain, no ducking). A level change or a stop glides across the bridge before the shot it is on."""
+    scene = gated_db(out, sr)
+    if scene is None:
+        scene = -20.0
+        print(f"{tag} mix: the take's own sound is all but silent; mixed sounds are set against -20 dB")
+    spf = sr / FPS
+    T = out.shape[-1]
+    events = {}
+    for i, p in enumerate(pieces):
+        for j, n, what, db, where in p.get("mix") or ():
+            at = 0 if where == "take" else starts[i]
+            glide = starts[i - 1] if (where != "take" and i and pieces[i - 1]["kind"] == "bridge") else at
+            events.setdefault((j, n), []).append((what, db, round(glide * spf), round(at * spf)))
+    for (j, n), evs in events.items():
+        snd = refs["sounds"][j]
+        wf, ssr = snd["waveform"][0].float(), int(snd["sample_rate"])
+        if ssr != sr:
+            import torchaudio
+            wf = torchaudio.functional.resample(wf, ssr, sr)
+        if wf.shape[0] != out.shape[1]:
+            wf = wf.mean(0, keepdim=True).expand(out.shape[1], -1)
+        own = gated_db(wf, sr)
+        if own is None:
+            print(f"{tag} mix: audio {n} is all but silent; left out")
+            continue
+        gain = torch.zeros(T)   # in dB under the scene; -inf where the sound isn't playing
+        gain[:] = float("-inf")
+        s0, cur, pos = None, None, 0
+        for what, db, g0, a in evs:
+            g0, a = max(0, min(T, g0)), max(0, min(T, a))
+            if what == "start":
+                s0, cur, pos = a, db, a
+                continue
+            if s0 is None:
+                continue
+            gain[pos:g0] = cur
+            new = db if what == "level" else -60.0
+            if a > g0:
+                gain[g0:a] = torch.linspace(cur, new, a - g0)
+            if what == "stop":
+                gain[a:] = float("-inf")
+                s0 = None
+                pos = a
+                break
+            cur, pos = new, a
+        if s0 is not None:
+            gain[pos:] = cur
+        start = next(a for what, _, _, a in evs if what == "start")
+        end = min(T, start + wf.shape[-1])
+        if end <= start:
+            continue
+        lin = 10 ** ((gain[start:end] + scene - own) / 20)
+        lin[torch.isinf(gain[start:end])] = 0
+        out[0, :, start:end] += wf[:, : end - start] * lin
+        print(f"{tag} mix: audio {n} under the take from {start / sr:.2f}s, the take at {scene:.1f} dB, "
+              f"audio {n} at {own:.1f} dB, set {evs[0][1]:+g} dB under it" + (" (levels change along the take)" if len(evs) > 1 else ""))
+
+
 def sound_slice(sound, f0, n, loop_frames=None):
     """The sound from video frame f0, n frames long, as an AUDIO dict. loop_frames: the sound is read as exactly
     that long and looping, the way the reference video it belongs to is. Without it the sound simply ends:
@@ -2622,6 +2698,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         del br
 
     settle(F)
+    if sound and refs and any(p.get("mix") for p in pieces):
+        mix_under(st["audio"], st["sr"], pieces, starts, refs, tag)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None
     frames_out = st["sink"].finish(final_audio, read_volume(volume))
     if st["sink"].path:
