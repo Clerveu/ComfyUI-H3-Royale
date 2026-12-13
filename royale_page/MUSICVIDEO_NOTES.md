@@ -36,6 +36,9 @@ compiled into an ordinary Royale storyboard and queued through Comfy's API. The 
 - Browser tests (Playwright, headless, against the desktop Comfy) for each interaction above as it was added.
 
 ## Broken or unproven (for the audit)
+- Loading a new song keeps the old song's shots (and cast ids that no longer exist); the fill only clears its own
+  stretch, so leftovers sit off screen past it, look like the fill overshot, and lose their cast. A new song should
+  start a clean timeline (ask the owner whether cast, places and look carry over).
 - Owner, end of first session: resizing and auto-fill "still jacked up". Reproduce with him before fixing.
 - Stored shot times (a, b) and drawn times differ (drawn is rounded to the grid). Edges are dragged from stored values;
   suspect for jumps and stuck edges.
