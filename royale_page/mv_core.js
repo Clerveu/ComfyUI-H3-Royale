@@ -98,8 +98,10 @@
 
   // ---------------------------------------------------------------- the take, laid out the way rolling_timeline.layout does it
   // A shot asks for a stretch of the song [a, b]. The first shot's start is where the video starts in the song (T0).
-  // A bridge goes between two shots unless the first says cutAfter. Bridge start = shot end - hold - drop; the next
+  // Two shots that touch are a hard cut; a gap between them is a bridge (worked out from where they sit, nothing
+  // stored). Bridge start = shot end - hold - drop; the next
   // shot starts hold frames before the bridge's end. Lengths snap to 17k+5 frames, 22 to 362.
+  const touching = (a, b) => b.a - a.b <= 0.02;   // shot b starts where shot a ends: a hard cut, no bridge
   function layout(P) {
     const shots = [...P.shots].sort((x, y) => x.a - y.a), notes = [], pieces = [];
     if (!shots.length) return { pieces, T0: 0, total: 0, notes };
@@ -112,7 +114,7 @@
     shots.forEach((s, i) => {
       if (i) {
         const prev = shots[i - 1], pp = pieces[pieces.length - 1];
-        if (prev.cutAfter) start = pp.start + pp.frames;
+        if (touching(prev, s)) start = pp.start + pp.frames;
         else {
           const h = mask && prev.bridge && +prev.bridge.hold === 22 ? 22 : 5, drop = h === 22 ? 17 : 0;
           const bs = pp.start + pp.frames - h - drop, want = fr(s.a) - bs + h, len = down(want);
@@ -320,6 +322,6 @@
     return { done: st.completed !== undefined || !!text, text };
   }
 
-  window.MV = { FPS, LANGS, nearestLen, fitLen, analyze, beats, findLyrics, parseLRC, autoOffset, layout, compile,
+  window.MV = { FPS, LANGS, nearestLen, fitLen, touching, analyze, beats, findLyrics, parseLRC, autoOffset, layout, compile,
                 upload, viewURL, runs, refmods, baseSettings, queue, wait };
 })();

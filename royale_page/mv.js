@@ -299,11 +299,19 @@
     if (sel && !P.shots.some((x) => x.id === sel.id)) { sel = null; document.body.classList.remove("cardon"); }
     $("hint").style.display = P.shots.length ? "none" : ""; status(""); sizeTimeline(); changed();
   }
+  // A hard cut is two shots touching, a bridge is a gap. Closing the gap: the next shot reaches back to this one's end.
+  // Opening it: the next shot starts a bridge's length later, or if it hasn't the room, this one ends that much sooner.
+  const nextOf = (s) => sorted().find((x) => x.a >= s.b - 0.02 && x !== s);
+  function closeGap(s) { const n = nextOf(s); if (!n) return; n.a = s.b; if (n.b - n.a > MAXS) n.b = n.a + MAXS; }
+  function openGap(s) {
+    const n = nextOf(s); if (!n) return; const g = +P.settings.bsec || 3;
+    if (n.b - (s.b + g) >= 0.5) n.a = s.b + g; else s.b = Math.max(s.a + 0.5, n.a - g);
+  }
   function deletePicked() {
     if (!picks.size) return;
     remember();
     const gone = new Set([...picks].filter((k) => k.endsWith(":shot")).map((k) => k.split(":")[0]));
-    for (const k of picks) if (k.endsWith(":bridge")) { const sh = P.shots.find((x) => x.id === k.split(":")[0]); if (sh && !gone.has(sh.id)) sh.cutAfter = true; }
+    for (const k of picks) if (k.endsWith(":bridge")) { const sh = P.shots.find((x) => x.id === k.split(":")[0]); if (sh && !gone.has(sh.id)) closeGap(sh); }
     P.shots = P.shots.filter((x) => !gone.has(x.id));
     if (sel && (gone.has(sel.id) || picks.has(`${sel.id}:${sel.kind}`))) { sel = null; document.body.classList.remove("cardon"); }
     picks.clear(); $("hint").style.display = P.shots.length ? "none" : ""; sizeTimeline(); changed();
@@ -352,7 +360,6 @@
       const prev = sorted().filter((s) => s.b <= a).pop();
       const shot = { id: uid(), a, b, text: "", cast: P.cast.map((c) => c.id), set: P.sets[0] ? P.sets[0].id : null,
                      sing: P.cast[0] ? [P.cast[0].id] : [], bridge: { text: "", sing: P.cast[0] ? [P.cast[0].id] : [], hold: 5 } };
-      if (prev && prev.b === a) prev.cutAfter = true;
       P.shots.push(shot); $("hint").style.display = "none";
       picks = new Set([`${shot.id}:shot`]); anchor = `${shot.id}:shot`;
       sel = { id: shot.id, kind: "shot" }; openCard(); changed();
@@ -383,7 +390,7 @@
       lane.append(box);
     });
     // hard cuts between shots
-    sorted().forEach((s, i, all) => { if (s.cutAfter && all[i + 1]) { const c = el("div", { className: "pc cut", title: "Hard cut" }); const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot"); if (p) { c.style.left = p.songB * pxs + "px"; lane.append(c); } } });
+    sorted().forEach((s, i, all) => { if (all[i + 1] && MV.touching(s, all[i + 1])) { const c = el("div", { className: "pc cut", title: "Hard cut" }); const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot"); if (p) { c.style.left = p.songB * pxs + "px"; lane.append(c); } } });
   }
 
   // The take's ruler, shown while anything is dragged. Every piece starts on the first shot's start plus a multiple of
@@ -442,10 +449,16 @@
       if (!moved) { moved = true; remember(); }
       if (what === "a") s.a = Math.max(Math.min(snap(orig.get(s.id)[0] + dt, "a"), s.b - 0.5), s.b - MAXS);
       else if (what === "b") s.b = Math.min(Math.max(snap(orig.get(s.id)[1] + dt, "b"), s.a + 0.5), s.a + MAXS);
-      if (what !== "move") { const [a0, b0] = orig.get(s.id); const r = { a: s.a, b: s.b }; s.a = Math.max(a0 + lo, r.a); s.b = Math.min(b0 + hi, r.b); }
-      else if (group.length) {
+      // a few pixels from a neighbour clicks flush against it: touching is a hard cut, so it has to be easy to hit
+      const mag = 8 / pxs;
+      if (what !== "move") {
+        const [a0, b0] = orig.get(s.id); s.a = Math.max(a0 + lo, s.a); s.b = Math.min(b0 + hi, s.b);
+        if (what === "a" && s.a - (a0 + lo) < mag) s.a = a0 + lo;
+        if (what === "b" && (b0 + hi) - s.b < mag) s.b = b0 + hi;
+      } else if (group.length) {
         const lead = group[0], [la] = orig.get(lead.id);
-        const d = Math.max(lo, Math.min(hi, snap(la + dt, "a") - la));
+        let d = Math.max(lo, Math.min(hi, snap(la + dt, "a") - la));
+        if (d - lo < mag) d = lo; else if (hi - d < mag) d = hi;
         for (const x of group) { const [a0, b0] = orig.get(x.id); x.a = a0 + d; x.b = b0 + d; }
       }
       changed(); ticks(what === "move" ? group[0] : s, what === "move" ? "a" : what);
@@ -467,7 +480,7 @@
                       if (sel.kind === "bridge") s.bridge ||= { text: "", sing: [], hold: 5 }; return { s, d: sel.kind === "shot" ? s : s.bridge }; };
   function openCard() { document.body.classList.add("cardon"); sizeTimeline(); drawCard(); setTimeout(() => $("ctext").focus(), 0); }
   $("cclose").onclick = () => { document.body.classList.remove("cardon"); sel = null; sizeTimeline(); changed(); };
-  $("cdel").onclick = () => { const c = cur(); if (!c) return; remember(); if (sel.kind === "bridge") { c.s.cutAfter = true; } else P.shots.splice(P.shots.indexOf(c.s), 1);
+  $("cdel").onclick = () => { const c = cur(); if (!c) return; remember(); if (sel.kind === "bridge") { closeGap(c.s); } else P.shots.splice(P.shots.indexOf(c.s), 1);
                               document.body.classList.remove("cardon"); sel = null; sizeTimeline(); changed(); };
   $("ctext").oninput = () => { const c = cur(); if (c) { c.d.text = $("ctext").value; changed(); } };
   $("ctake").oninput = () => { const c = cur(); if (c) { c.d.take = +$("ctake").value || null; changed(); } };
@@ -504,8 +517,10 @@
     $("csung").textContent = C && j >= 0 && C.words[j] ? C.words[j] : "No words are sung in this piece.";
     const all = sorted(), i = all.indexOf(c.s), join = $("cjoin"); join.innerHTML = "";
     if (isShot && all[i + 1]) {
-      const b = el("button", { className: "sm", textContent: c.s.cutAfter ? "Put a bridge after this shot" : "Hard cut after this shot instead of a bridge" });
-      b.onclick = () => { remember(); c.s.cutAfter = !c.s.cutAfter; if (!c.s.cutAfter && all[i + 1].a - c.s.b < 0.6) all[i + 1].a = Math.min(all[i + 1].b - 0.5, c.s.b + (P.settings.bsec || 3)); changed(); };
+      const cut = MV.touching(c.s, all[i + 1]);
+      const b = el("button", { className: "sm", textContent: cut ? "Put a bridge after this shot" : "Hard cut after this shot instead of a bridge" });
+      b.onclick = () => { remember(); cut ? openGap(c.s) : closeGap(c.s); changed(); };
+      join.append(el("div", { className: "note", textContent: cut ? "This shot and the next touch, so it's a hard cut. Pull them apart for a bridge." : "There's a gap after this shot, so a bridge fills it. Push the next shot up against this one for a hard cut." }));
       join.append(b);
     }
     drawCardChips();
