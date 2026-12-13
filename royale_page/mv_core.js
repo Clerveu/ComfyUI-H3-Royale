@@ -105,21 +105,36 @@
     if (!shots.length) return { pieces, T0: 0, total: 0, notes };
     const T0 = shots[0].a, mask = (P.settings.bmethod || "mask") === "mask";
     const fr = (sec) => Math.round((sec - T0) * FPS);
+    // A cut can only fall every 17 frames once the take has started (every piece is 17k+5 frames). A sung line that
+    // begins within half a second of a cut, on either side, loses its first word, so a cut that lands that close is
+    // stepped back a notch at a time (taking 17 frames off the piece before it) until the line has its run-up.
+    const off = P.song.offset || 0, sung = (P.song.lines || []).filter((l) => l.text).map((l) => [l.t + off, l.text]);
+    const near = (f) => { const t = T0 + f / FPS; const l = sung.find(([c]) => c - t > -0.5 && c - t < 0.5); return l ? l[1] : null; };
+    const words = (t) => `"${t.split(/\s+/).slice(0, 4).join(" ")}…"`;
     let start = 0;
     shots.forEach((s, i) => {
       if (i) {
-        const prev = shots[i - 1], ep = pieces[pieces.length - 1].start + pieces[pieces.length - 1].frames;
-        if (prev.cutAfter) start = ep;
-        else {
+        const prev = shots[i - 1], pp = pieces[pieces.length - 1];
+        if (prev.cutAfter) {
+          start = pp.start + pp.frames;
+          let moved = 0, w; while ((w = near(start)) && pp.frames - 17 >= MIN_LEN) { pp.frames -= 17; start -= 17; moved += 17; }
+          if (moved) notes.push(`The cut into shot ${i + 1} was moved ${(moved / FPS).toFixed(2)} s earlier so ${words(near(start + moved) || "")} gets its run-up.`);
+        } else {
           const h = mask && prev.bridge && +prev.bridge.hold === 22 ? 22 : 5, drop = h === 22 ? 17 : 0;
-          const bs = ep - h - drop, want = fr(s.a) - bs + h, len = Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((want - 5) / 17) + 5));   // rounded down: the next shot never starts later than dragged, which would eat its lead-in
+          let bs = pp.start + pp.frames - h - drop, moved = 0, w;
+          while ((w = near(bs)) && pp.frames - 17 >= MIN_LEN) { pp.frames -= 17; bs -= 17; moved += 17; }
+          if (moved) notes.push(`The bridge after shot ${i} starts ${(moved / FPS).toFixed(2)} s earlier so ${words(near(bs + moved) || "")} gets its run-up.`);
+          const want = fr(s.a) - bs + h;
+          let len = Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((want - 5) / 17) + 5));   // rounded down: never later than dragged
           if (want < MIN_LEN) notes.push(`The bridge before shot ${i + 1} wants room: the shots are too close, so shot ${i + 1} starts a little later.`);
           if (want > MAX_LEN) notes.push(`The gap before shot ${i + 1} is longer than a 15 second bridge; shot ${i + 1} starts earlier than dragged.`);
+          start = bs + len - h; moved = 0;
+          while ((w = near(start)) && len - 17 >= MIN_LEN) { len -= 17; start -= 17; moved += 17; }
+          if (moved) notes.push(`Shot ${i + 1} starts ${(moved / FPS).toFixed(2)} s earlier than dragged so ${words(near(start + moved) || "")} gets its run-up.`);
           pieces.push({ kind: "bridge", owner: prev, start: bs, frames: len, hold: h, drop, index: i });
-          start = bs + len - h;
         }
       }
-      const want = fr(s.b) - start, len = fitLen(want);
+      const want = fr(s.b) - start, len = Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.floor((want - 5) / 17) + 5));   // rounded down like the bridges: every cut lands at or before where it was dropped
       if (want > MAX_LEN) notes.push(`Shot ${i + 1} is longer than 15 seconds, the most H3 makes in one piece; it was cut to 15.`);
       pieces.push({ kind: "shot", owner: s, start, frames: len, index: i + 1 });
     });
@@ -127,6 +142,7 @@
     const last = pieces[pieces.length - 1];
     return { pieces, T0, total: last.start + last.frames, notes };
   }
+
 
   // Words to pieces: a line runs to the next line (at most 8 s); its words are spread evenly over that time, and each
   // word goes to the piece showing that moment. Where a bridge overlaps a shot, the later piece has it.
