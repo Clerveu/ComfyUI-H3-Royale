@@ -2,6 +2,8 @@
 
   GET  /h3royale                      the page (royale_page/index.html, read from disk on every request)
   GET  /h3royale/page/<file>          the page's own .js and .css files
+  GET  /h3royale/musicvideo            the music video page (royale_page/musicvideo.html): a song, its lyrics and
+                                      a timeline of shots, written out as a storyboard for the Royale node
   GET  /h3royale/runs                 every v2 run in output/h3_royale, newest first, one row each (a run whose
                                       name an older run already has is given a number, kept in its page.json):
                                       id, name, started, finished, status, arms, seeds, takes, done, failed, mode,
@@ -464,6 +466,7 @@ def register(routes):
         return handler
 
     routes.get("/h3royale")(static("index.html", "text/html"))
+    routes.get("/h3royale/musicvideo")(static("musicvideo.html", "text/html"))
 
     @routes.get("/h3royale/page/{file}")
     async def page_file(request):

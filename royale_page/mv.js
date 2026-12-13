@@ -1,0 +1,406 @@
+// The music video page: draws the project and edits it. Everything it knows about H3 comes from mv_core.js (MV).
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const KEY = "h3royale.musicvideo";
+  const blank = () => ({ song: { lang: "en", offset: 0, lines: [] }, cast: [], sets: [], look: "", shots: [],
+                         settings: { seed: 2007, bmethod: "mask", bsec: 3, base: "", name: "" } });
+  let P = blank(), an = null, beatT = [], lay = { pieces: [], T0: 0, total: 0, notes: [] }, C = null;
+  let pxs = 40, sel = null, refmodList = [], saveT = null;
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const fmt = (s) => { if (!isFinite(s)) return "–"; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; };
+  const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+  const el = (tag, attrs, ...kids) => { const e = document.createElement(tag); Object.assign(e, attrs || {}); kids.flat().forEach((k) => e.append(k)); return e; };
+
+  // ---------------------------------------------------------------- the player
+  // Song time is what the timeline is drawn in. Today the player is the song itself; a rendered take will plug in
+  // here as a <video> whose time is song time minus lay.T0, so the same playhead and scrubbing drive it.
+  const audio = new Audio();
+  const player = {
+    time: () => audio.currentTime || 0,
+    seek: (t) => { audio.currentTime = Math.max(0, t); draw(); },
+    toggle: () => { if (!audio.src) return; audio.paused ? audio.play() : audio.pause(); },
+  };
+  audio.addEventListener("play", () => { $("play").textContent = "Pause"; tick(); });
+  audio.addEventListener("pause", () => { $("play").textContent = "Play"; });
+  function tick() { moveHead(); if (!audio.paused) requestAnimationFrame(tick); }
+
+  // ---------------------------------------------------------------- keep, change, redraw
+  function changed() {
+    lay = MV.layout(P);
+    try { C = MV.compile(P, lay); } catch (e) { C = null; console.error(e); }
+    drawLane(); drawWords(); drawCard(); draw();
+    clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(P)), 300);
+  }
+  function status(msg, cls) { $("status").className = "note " + (cls || ""); $("status").textContent = msg || ""; }
+
+  // ---------------------------------------------------------------- the song
+  async function loadSong(buf) {
+    $("songnote").textContent = "Reading the song…";
+    an = await MV.analyze(buf);
+    P.song.dur = an.dur; beatT = MV.beats(an);
+    const bpm = beatT.length > 2 ? 60 / ((beatT[beatT.length - 1] - beatT[0]) / (beatT.length - 1)) : 0;
+    $("songnote").textContent = `${fmt(an.dur)} long${bpm ? `, about ${Math.round(bpm)} bpm` : ""}.`;
+    $("hint").style.display = P.shots.length ? "none" : "";
+    sizeTimeline(); changed();
+  }
+  $("songfile").onchange = async (ev) => {
+    const f = ev.target.files[0]; if (!f) return;
+    const guess = f.name.replace(/\.[^.]+$/, "").replace(/^\d+[\s._-]+/, "").split(/\s+-\s+/);
+    if (guess.length > 1) { P.song.artist ||= guess[0]; P.song.title ||= guess.slice(1).join(" - "); } else P.song.title ||= guess[0];
+    $("artist").value = P.song.artist || ""; $("title").value = P.song.title || ""; songTitle();
+    audio.src = URL.createObjectURL(f);
+    const buf = await f.arrayBuffer();
+    status("Sending the song to Comfy…");
+    try { P.song.file = await MV.upload(f); status(""); } catch (e) { status("Couldn't send the song to Comfy: " + e.message, "bad"); }
+    await loadSong(buf);
+  };
+  const songTitle = () => { $("songttl").textContent = [P.song.artist, P.song.title].filter(Boolean).join(" – ") || "No song yet"; };
+  $("artist").oninput = () => { P.song.artist = $("artist").value; songTitle(); changed(); };
+  $("title").oninput = () => { P.song.title = $("title").value; songTitle(); changed(); };
+  for (const [code, name] of Object.entries(MV.LANGS)) $("lang").append(el("option", { value: code, textContent: name }));
+  $("lang").onchange = () => { P.song.lang = $("lang").value; changed(); };
+
+  $("findly").onclick = async () => {
+    if (!P.song.title) return status("Type the song's title first.", "bad");
+    $("vers").textContent = "Looking it up…";
+    try {
+      const { versions, pick } = await MV.findLyrics(P.song.artist, P.song.title, P.song.dur || 0);
+      P.song.versions = versions.map((v) => ({ id: v.id, duration: v.duration, album: v.albumName, artist: v.artistName, synced: v.syncedLyrics }));
+      if (!versions.length) { $("vers").innerHTML = `<div class="note bad">lrclib.net has no timed lyrics for this. Check the spelling, or try without the artist.</div>`; return; }
+      pickVersion(pick.id);
+    } catch (e) { $("vers").innerHTML = `<div class="note bad">${esc(e.message)}</div>`; }
+  };
+  function pickVersion(id) {
+    const v = (P.song.versions || []).find((x) => x.id === id); if (!v) return;
+    P.song.lrc = v.id; P.song.lines = MV.parseLRC(v.synced); P.song.offset = 0;
+    drawVersions(); autoTime(); drawLyrics(); changed();
+  }
+  function drawVersions() {
+    const box = $("vers"); box.innerHTML = "";
+    const dur = P.song.dur || 0;
+    for (const v of P.song.versions || []) {
+      const off = dur ? Math.abs(v.duration - dur) : 0;
+      const row = el("div", { className: "ver" + (v.id === P.song.lrc ? " pick" : "") });
+      row.innerHTML = `<b>${v.id === P.song.lrc ? "●" : "○"}</b><span>${fmt(v.duration)} · ${esc(v.album || v.artist || "")}</span>` +
+        (dur ? (off <= 2 ? ` <span class="good sm">same length</span>` : ` <span class="bad sm">${off.toFixed(1)} s off: another edit</span>`) : "");
+      row.onclick = () => pickVersion(v.id);
+      box.append(row);
+    }
+  }
+  function autoTime() {
+    if (!an || !P.song.lines.length) return offText();
+    const r = MV.autoOffset(P.song.lines, an);
+    P.song.offset = r.offset; P.song.sure = r.sure; offText(); drawLyrics(); changed();
+  }
+  function offText() {
+    if (!P.song.lines.length) { $("offv").textContent = "no lyrics yet"; return; }
+    const o = P.song.offset || 0;
+    $("offv").innerHTML = `${o >= 0 ? "+" : "−"}${Math.abs(o).toFixed(2)} s ` +
+      (P.song.sure === false ? `<span class="bad">check by ear</span>` : P.song.sure ? `<span class="good">lined up</span>` : "");
+  }
+  $("offm").onclick = () => { P.song.offset = (P.song.offset || 0) - 0.05; P.song.sure = null; offText(); drawLyrics(); changed(); };
+  $("offp").onclick = () => { P.song.offset = (P.song.offset || 0) + 0.05; P.song.sure = null; offText(); drawLyrics(); changed(); };
+  $("offa").onclick = autoTime;
+
+  function drawLyrics() {
+    const box = $("lyr"); box.innerHTML = "";
+    if (!P.song.lines.length) { box.innerHTML = `<div class="note" style="padding:8px 14px">The lyrics show up here once they're found. Click a line to hear it.</div>`; return; }
+    P.song.lines.forEach((l, i) => {
+      const t = l.t + (P.song.offset || 0);
+      const row = el("div", { className: "ly" }); row.dataset.i = i;
+      row.innerHTML = `<span class="tm">${fmt(t)}</span><span class="tx">${esc(l.text || "♪")}</span>`;
+      row.onclick = () => { player.seek(t - 0.3); if (audio.paused) audio.play(); };
+      box.append(row);
+    });
+  }
+
+  // ---------------------------------------------------------------- cast and places
+  function entityBox(e, kind) {
+    const box = el("div", { className: "ent" });
+    const name = el("input", { type: "text", value: e.name || "", placeholder: kind === "cast" ? "Name (used in the shots)" : "Name (used in the shots)" });
+    name.oninput = () => { e.name = name.value; changed(); drawCardChips(); };
+    const x = el("button", { className: "x", textContent: "✕", title: "Remove" });
+    x.onclick = () => { const list = kind === "cast" ? P.cast : P.sets; list.splice(list.indexOf(e), 1);
+                        P.shots.forEach((s) => { s.cast = (s.cast || []).filter((i) => i !== e.id); s.sing = (s.sing || []).filter((i) => i !== e.id); if (s.set === e.id) s.set = null; if (s.bridge) s.bridge.sing = (s.bridge.sing || []).filter((i) => i !== e.id); });
+                        drawEntities(); changed(); };
+    const top = el("div", { className: "row" }, name);
+    if (kind === "cast") {
+      const pr = el("select"); for (const [v, t] of [["her", "she"], ["him", "he"], ["them", "they"]]) pr.append(el("option", { value: v, textContent: t, selected: (e.pron || "her") === v }));
+      pr.onchange = () => { e.pron = pr.value; changed(); };
+      top.append(pr);
+    }
+    top.append(x);
+    const desc = el("input", { type: "text", value: e.desc || "", placeholder: kind === "cast" ? "Who they are, briefly" : "What the place is" });
+    desc.oninput = () => { e.desc = desc.value; changed(); };
+    const thumbs = el("div", { className: "thumbs" });
+    for (const p of e.pics || []) {
+      const im = el("img", { src: MV.viewURL(p), title: "Click to remove" });
+      im.onclick = () => { e.pics.splice(e.pics.indexOf(p), 1); drawEntities(); changed(); };
+      thumbs.append(im);
+    }
+    const add = el("input", { type: "file", accept: "image/*", multiple: true }); add.style.fontSize = "12px";
+    add.onchange = async () => {
+      status("Sending pictures to Comfy…");
+      try { for (const f of add.files) (e.pics ||= []).push(await MV.upload(f)); status(""); } catch (er) { status("Couldn't send a picture: " + er.message, "bad"); }
+      drawEntities(); changed();
+    };
+    box.append(top, desc);
+    if (kind === "cast") {
+      const rm = el("select"); rm.append(el("option", { value: "", textContent: "Pictures" }));
+      for (const r of refmodList) rm.append(el("option", { value: r.visual.file, textContent: "RefMod: " + r.label, selected: e.refmod === r.visual.file }));
+      rm.onchange = () => { e.refmod = rm.value || null; drawEntities(); changed(); };
+      box.append(el("div", { className: "row" }, el("span", { className: "dim sm", textContent: "Looks from" }), rm));
+    }
+    if (!e.refmod) box.append(thumbs, add);
+    return box;
+  }
+  function drawEntities() {
+    $("cast").innerHTML = ""; P.cast.forEach((c) => $("cast").append(entityBox(c, "cast")));
+    $("sets").innerHTML = ""; P.sets.forEach((s) => $("sets").append(entityBox(s, "sets")));
+    if (!P.cast.length) $("cast").append(el("div", { className: "note", textContent: "Who's in the video. Each person needs a picture (or a RefMod) and a name you'll use in the shots." }));
+    if (!P.sets.length) $("sets").append(el("div", { className: "note", textContent: "Optional: places with a picture each, picked per shot." }));
+  }
+  $("addcast").onclick = () => { P.cast.push({ id: uid(), name: "", pron: "her", desc: "", pics: [] }); drawEntities(); changed(); };
+  $("addset").onclick = () => { P.sets.push({ id: uid(), name: "", desc: "", pics: [] }); drawEntities(); changed(); };
+  $("look").oninput = () => { P.look = $("look").value; changed(); };
+
+  // ---------------------------------------------------------------- render settings
+  $("seed").oninput = () => { P.settings.seed = +$("seed").value; changed(); };
+  $("bmethod").onchange = () => { P.settings.bmethod = $("bmethod").value; changed(); };
+  $("bsec").oninput = () => { P.settings.bsec = +$("bsec").value || 3; };
+  $("rname").oninput = () => { P.settings.name = $("rname").value; };
+  $("base").onchange = () => { P.settings.base = $("base").value; changed(); };
+
+  // ---------------------------------------------------------------- the timeline
+  const wrap = $("tlwrap"), tl = $("tl"), lane = $("lane"), cv = $("wave");
+  function sizeTimeline() { tl.style.width = Math.max(wrap.clientWidth, (P.song.dur || 60) * pxs) + "px"; draw(); drawLane(); }
+  $("zoom").oninput = () => { const mid = (wrap.scrollLeft + wrap.clientWidth / 2) / pxs; pxs = +$("zoom").value; sizeTimeline(); wrap.scrollLeft = mid * pxs - wrap.clientWidth / 2; };
+  wrap.addEventListener("scroll", draw);
+  window.addEventListener("resize", sizeTimeline);
+
+  // the waveform is drawn for the visible stretch only, so a long song at a deep zoom stays one small canvas
+  function draw() {
+    const w = wrap.clientWidth, h = 150, x0 = wrap.scrollLeft, dpr = window.devicePixelRatio || 1;
+    cv.style.left = x0 + "px"; cv.style.width = w + "px"; cv.style.height = h + "px";
+    cv.width = w * dpr; cv.height = h * dpr;
+    const g = cv.getContext("2d"); g.scale(dpr, dpr); g.clearRect(0, 0, w, h);
+    const t0 = x0 / pxs, t1 = (x0 + w) / pxs;
+    // the stretch the take covers
+    if (lay.pieces.length) { g.fillStyle = "#ffb45412"; g.fillRect(lay.T0 * pxs - x0, 0, lay.total / MV.FPS * pxs, h); }
+    if (an) {
+      g.fillStyle = "#4b5263";
+      for (let x = 0; x < w; x++) {
+        const a = Math.floor((t0 + x / pxs) * 100), b = Math.max(a + 1, Math.floor((t0 + (x + 1) / pxs) * 100));
+        let m = 0; for (let i = a; i < b && i < an.peaks.length; i++) if (i >= 0 && an.peaks[i] > m) m = an.peaks[i];
+        const y = m * (h - 30) / 2; g.fillRect(x, 85 - y, 1, Math.max(1, y * 2));
+      }
+      g.fillStyle = "#ffffff18";
+      for (const b of beatT) if (b >= t0 && b <= t1) g.fillRect(b * pxs - x0, 20, 1, h - 20);
+    }
+    g.font = "11px system-ui, sans-serif";
+    for (const l of P.song.lines || []) {
+      const t = l.t + (P.song.offset || 0); if (t < t0 - 10 || t > t1) continue;
+      const x = t * pxs - x0;
+      g.fillStyle = l.text ? "#ffb454" : "#8d93a0"; g.fillRect(x, 0, 1, h);
+      if (l.text) { g.fillStyle = "#e4e6ea"; g.fillText(l.text.length > 40 ? l.text.slice(0, 38) + "…" : l.text, x + 3, 12); }
+    }
+    for (let s = Math.ceil(t0 / 10) * 10; s < t1; s += 10) { g.fillStyle = "#8d93a0"; g.fillText(fmt(s).replace(/\.0$/, ""), s * pxs - x0 + 2, h - 3); }
+    moveHead();
+  }
+  function moveHead() {
+    const t = player.time(); $("playhead").style.left = t * pxs + "px";
+    $("clock").textContent = `${fmt(t)} / ${fmt(P.song.dur)}`;
+    const off = P.song.offset || 0; let now = -1;
+    (P.song.lines || []).forEach((l, i) => { if (l.t + off <= t) now = i; });
+    document.querySelectorAll(".ly").forEach((r) => r.classList.toggle("now", +r.dataset.i === now));
+    if (!audio.paused) { const x = t * pxs; if (x < wrap.scrollLeft || x > wrap.scrollLeft + wrap.clientWidth - 40) wrap.scrollLeft = x - 80; }
+  }
+  cv.onclick = (ev) => player.seek((ev.offsetX + wrap.scrollLeft) / pxs);
+  $("play").onclick = player.toggle;
+  document.addEventListener("keydown", (ev) => { if (ev.code === "Space" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { ev.preventDefault(); player.toggle(); } });
+
+  // snapping: beats, and line starts half a second early (a word on a take's first frame gets missed)
+  function snap(t, edge) {
+    const cands = [];
+    if ($("snapb").checked) cands.push(...beatT);
+    if ($("snapl").checked) for (const l of P.song.lines || []) if (l.text) cands.push(l.t + (P.song.offset || 0) - (edge === "a" ? 0.5 : 0));
+    let best = t, d = 8 / pxs;
+    for (const c of cands) if (Math.abs(c - t) < d) { d = Math.abs(c - t); best = c; }
+    return Math.max(0, Math.min(P.song.dur || 1e9, best));
+  }
+  const sorted = () => [...P.shots].sort((a, b) => a.a - b.a);
+  const tAt = (ev) => (ev.clientX - lane.getBoundingClientRect().left) / pxs;
+
+  // make a shot: drag across empty lane
+  lane.addEventListener("mousedown", (ev) => {
+    if (ev.target !== lane || !an) return;
+    const a0 = snap(tAt(ev), "a"), ghost = $("ghost"); let b0 = a0;
+    ghost.style.display = "block";
+    const mv = (e) => { b0 = snap(tAt(e), "b"); const [l, r] = [Math.min(a0, b0), Math.max(a0, b0)]; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px"; };
+    const up = () => {
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none";
+      let [a, b] = [Math.min(a0, b0), Math.max(a0, b0)];
+      if (b - a < 0.5) return;
+      for (const s of P.shots) { if (s.a < b && s.b > a) { if (s.a >= a) b = s.a; else a = s.b; } }   // never over another shot
+      if (b - a < 0.5) return;
+      const prev = sorted().filter((s) => s.b <= a).pop();
+      const shot = { id: uid(), a, b, text: "", cast: P.cast.map((c) => c.id), set: P.sets[0] ? P.sets[0].id : null,
+                     sing: P.cast[0] ? [P.cast[0].id] : [], bridge: { text: "", sing: P.cast[0] ? [P.cast[0].id] : [], hold: 5 } };
+      if (prev && prev.b === a) prev.cutAfter = true;
+      P.shots.push(shot); $("hint").style.display = "none";
+      sel = { id: shot.id, kind: "shot" }; openCard(); changed();
+    };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  });
+
+  function drawLane() {
+    lane.querySelectorAll(".pc").forEach((n) => n.remove());
+    const nameOf = (id) => ([...P.cast, ...P.sets].find((e) => e.id === id) || {}).name || "?";
+    lay.pieces.forEach((p, j) => {
+      const s = p.owner, isShot = p.kind === "shot";
+      const d = isShot ? s : (s.bridge || {});
+      const box = el("div", { className: `pc ${p.kind}` + (sel && sel.id === s.id && sel.kind === p.kind ? " sel" : "") });
+      box.style.left = p.songA * pxs + "px"; box.style.width = Math.max(4, p.frames / MV.FPS * pxs) + "px";
+      const who = (d.sing || []).map(nameOf).join(", ");
+      box.innerHTML = `<div class="t">${isShot ? "Shot " + p.index : "Bridge"} <span class="dim">${(p.frames / MV.FPS).toFixed(1)}s</span></div>` +
+        `<div class="m">${esc(d.text || (isShot ? "double-click to say what happens" : ""))}</div>` + (C && C.words[j] ? `<div class="m">♪ ${esc(who || "nobody singing")}</div>` : "");
+      box.title = "Double-click to edit";
+      box.ondblclick = () => { sel = { id: s.id, kind: p.kind }; openCard(); changed(); };
+      if (isShot) {
+        box.append(el("div", { className: "eg l" }), el("div", { className: "eg r" }));
+        box.onmousedown = (ev) => dragShot(ev, s, ev.target.classList.contains("l") ? "a" : ev.target.classList.contains("r") ? "b" : "move");
+      } else box.onclick = () => { sel = { id: s.id, kind: "bridge" }; changed(); };
+      lane.append(box);
+    });
+    // hard cuts between shots
+    sorted().forEach((s, i, all) => { if (s.cutAfter && all[i + 1]) { const c = el("div", { className: "pc cut", title: "Hard cut" }); const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot"); if (p) { c.style.left = p.songB * pxs + "px"; lane.append(c); } } });
+  }
+
+  function dragShot(ev, s, what) {
+    ev.preventDefault(); ev.stopPropagation();
+    const start = tAt(ev), a0 = s.a, b0 = s.b, all = sorted(), i = all.indexOf(s);
+    const lo = i ? all[i - 1].b : 0, hi = all[i + 1] ? all[i + 1].a : (P.song.dur || 1e9);
+    let moved = false;
+    const mv = (e) => {
+      const dt = tAt(e) - start; if (Math.abs(dt) * pxs > 3) moved = true; if (!moved) return;
+      if (what === "a") s.a = Math.min(snap(a0 + dt, "a"), s.b - 0.5);
+      else if (what === "b") s.b = Math.max(snap(b0 + dt, "b"), s.a + 0.5);
+      else { const len = b0 - a0; s.a = snap(a0 + dt, "a"); s.b = s.a + len; }
+      s.a = Math.max(lo, s.a); s.b = Math.min(hi, s.b); if (s.b - s.a < 0.5) s.b = s.a + 0.5;
+      changed();
+    };
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
+                       if (!moved) { sel = { id: s.id, kind: "shot" }; changed(); } };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  }
+
+  // ---------------------------------------------------------------- a piece's card
+  const cur = () => { if (!sel) return null; const s = P.shots.find((x) => x.id === sel.id); if (!s) return null;
+                      if (sel.kind === "bridge") s.bridge ||= { text: "", sing: [], hold: 5 }; return { s, d: sel.kind === "shot" ? s : s.bridge }; };
+  function openCard() { document.body.classList.add("cardon"); sizeTimeline(); drawCard(); setTimeout(() => $("ctext").focus(), 0); }
+  $("cclose").onclick = () => { document.body.classList.remove("cardon"); sel = null; sizeTimeline(); changed(); };
+  $("cdel").onclick = () => { const c = cur(); if (!c) return; if (sel.kind === "bridge") { c.s.cutAfter = true; } else P.shots.splice(P.shots.indexOf(c.s), 1);
+                              document.body.classList.remove("cardon"); sel = null; sizeTimeline(); changed(); };
+  $("ctext").oninput = () => { const c = cur(); if (c) { c.d.text = $("ctext").value; changed(); } };
+  $("ctake").oninput = () => { const c = cur(); if (c) { c.d.take = +$("ctake").value || null; changed(); } };
+  $("chold").onchange = () => { const c = cur(); if (c) { c.d.hold = +$("chold").value; changed(); } };
+  function chips(box, ids, on, cls, toggle) {
+    box.innerHTML = "";
+    for (const e of ids) { const c = el("span", { className: `chip ${cls}` + (on(e.id) ? " on" : ""), textContent: e.name || "(no name)" }); c.onclick = () => { toggle(e.id); changed(); }; box.append(c); }
+    if (!ids.length) box.append(el("span", { className: "dim sm", textContent: cls === "set" ? "No places yet." : "No cast yet." }));
+  }
+  function drawCardChips() {
+    const c = cur(); if (!c) return;
+    const isShot = sel.kind === "shot";
+    $("cwho").style.display = isShot ? "" : "none";
+    if (isShot) {
+      chips($("ccast"), P.cast, (id) => (c.s.cast || []).includes(id), "", (id) => { const l = c.s.cast ||= []; l.includes(id) ? l.splice(l.indexOf(id), 1) : l.push(id); });
+      chips($("cset"), P.sets, (id) => c.s.set === id, "set", (id) => { c.s.set = c.s.set === id ? null : id; });
+    }
+    chips($("csing"), P.cast, (id) => (c.d.sing || []).includes(id), "sing", (id) => { const l = c.d.sing ||= []; l.includes(id) ? l.splice(l.indexOf(id), 1) : l.push(id); });
+  }
+  function drawCard() {
+    const c = cur();
+    if (!c) { if (document.body.classList.contains("cardon")) document.body.classList.remove("cardon"); return; }
+    const isShot = sel.kind === "shot", j = lay.pieces.findIndex((p) => p.owner === c.s && p.kind === sel.kind), p = lay.pieces[j];
+    $("ctitle").textContent = isShot ? `Shot ${p ? p.index : ""}` : `Bridge after shot ${p ? p.index : ""}`;
+    $("cdel").textContent = isShot ? "Delete" : "Make it a hard cut";
+    $("cwhen").textContent = p ? `${fmt(p.songA)} – ${fmt(p.songB)} of the song · ${p.frames} frames (${(p.frames / MV.FPS).toFixed(1)} s)` : "";
+    if (document.activeElement !== $("ctext")) $("ctext").value = c.d.text || "";
+    $("ctake").value = c.d.take || "";
+    $("choldrow").style.display = !isShot && P.settings.bmethod === "mask" ? "" : "none";
+    $("chold").value = String(c.d.hold || 5);
+    $("csung").textContent = C && j >= 0 && C.words[j] ? C.words[j] : "No words are sung in this piece.";
+    const all = sorted(), i = all.indexOf(c.s), join = $("cjoin"); join.innerHTML = "";
+    if (isShot && all[i + 1]) {
+      const b = el("button", { className: "sm", textContent: c.s.cutAfter ? "Put a bridge after this shot" : "Hard cut after this shot instead of a bridge" });
+      b.onclick = () => { c.s.cutAfter = !c.s.cutAfter; if (!c.s.cutAfter && all[i + 1].a - c.s.b < 0.6) all[i + 1].a = Math.min(all[i + 1].b - 0.5, c.s.b + (P.settings.bsec || 3)); changed(); };
+      join.append(b);
+    }
+    drawCardChips();
+  }
+
+  // ---------------------------------------------------------------- what goes to H3
+  function drawWords() {
+    const box = $("words");
+    if (!C || !lay.pieces.length) { box.className = "note"; box.textContent = "Make a shot to see the words."; return; }
+    box.className = "";
+    const notes = [...lay.notes, ...C.notes];
+    box.innerHTML = (notes.length ? `<div class="note bad" style="margin-bottom:6px">${notes.map(esc).join("<br>")}</div>` : "") +
+      `<div class="note">${lay.pieces.length} pieces, ${(lay.total / MV.FPS).toFixed(1)} s of video from ${fmt(lay.T0)} in the song.</div>` +
+      `<h4>Prompt</h4><pre>${esc(C.prompt)}</pre><h4>Storyboard</h4><pre>${esc(C.storyboard)}</pre>` +
+      `<h4>Media</h4><pre>${esc(C.media.map((m, i) => m.kind === "audio" ? `sound 1: ${m.name}, ${fmt(m.trim.start)} – ${fmt(m.trim.end)}` : `picture ${i + 1}: ${m.name}`).join("\n") + (C.picks.length ? `\nRefMods: ${C.picks.map((p) => p.visual.file).join(", ")} (looks only)` : ""))}</pre>`;
+  }
+
+  // ---------------------------------------------------------------- queueing
+  async function go(mode) {
+    if (!C || !lay.pieces.length) return status("Make a shot first.", "bad");
+    if (!P.song.file) return status("The song hasn't reached Comfy yet.", "bad");
+    if (!P.settings.base) return status("Pick a run to take the model and settings from.", "bad");
+    const rep = $("report"); rep.className = ""; rep.innerHTML = "";
+    try {
+      const base = await MV.baseSettings(P.settings.base);
+      if (!base) return status("That run has no saved settings to start from; pick another.", "bad");
+      status(mode === "plan" ? "Asking the Royale to plan it…" : "Queued. Rendering…");
+      const id = await MV.queue(P, C, base, mode);
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 2000));
+        const r = await MV.wait(id);
+        if (!r.done) continue;
+        if (r.error) { rep.className = "bad"; rep.innerHTML = `<h4>Refused</h4><pre>${esc(r.error)}</pre>`; status("The Royale refused it; the reason is below.", "bad"); return; }
+        const m = /page: (\/h3royale\?run=\S+)/.exec(r.text || "");
+        rep.innerHTML = `<h4>${mode === "plan" ? "The Royale's plan" : "Done"}</h4>` + (m ? `<div class="note"><a href="${m[1]}" target="_blank">Open it on the results page</a></div>` : "") + `<pre>${esc(r.text || "(no report)")}</pre>`;
+        status(mode === "plan" ? "Planned: nothing was rendered." : "Rendered.", "good"); return;
+      }
+    } catch (e) { status(e.message, "bad"); }
+  }
+  $("plan").onclick = () => go("plan");
+  $("render").onclick = () => go("run");
+
+  $("save").onclick = () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(P, null, 1)], { type: "application/json" })), download: (P.song.title || "music video") + ".json" }); a.click(); };
+  $("load").onclick = () => $("loadfile").click();
+  $("loadfile").onchange = async () => { const f = $("loadfile").files[0]; if (!f) return; P = Object.assign(blank(), JSON.parse(await f.text())); await restore(); };
+
+  // ---------------------------------------------------------------- start
+  async function restore() {
+    $("artist").value = P.song.artist || ""; $("title").value = P.song.title || ""; $("lang").value = P.song.lang || "en"; songTitle();
+    $("look").value = P.look || ""; $("seed").value = P.settings.seed || 2007; $("bmethod").value = P.settings.bmethod || "mask";
+    $("bsec").value = P.settings.bsec || 3; $("rname").value = P.settings.name || "";
+    drawEntities(); drawVersions(); drawLyrics(); offText();
+    if (P.song.file) {
+      audio.src = MV.viewURL(P.song.file);
+      try { await loadSong(await (await fetch(MV.viewURL(P.song.file))).arrayBuffer()); } catch (e) { $("songnote").textContent = "The song isn't in Comfy's input folder any more; load it again."; }
+    } else { sizeTimeline(); changed(); }
+  }
+  (async () => {
+    try { P = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { P = blank(); }
+    try { refmodList = await MV.refmods(); } catch (e) { refmodList = []; }
+    try {
+      const rs = await MV.runs();
+      for (const r of rs.slice(0, 40)) $("base").append(el("option", { value: r.id, textContent: (r.name || r.id).slice(0, 60) }));
+      if (!P.settings.base && rs[0]) P.settings.base = rs[0].id;
+      $("base").value = P.settings.base;
+    } catch (e) { status("Couldn't list the Royale's runs: " + e.message, "bad"); }
+    await restore();
+  })();
+})();
