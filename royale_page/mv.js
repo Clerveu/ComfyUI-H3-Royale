@@ -8,6 +8,7 @@
   let pxs = 40, sel = null, refmodList = [], saveT = null;
   const uid = () => Math.random().toString(36).slice(2, 9);
   const MAXS = 362 / MV.FPS;   // the longest shot H3 makes in one piece (15 s); a shot is never held longer than it's drawn
+  const reach = () => Math.min(8 / pxs, 0.35);   // how far snapping reaches: 8 pixels, but never more than 0.35 s, so a zoomed-out view doesn't snap from seconds away
   const fmt = (s) => { if (!isFinite(s)) return "–"; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; };
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const el = (tag, attrs, ...kids) => { const e = document.createElement(tag); Object.assign(e, attrs || {}); kids.flat().forEach((k) => e.append(k)); return e; };
@@ -202,7 +203,9 @@
     const sung = (P.song.lines || []).filter((l) => l.text), off = P.song.offset || 0;
     if (!sung.length || !P.song.dur) return;
     if (!$("aufrom").value) $("aufrom").value = fmt(Math.max(0, sung[0].t + off - 0.5));
-    if (!$("auto").value) $("auto").value = fmt(Math.min(P.song.dur, sung[sung.length - 1].t + off + 8.5));
+    const all = P.song.lines || [], li = all.indexOf(sung[sung.length - 1]), next = all.slice(li + 1).find((l) => l.t > sung[sung.length - 1].t);
+    const ends = next ? Math.min(next.t, sung[sung.length - 1].t + 8) : sung[sung.length - 1].t + 8;   // a line runs to the next timestamp, at most 8 s
+    if (!$("auto").value) $("auto").value = fmt(Math.min(P.song.dur, ends + off + 0.5));
   }
   $("aufill").onclick = () => {
     if (!an) return status("Load a song first.", "bad");
@@ -302,10 +305,10 @@
     if ($("snapl").checked) for (const l of P.song.lines || []) {
       if (!l.text) continue;
       const c = l.t + (P.song.offset || 0);
-      if (edge === "a") { cands.push([c - 0.5, c - 0.5]); if (t >= c - 0.5 && t <= c + 8 / pxs) return Math.max(0, c - 0.5); }
+      if (edge === "a") { cands.push([c - 0.5, c - 0.5]); if (t >= c - 0.5 && t <= c + reach()) return Math.max(0, c - 0.5); }
       else cands.push([c, c]);
     }
-    let best = t, d = 8 / pxs;
+    let best = t, d = reach();
     for (const [c, to] of cands) if (Math.abs(c - t) < d) { d = Math.abs(c - t); best = to; }
     return Math.max(0, Math.min(P.song.dur || 1e9, best));
   }
@@ -473,14 +476,19 @@
       if (what === "move" && !group.length) return;   // a bridge alone doesn't move; its shots do
       const dt = tAt(e) - start; if (!moved && Math.abs(dt) * pxs <= 3) return;
       if (!moved) { moved = true; remember(); }
-      if (what === "a") s.a = Math.max(Math.min(snap(orig.get(s.id)[0] + dt, "a"), s.b - 0.5), s.b - MAXS);
-      else if (what === "b") s.b = Math.min(Math.max(snap(orig.get(s.id)[1] + dt, "b"), s.a + 0.5), s.a + MAXS);
       // a few pixels from a neighbour clicks flush against it: touching is a hard cut, so it has to be easy to hit
-      const mag = 8 / pxs;
+      const mag = reach();
       if (what !== "move") {
-        const [a0, b0] = orig.get(s.id); s.a = Math.max(a0 + lo, s.a); s.b = Math.min(b0 + hi, s.b);
-        if (what === "a" && s.a - (a0 + lo) < mag) s.a = a0 + lo;
-        if (what === "b" && (b0 + hi) - s.b < mag) s.b = b0 + hi;
+        // an edge goes where it's dragged, up to the neighbour; past 15 s the other end comes along, so a full-length
+        // shot slides instead of stopping
+        const [a0, b0] = orig.get(s.id), wall = what === "a" ? a0 + lo : b0 + hi;
+        if (what === "a") {
+          let a = Math.max(wall, Math.min(snap(a0 + dt, "a"), b0 - 0.5)); if (a - wall < mag) a = wall;
+          s.a = a; s.b = Math.min(b0, a + MAXS);
+        } else {
+          let b = Math.min(wall, Math.max(snap(b0 + dt, "b"), a0 + 0.5)); if (wall - b < mag) b = wall;
+          s.b = b; s.a = Math.max(a0, b - MAXS);
+        }
       } else if (group.length) {
         const lead = group[0], [la] = orig.get(lead.id);
         let d = Math.max(lo, Math.min(hi, snap(la + dt, "a") - la));
