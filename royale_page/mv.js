@@ -85,15 +85,23 @@
     P.song.lrc = v.id; P.song.lines = MV.parseLRC(v.synced); P.song.offset = 0;
     drawVersions(); autoTime(); drawLyrics(); changed();
   }
+  // once a version is picked the list folds down to that one line; "change" opens it again
+  let allVersions = false;
   function drawVersions() {
     const box = $("vers"); box.innerHTML = "";
     const dur = P.song.dur || 0;
-    for (const v of P.song.versions || []) {
+    const shown = (P.song.versions || []).filter((v) => allVersions || !P.song.lrc || v.id === P.song.lrc);
+    for (const v of shown) {
       const off = dur ? Math.abs(v.duration - dur) : 0;
       const row = el("div", { className: "ver" + (v.id === P.song.lrc ? " pick" : "") });
       row.innerHTML = `<b>${v.id === P.song.lrc ? "●" : "○"}</b><span>${fmt(v.duration)} · ${esc(v.album || v.artist || "")}</span>` +
         (dur ? (off <= 2 ? ` <span class="good sm">same length</span>` : ` <span class="bad sm">${off.toFixed(1)} s off: another edit</span>`) : "");
-      row.onclick = () => pickVersion(v.id);
+      row.onclick = () => { allVersions = false; pickVersion(v.id); };
+      if (!allVersions && P.song.lrc && (P.song.versions || []).length > 1) {
+        const ch = el("a", { href: "#", className: "sm", textContent: "change" });
+        ch.onclick = (e) => { e.preventDefault(); e.stopPropagation(); allVersions = true; drawVersions(); };
+        row.append(" ", ch);
+      }
       box.append(row);
     }
   }
@@ -110,6 +118,16 @@
     $("offv").innerHTML = `${o >= 0 ? "+" : "−"}${Math.abs(o).toFixed(2)} s ` +
       (P.song.sure === false ? `<span class="bad">check by ear</span>` : P.song.sure ? `<span class="good">lined up</span>` : "");
   }
+  // drag the number left or right to move the lyrics: 0.01 s a pixel, 0.002 with shift held
+  $("offv").style.cursor = "ew-resize"; $("offv").style.userSelect = "none"; $("offv").title = "Drag left or right to move the lyrics";
+  $("offv").onmousedown = (ev) => {
+    if (!P.song.lines.length) return;
+    ev.preventDefault();
+    const x0 = ev.clientX, o0 = P.song.offset || 0;
+    const mv = (e) => { P.song.offset = Math.round((o0 + (e.clientX - x0) * (e.shiftKey ? 0.002 : 0.01)) * 1000) / 1000; P.song.sure = null; offText(); draw(); };
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); drawLyrics(); changed(); };
+    document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
+  };
   $("offm").onclick = () => { P.song.offset = (P.song.offset || 0) - 0.05; P.song.sure = null; offText(); drawLyrics(); changed(); };
   $("offp").onclick = () => { P.song.offset = (P.song.offset || 0) + 0.05; P.song.sure = null; offText(); drawLyrics(); changed(); };
   $("offa").onclick = autoTime;
