@@ -181,6 +181,9 @@ place_seed = -1     the run's seed; any other number is that seed
 - **Several places.** Each further place is a picture like any other: a storyboard line hands it over or not with `image 4` / `-image 4`, by its number. The plan says which number each place took.
 - With the switch off, `{place}` is sent as typed and the plan says so.
 
+### Put a song in it
+`copy audio 1` above the first piece makes a song from the loader the whole take's sound, and the picture is drawn to fit it: with the lyrics typed into the pieces they fall in, she sings it; with "her mouth stays closed", it's the score. `mix audio 1 -8` lays it under the finished take's own sound instead, so people can still talk. The recipes are in the [storyboard cheat sheet](../STORYBOARD_GUIDE.md#music-music-videos-soundtracks-and-songs-in-the-room).
+
 ### Choose how hard a bridge grips: 5 frames or 22
 
 `bridge_hold` on the box, or `hold 5` / `hold 22` on one bridge's line, or `hold = 5 | 22` as an arm to see both.

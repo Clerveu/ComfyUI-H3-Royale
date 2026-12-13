@@ -57,6 +57,12 @@ Nothing else needs wiring. The model, its text encoder and its VAEs are picked o
 
 [Read more: pictures, videos and sounds](docs/royale.md#pictures-videos-and-sounds)
 
+### Music videos and soundtracks
+
+A song in the loader can be the take's whole sound, with the picture drawn to fit it: give it the lyrics and the singer lip-syncs to the track across every shot and bridge, or keep everyone's mouth shut and it's the score. When people need to talk over it, the song is laid under the finished scene's own sound instead, at a level you set, one shot at a time if you like.
+
+[Read more: music](STORYBOARD_GUIDE.md#music-music-videos-soundtracks-and-songs-in-the-room)
+
 ### How they fit together
 
 They are one tool, not three. A long scene is something the Royale renders: any take can be a single clip or a whole storyboard, so everything about long scenes can be trialled and compared like any other setting, and reviewed on the same page.

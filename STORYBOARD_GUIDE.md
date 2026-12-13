@@ -144,10 +144,45 @@ She walks out, paced like <Video 2>, over the music of <Audio 4>.
 - H3 takes 3 videos and 3 sounds on their own in a piece. More is refused, with the lines to type
 - No `keep:` under a video or a sound, no retention line: copy or reference, edit or structure are yours to say
 - `copy audio 4` on a shot's line puts the recording itself into that shot from its first frame, and the picture is drawn to fit it (lip-sync to a line, a music bed that must not change). Longer than the shot, it is cut at the shot's end; shorter, H3 makes the rest. On a line of its own above the first shot it is the whole take's sound, running along every shot and bridge
-- `roll audio 4` is for a sound that plays under the scene, a music bed or a room: each piece gets the stretch of it that goes with its frames, handed over the way `audio 4` is, and the words say what it is for (`<Audio 4>: reference - the background music, still playing under the scene`). H3 makes the sound itself. A sound on its own only; when it runs out, the next piece is refused until `-audio 4` stops it
+- `roll audio 4` hands each piece the stretch of sound 4 that goes with its frames, as a reference, the way `audio 4` hands the whole of it. H3 hears it and makes the sound itself, so a song comes back as H3's own version. A sound on its own only; when it runs out, the next piece is refused until `-audio 4` stops it. For a song to be heard as it is: `copy audio 4` or `mix audio 4`, and the Music section below
 - `mix audio 4` is for a song under a scene where people still talk: H3 makes the scene's own sound (voices, footsteps, the room) and the song is added underneath afterwards, at one steady level below it, no ducking. The level is measured against the whole take, so -8 sits the same under a loud scene as a quiet one. -8 is a background bed under talk; a song over footsteps and street sound wants 0 or above (+4, +6), and one meant to be noticed louder still. `copy audio 4` instead when the picture should move to the song and nobody talks
 - `pin audio 4 frame 48` on a shot's line anchors the sound from that frame of the shot on: H3 is steered to it there and still makes the sound itself
 - Nothing is fitted to the shot: make a clip the length the shot needs
+
+## Music: music videos, soundtracks and songs in the room
+Three ways to put a song in a take, by what the song is doing. The song is a sound in the media loader, cut to start where the take starts and as long as the take (nothing is fitted).
+
+**She sings it: a music video.** The recording is the take's sound, and the picture is drawn to fit it, mouth included.
+```
+copy audio 1                       above the first piece
+retention:   <Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio track; it is <Subject 1>'s singing voice and the band behind her.
+soundscape:  <Audio 1> only, copied exactly as the complete final audio track.
+a shot:      ... singing along to <Audio 1>, her lips matching every word: <d>[English] the line she sings there.</d>
+a break:     ... Her mouth stays closed; she does not sing.
+```
+- Type the lyrics, each line in the piece its time falls in. A line that crosses a join is split across it. Without them the mouth only roughly follows the words, and less the harder the vocal is to make out
+- Start the cut about half a second before the first sung word: a word on the take's first frame gets missed
+- The pieces can be anywhere: a bridge can sing, and a bridge's warp from one place to the next makes a music-video transition for free
+
+**It plays over the picture: a soundtrack, nobody talking.** The same `copy audio 1`, with the song as the score. The picture moves to the music.
+```
+retention:          <Audio 1>: fully_copy - <Audio 1> is reused 1:1 as the complete final audio track: the film's soundtrack over the scene. No one in the scene sings it.
+soundscape:         <Audio 1> only, copied exactly as the complete final audio track.
+non_diegetic_music: <Audio 1>, the song itself, is the film's soundtrack over the whole scene.
+a shot:             ... Her mouth stays closed; no one in the scene sings or speaks.
+```
+- "Her mouth stays closed" is what keeps a sung song from becoming her lines
+
+**People talk over it, or it plays in the room.** `copy` leaves no room for H3's own voices, so the song goes in afterwards instead.
+```
+mix audio 1 -8                     above the first piece (or on the shot it should start on)
+> mix audio 1 -16 ...              a later shot: quieter under a line, gliding across the bridge before it
+```
+- Nothing about the song in the words: H3 makes the voices, footsteps and room, and the song is laid underneath at one steady level, no ducking
+- -8 is a bed under talk; over footsteps and street sound alone a song wants 0 or above (+4, +6)
+- With `volume = level` the scene is evened out first and the song goes in after, so it never dips under a line
+
+`roll audio 1` is not for music you want heard: H3 hears the stretch and makes its own version of it, so a song comes back as H3's cover, close when the lyrics are typed and loose when they aren't.
 
 ## Lengths and joins
 Settings on the node. Each is also something an arm line can change.
