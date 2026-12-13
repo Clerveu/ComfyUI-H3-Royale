@@ -41,8 +41,8 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
                              what it is for), the stretch going with the frames the piece renders. Above the first
                              piece, on a line of its own: from the take's first frame. -audio 4 on a later line
                              stops it. A sound on its own, not a video's soundtrack
-     mix audio 4 -12         the media loader's sound 4 is laid under the finished take's own sound from this
-                             shot on, 12 dB below it (the number is optional: -12 when left out). H3 never hears
+     mix audio 4 -8         the media loader's sound 4 is laid under the finished take's own sound from this
+                             shot on, 8 dB below it (the number is optional: -8 when left out). H3 never hears
                              it. On a later shot, mix audio 4 -4 changes its level, gliding across the bridge
                              before that shot; -audio 4 stops it the same way. Above the first piece, on a line
                              of its own: from the take's first frame
@@ -114,7 +114,7 @@ REF_LINE = re.compile(r"(?i)^\s*(video|audio)s?\s+(\d+(?:\s*,\s*(?:(?:video|audi
 COPY_LINE = re.compile(r"(?i)^\s*copy\s+audio\s+(\d+)\s*$")
 ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
 MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\s*$")
-MIX_LEVEL = -12.0   # dB under the take's own sound, when a mix line gives no number
+MIX_LEVEL = -8.0   # dB under the take's own sound, when a mix line gives no number
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")

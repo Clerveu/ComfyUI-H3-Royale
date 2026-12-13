@@ -105,7 +105,7 @@ Picked on the box beside the model (`text encoder`, `video VAE`, `audio VAE`); l
 - `pin audio 4 frame 48` on a shot's line: sound 4, from its start, is anchored from that frame of the shot on. H3 is steered to it there and still makes the sound itself (`pin hold sound` is how firmly)
 - `copy audio 4` on a shot's line: sound 4 is that shot's sound, the recording itself, from the shot's first frame, and the picture is drawn to fit it. Longer than the shot, it is cut at the shot's end; shorter, H3 makes the rest. On a line of its own above the first shot: it is the whole take's sound, running along every shot and bridge
 - `roll audio 4` on a shot's line: sound 4 runs along the take from there, each piece handed its own stretch of it as a reference (`<Audio 4>`), timed to the frames it renders. Above the first shot, on a line of its own: from the take's start. `-audio 4` stops it. For a music bed or a room to prompt around
-- `mix audio 4 -12` on a shot's line: sound 4 is laid under the finished take's own sound from there, 12 dB below it (the default), one steady level, no ducking. `mix audio 4 -4` later changes it, gliding across the bridge before; `-audio 4` stops it. Above the first shot: from the start. H3 never hears it, so dialogue stays H3's own. With `volume = level` the scene is ridden first and the song goes in after, so it never dips under a line
+- `mix audio 4 -8` on a shot's line: sound 4 is laid under the finished take's own sound from there, 8 dB below it (the default), one steady level, no ducking. `mix audio 4 -4` later changes it, gliding across the bridge before; `-audio 4` stops it. Above the first shot: from the start. H3 never hears it, so dialogue stays H3's own. With `volume = level` the scene is ridden first and the song goes in after, so it never dips under a line
 - A clip marked for editing in the loader, with the mask drawn in its mask window, is the take's edit (below). Grow, feather, invert, keep audio and hide come across; crop to mask and a reference strength below 1 are refused with a message
 - A long video to be re-made piece by piece is something else: `reference video file` on the box, below
 - If the loader pack changes and this stops working, the loader goes back to 9, 3 and 3 and a popup says what to do
@@ -120,7 +120,7 @@ Picked on the box beside the model (`text encoder`, `video VAE`, `audio VAE`); l
 - Keep encoder arms and refmod pictures arms in separate runs: the take after the two has come out as a different roll of its seed, cause not known. A control line at the end shows whether anything moved.
 
 ## Sound
-- A sound in the media loader is handed over (`audio 4`), pinned (`pin audio 4 frame 48`) copied (`copy audio 4`), rolled along the take (`roll audio 4`) or mixed under it (`mix audio 4 -12`) from the storyboard: see the loader section above
+- A sound in the media loader is handed over (`audio 4`), pinned (`pin audio 4 frame 48`) copied (`copy audio 4`), rolled along the take (`roll audio 4`) or mixed under it (`mix audio 4 -8`) from the storyboard: see the loader section above
 - `sound = on | off` whether the file gets sound. Off renders nothing new
 - `volume = off | level | match` the saved file's volume. Renders nothing new
   - `level` rides the volume so every shot sits at one level, like a livestream, then sets the file to online loudness (-14). Applause comes up to the voice's level
