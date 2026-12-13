@@ -52,6 +52,7 @@
     const bpm = beatT.length > 2 ? 60 / ((beatT[beatT.length - 1] - beatT[0]) / (beatT.length - 1)) : 0;
     $("songnote").textContent = `${fmt(an.dur)} long${bpm ? `, about ${Math.round(bpm)} bpm` : ""}.`;
     $("hint").style.display = P.shots.length ? "none" : "";
+    $("hint").textContent = "↔ Drag across this strip to make a shot. Double-click a shot to say what happens in it."; $("hint").className = "ready";
     sizeTimeline(); changed();
   }
   $("songfile").onchange = async (ev) => {
@@ -270,9 +271,13 @@
     if (ev.target !== lane || !an) return;
     const a0 = snap(tAt(ev), "a"), ghost = $("ghost"); let b0 = a0;
     ghost.style.display = "block";
-    const mv = (e) => { b0 = snap(tAt(e), "b"); const [l, r] = [Math.min(a0, b0), Math.max(a0, b0)]; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px"; };
+    const mv = (e) => {
+      b0 = snap(tAt(e), "b"); const [l, r] = [Math.min(a0, b0), Math.max(a0, b0)]; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px";
+      const f = MV.fitLen(Math.round((r - l) * MV.FPS));
+      tip(e, `New shot <b>${(f / MV.FPS).toFixed(1)} s</b> · ${fmt(l)} – ${fmt(r)}` + ((r - l) * MV.FPS > 362 ? ` <span class="bad">over 15 s: H3's most</span>` : ""));
+    };
     const up = () => {
-      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none";
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none"; tip();
       let [a, b] = [Math.min(a0, b0), Math.max(a0, b0)];
       if (b - a < 0.5) return;
       for (const s of P.shots) { if (s.a < b && s.b > a) { if (s.a >= a) b = s.a; else a = s.b; } }   // never over another shot
@@ -310,6 +315,22 @@
     sorted().forEach((s, i, all) => { if (s.cutAfter && all[i + 1]) { const c = el("div", { className: "pc cut", title: "Hard cut" }); const p = lay.pieces.find((q) => q.owner === s && q.kind === "shot"); if (p) { c.style.left = p.songB * pxs + "px"; lane.append(c); } } });
   }
 
+  // the label that rides with the pointer while dragging: the lengths as the engine will make them
+  function tip(e, html) {
+    const t = $("dragtip");
+    if (!html) { t.style.display = "none"; t.innerHTML = ""; return; }
+    t.innerHTML = html; t.style.display = "block";
+    t.style.left = Math.min(e.clientX + 14, window.innerWidth - t.offsetWidth - 8) + "px"; t.style.top = (e.clientY + 18) + "px";
+  }
+  function pieceSizes(s) {
+    const sec = (p) => (p.frames / MV.FPS).toFixed(1) + " s";
+    const j = lay.pieces.findIndex((p) => p.owner === s && p.kind === "shot"); if (j < 0) return "";
+    const p = lay.pieces[j], before = lay.pieces[j - 1], after = lay.pieces[j + 1];
+    let h = `Shot ${p.index} <b>${sec(p)}</b> · ${fmt(p.songA)} – ${fmt(p.songB)}`;
+    if (before) h += before.kind === "bridge" ? ` · bridge before ${sec(before)}` : " · hard cut before";
+    if (after) h += after.kind === "bridge" ? ` · bridge after ${sec(after)}` : " · hard cut after";
+    return h;
+  }
   function dragShot(ev, s, what) {
     ev.preventDefault(); ev.stopPropagation();
     const start = tAt(ev), a0 = s.a, b0 = s.b, all = sorted(), i = all.indexOf(s);
@@ -321,9 +342,9 @@
       else if (what === "b") s.b = Math.max(snap(b0 + dt, "b"), s.a + 0.5);
       else { const len = b0 - a0; s.a = snap(a0 + dt, "a"); s.b = s.a + len; }
       s.a = Math.max(lo, s.a); s.b = Math.min(hi, s.b); if (s.b - s.a < 0.5) s.b = s.a + 0.5;
-      changed();
+      changed(); tip(e, pieceSizes(s));
     };
-    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up);
+    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); tip();
                        if (!moved) { sel = { id: s.id, kind: "shot" }; changed(); } };
     document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
   }

@@ -57,7 +57,7 @@
   .pc { position:absolute; top:12px; height:70px; border-radius:5px; padding:4px 6px; font-size:12px; overflow:hidden;
         cursor:grab; user-select:none; border:1px solid #555b68; }
   .pc.shot { background:var(--shot); z-index:2; }
-  .pc.bridge { background:var(--bridge); border-color:#a07a36; top:24px; height:46px; z-index:3; cursor:pointer; }
+  .pc.bridge { background:var(--bridge); border-color:#a07a36; top:24px; height:46px; z-index:1; cursor:pointer; }  /* under the shots, so their edges stay grabbable */
   .pc.cut { background:none; border:none; width:2px !important; padding:0; background:var(--bad); top:6px; height:82px; }
   .pc.sel { outline:2px solid var(--accent); }
   .pc .t { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -66,7 +66,11 @@
   .pc .eg.l { left:0; } .pc .eg.r { right:0; }
   .pc.warn { border-color:var(--bad); }
   #ghost { position:absolute; top:12px; height:70px; background:#ffb45433; border:1px dashed var(--accent); border-radius:5px; pointer-events:none; display:none; }
-  #hint { position:absolute; left:14px; top:38px; color:var(--dim); font-size:13px; pointer-events:none; }
+  #hint { position:absolute; left:14px; top:30px; color:var(--dim); font-size:13px; pointer-events:none; }
+  #hint.ready { color:var(--accent); font-size:15px; font-weight:600; }
+  #dragtip { position:fixed; z-index:60; pointer-events:none; display:none; background:#0b0c0e; border:1px solid var(--accent);
+             border-radius:6px; padding:4px 8px; font-size:12.5px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #dragtip b { color:var(--accent); } #dragtip .bad { color:var(--bad); }
 
   /* ---------------- lyrics list + what goes to H3 */
   #lower { flex:1; min-height:0; display:flex; }
@@ -178,6 +182,7 @@
 </div>
 
 <input type="file" id="loadfile" accept=".json" style="display:none">
+<div id="dragtip"></div>
 <script src="/h3royale/page/mv_core.js"></script>
 <script src="/h3royale/page/mv.js"></script>
 </body>
