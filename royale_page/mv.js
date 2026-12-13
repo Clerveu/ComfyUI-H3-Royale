@@ -7,6 +7,7 @@
   let P = blank(), an = null, beatT = [], lay = { pieces: [], T0: 0, total: 0, notes: [] }, C = null;
   let pxs = 40, sel = null, refmodList = [], saveT = null;
   const uid = () => Math.random().toString(36).slice(2, 9);
+  const MAXS = 362 / MV.FPS;   // the longest shot H3 makes in one piece (15 s); a shot is never held longer than it's drawn
   const fmt = (s) => { if (!isFinite(s)) return "–"; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; };
   const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
   const el = (tag, attrs, ...kids) => { const e = document.createElement(tag); Object.assign(e, attrs || {}); kids.flat().forEach((k) => e.append(k)); return e; };
@@ -325,9 +326,11 @@
     const a0 = snap(tAt(ev), "a"), ghost = $("ghost"); let b0 = a0;
     ghost.style.display = "block";
     const mv = (e) => {
-      b0 = snap(tAt(e), "b"); const [l, r] = [Math.min(a0, b0), Math.max(a0, b0)]; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px";
+      b0 = snap(tAt(e), "b");
+      if (Math.abs(b0 - a0) > MAXS) b0 = a0 + Math.sign(b0 - a0) * MAXS;
+      const [l, r] = [Math.min(a0, b0), Math.max(a0, b0)]; ghost.style.left = l * pxs + "px"; ghost.style.width = (r - l) * pxs + "px";
       const f = MV.fitLen(Math.round((r - l) * MV.FPS));
-      tip(e, `New shot <b>${(f / MV.FPS).toFixed(1)} s</b> · ${fmt(l)} – ${fmt(r)}` + ((r - l) * MV.FPS > 362 ? ` <span class="bad">over 15 s: H3's most</span>` : ""));
+      tip(e, `New shot <b>${(f / MV.FPS).toFixed(1)} s</b> · ${fmt(l)} – ${fmt(r)}` + (r - l >= MAXS - 0.01 ? ` <span class="dim">15 s is the most H3 makes in one shot</span>` : ""));
     };
     const up = () => {
       document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); ghost.style.display = "none"; tip();
@@ -406,8 +409,8 @@
       if (what === "move" && !group.length) return;   // a bridge alone doesn't move; its shots do
       const dt = tAt(e) - start; if (!moved && Math.abs(dt) * pxs <= 3) return;
       if (!moved) { moved = true; remember(); }
-      if (what === "a") s.a = Math.min(snap(orig.get(s.id)[0] + dt, "a"), s.b - 0.5);
-      else if (what === "b") s.b = Math.max(snap(orig.get(s.id)[1] + dt, "b"), s.a + 0.5);
+      if (what === "a") s.a = Math.max(Math.min(snap(orig.get(s.id)[0] + dt, "a"), s.b - 0.5), s.b - MAXS);
+      else if (what === "b") s.b = Math.min(Math.max(snap(orig.get(s.id)[1] + dt, "b"), s.a + 0.5), s.a + MAXS);
       if (what !== "move") { const [a0, b0] = orig.get(s.id); const r = { a: s.a, b: s.b }; s.a = Math.max(a0 + lo, r.a); s.b = Math.min(b0 + hi, r.b); }
       else if (group.length) {
         const lead = group[0], [la] = orig.get(lead.id);
@@ -516,6 +519,7 @@
 
   // ---------------------------------------------------------------- start
   async function restore() {
+    for (const x of P.shots) if (x.b - x.a > MAXS) x.b = x.a + MAXS;
     $("artist").value = P.song.artist || ""; $("title").value = P.song.title || ""; $("lang").value = P.song.lang || "en"; songTitle();
     $("look").value = P.look || ""; $("seed").value = P.settings.seed || 2007; $("bmethod").value = P.settings.bmethod || "mask";
     $("bsec").value = P.settings.bsec || 3; $("rname").value = P.settings.name || "";
