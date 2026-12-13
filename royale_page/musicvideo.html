@@ -28,6 +28,11 @@
   #side { width:300px; flex:none; display:flex; flex-direction:column; border-right:1px solid var(--line); min-height:0; }
   #side .shead { display:flex; align-items:center; gap:6px; padding:10px 10px 6px; }
   #side .shead b { font-size:15px; font-weight:600; flex:1; }
+  #side .shead button { padding:1px 8px; }
+  #side.collapsed { width:34px; }
+  #side.collapsed #setup, #side.collapsed .shead a { display:none; }
+  #side.collapsed .shead { flex-direction:column; padding:8px 4px; }
+  #side.collapsed .shead b { order:2; flex:none; writing-mode:vertical-rl; font-size:11px; font-weight:400; letter-spacing:.1em; text-transform:uppercase; color:var(--dim); margin-top:4px; }
   #setup { flex:1; overflow-y:auto; padding:0 0 14px; }
   .grp { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); padding:12px 12px 4px; display:flex; align-items:center; gap:6px; }
   .grp span { flex:1; }
@@ -105,7 +110,7 @@
 <body>
 <div id="app">
   <div id="side">
-    <div class="shead"><b>Music video</b><a class="sm" href="/h3royale" title="The Royale's results page">Runs</a></div>
+    <div class="shead"><button id="fold" title="Fold this column away">☰</button><b>Music video</b><a class="sm" href="/h3royale" title="The Royale's results page">Runs</a></div>
     <div id="setup">
       <div class="grp"><span>Song</span></div>
       <div class="sec">
@@ -153,7 +158,7 @@
       <span class="sp"></span>
       <label><input type="checkbox" id="snapb" checked> snap to beats</label>
       <label><input type="checkbox" id="snapl" checked> snap to lines</label>
-      <label>zoom <input type="range" id="zoom" min="8" max="160" value="40" style="width:110px;vertical-align:middle"></label>
+      <label>zoom <input type="range" id="zoom" min="1" max="400" value="40" style="width:110px;vertical-align:middle"></label>
     </div>
     <div id="tlwrap"><div id="tl"><canvas id="wave"></canvas><div id="lane"><div id="ghost"></div><div id="hint">Load a song, then drag across this strip to make a shot.</div></div><div id="playhead"></div></div></div>
     <div id="lower">

@@ -207,6 +207,13 @@
   function sizeTimeline() { tl.style.width = Math.max(wrap.clientWidth, (P.song.dur || 60) * pxs) + "px"; draw(); drawLane(); }
   $("zoom").oninput = () => { const mid = (wrap.scrollLeft + wrap.clientWidth / 2) / pxs; pxs = +$("zoom").value; sizeTimeline(); wrap.scrollLeft = mid * pxs - wrap.clientWidth / 2; };
   wrap.addEventListener("scroll", draw);
+  wrap.addEventListener("wheel", (ev) => {
+    if (ev.shiftKey || !an) return;
+    ev.preventDefault();
+    const x = ev.clientX - wrap.getBoundingClientRect().left, t = (wrap.scrollLeft + x) / pxs;
+    pxs = Math.max(1, Math.min(400, pxs * Math.pow(1.0015, -ev.deltaY)));
+    $("zoom").value = Math.round(pxs); sizeTimeline(); wrap.scrollLeft = t * pxs - x;
+  }, { passive: false });
   window.addEventListener("resize", sizeTimeline);
 
   // the waveform is drawn for the visible stretch only, so a long song at a deep zoom stays one small canvas
@@ -252,7 +259,13 @@
   }
   cv.onclick = (ev) => player.seek((ev.offsetX + wrap.scrollLeft) / pxs);
   $("play").onclick = player.toggle;
-  document.addEventListener("keydown", (ev) => { if (ev.code === "Space" && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) { ev.preventDefault(); player.toggle(); } });
+  document.addEventListener("keydown", (ev) => {
+    if (/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName)) return;   // typing: the box's own keys, its own undo
+    if (ev.code === "Space") { ev.preventDefault(); player.toggle(); }
+    else if (ev.key === "Delete" || ev.key === "Backspace") { ev.preventDefault(); deletePicked(); }
+    else if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === "z") { ev.preventDefault(); undoLast(); }
+    else if (ev.key === "Escape") { picks.clear(); changed(); }
+  });
 
   // snapping: beats, and line starts half a second early (a word on a take's first frame gets missed)
   function snap(t, edge) {
@@ -266,9 +279,49 @@
   const sorted = () => [...P.shots].sort((a, b) => a.a - b.a);
   const tAt = (ev) => (ev.clientX - lane.getBoundingClientRect().left) / pxs;
 
+  // ---------------------------------------------------------------- selection, undo
+  // A piece is "<shot id>:shot" or "<shot id>:bridge" (a bridge belongs to the shot before it). picks is what is
+  // selected; anchor is where a shift-click range starts from. The card shows sel, the piece last double-clicked.
+  let picks = new Set(), anchor = null, lastClick = { key: null, t: 0 };
+  const keyOf = (p) => `${p.owner.id}:${p.kind}`;
+  const undo = [];
+  function remember() { undo.push(JSON.stringify(P.shots)); if (undo.length > 60) undo.shift(); }
+  function undoLast() {
+    if (!undo.length) return status("Nothing to undo.");
+    P.shots = JSON.parse(undo.pop()); picks.clear();
+    if (sel && !P.shots.some((x) => x.id === sel.id)) { sel = null; document.body.classList.remove("cardon"); }
+    $("hint").style.display = P.shots.length ? "none" : ""; status(""); sizeTimeline(); changed();
+  }
+  function deletePicked() {
+    if (!picks.size) return;
+    remember();
+    const gone = new Set([...picks].filter((k) => k.endsWith(":shot")).map((k) => k.split(":")[0]));
+    for (const k of picks) if (k.endsWith(":bridge")) { const sh = P.shots.find((x) => x.id === k.split(":")[0]); if (sh && !gone.has(sh.id)) sh.cutAfter = true; }
+    P.shots = P.shots.filter((x) => !gone.has(x.id));
+    if (sel && (gone.has(sel.id) || picks.has(`${sel.id}:${sel.kind}`))) { sel = null; document.body.classList.remove("cardon"); }
+    picks.clear(); $("hint").style.display = P.shots.length ? "none" : ""; sizeTimeline(); changed();
+  }
+  function pick(p, shift) {
+    const k = keyOf(p);
+    if (shift && anchor) {   // a shift-click takes everything from the anchor to here, shots and bridges alike
+      const keys = lay.pieces.map(keyOf), i = keys.indexOf(anchor), j = keys.indexOf(k);
+      if (i >= 0 && j >= 0) { picks = new Set(keys.slice(Math.min(i, j), Math.max(i, j) + 1)); return; }
+    }
+    if (!picks.has(k)) picks = new Set([k]);
+    anchor = k;
+  }
+  // a double-click is two clicks on the same piece within 400 ms; the browser's own dblclick never fires here,
+  // because a click redraws the strip and the second click lands on a new element
+  function clicked(p) {
+    const k = keyOf(p), now = Date.now();
+    if (lastClick.key === k && now - lastClick.t < 400) { sel = { id: p.owner.id, kind: p.kind }; lastClick = { key: null, t: 0 }; openCard(); }
+    else lastClick = { key: k, t: now };
+  }
+
   // make a shot: drag across empty lane
   lane.addEventListener("mousedown", (ev) => {
     if (ev.target !== lane || !an) return;
+    if (!ev.shiftKey && picks.size) { picks.clear(); drawLane(); }
     const a0 = snap(tAt(ev), "a"), ghost = $("ghost"); let b0 = a0;
     ghost.style.display = "block";
     const mv = (e) => {
@@ -282,11 +335,13 @@
       if (b - a < 0.5) return;
       for (const s of P.shots) { if (s.a < b && s.b > a) { if (s.a >= a) b = s.a; else a = s.b; } }   // never over another shot
       if (b - a < 0.5) return;
+      remember();
       const prev = sorted().filter((s) => s.b <= a).pop();
       const shot = { id: uid(), a, b, text: "", cast: P.cast.map((c) => c.id), set: P.sets[0] ? P.sets[0].id : null,
                      sing: P.cast[0] ? [P.cast[0].id] : [], bridge: { text: "", sing: P.cast[0] ? [P.cast[0].id] : [], hold: 5 } };
       if (prev && prev.b === a) prev.cutAfter = true;
       P.shots.push(shot); $("hint").style.display = "none";
+      picks = new Set([`${shot.id}:shot`]); anchor = `${shot.id}:shot`;
       sel = { id: shot.id, kind: "shot" }; openCard(); changed();
     };
     document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
@@ -298,17 +353,20 @@
     lay.pieces.forEach((p, j) => {
       const s = p.owner, isShot = p.kind === "shot";
       const d = isShot ? s : (s.bridge || {});
-      const box = el("div", { className: `pc ${p.kind}` + (sel && sel.id === s.id && sel.kind === p.kind ? " sel" : "") });
+      const box = el("div", { className: `pc ${p.kind}` + (picks.has(keyOf(p)) ? " sel" : "") });
       box.style.left = p.songA * pxs + "px"; box.style.width = Math.max(4, p.frames / MV.FPS * pxs) + "px";
       const who = (d.sing || []).map(nameOf).join(", ");
       box.innerHTML = `<div class="t">${isShot ? "Shot " + p.index : "Bridge"} <span class="dim">${(p.frames / MV.FPS).toFixed(1)}s</span></div>` +
         `<div class="m">${esc(d.text || (isShot ? "double-click to say what happens" : ""))}</div>` + (C && C.words[j] ? `<div class="m">♪ ${esc(who || "nobody singing")}</div>` : "");
-      box.title = "Double-click to edit";
-      box.ondblclick = () => { sel = { id: s.id, kind: p.kind }; openCard(); changed(); };
-      if (isShot) {
-        box.append(el("div", { className: "eg l" }), el("div", { className: "eg r" }));
-        box.onmousedown = (ev) => dragShot(ev, s, ev.target.classList.contains("l") ? "a" : ev.target.classList.contains("r") ? "b" : "move");
-      } else box.onclick = () => { sel = { id: s.id, kind: "bridge" }; changed(); };
+      box.title = "Double-click to edit · shift-click to select a block · Delete removes · Ctrl+Z undoes";
+      if (isShot) box.append(el("div", { className: "eg l" }), el("div", { className: "eg r" }));
+      box.onmousedown = (ev) => {
+        ev.preventDefault(); ev.stopPropagation();
+        const edge = isShot && ev.target.classList.contains("l") ? "a" : isShot && ev.target.classList.contains("r") ? "b" : null;
+        if (edge) { picks = new Set([keyOf(p)]); anchor = keyOf(p); return dragShot(ev, s, edge, p); }
+        pick(p, ev.shiftKey); drawLane();
+        dragShot(ev, s, "move", p);
+      };
       lane.append(box);
     });
     // hard cuts between shots
@@ -331,21 +389,38 @@
     if (after) h += after.kind === "bridge" ? ` · bridge after ${sec(after)}` : " · hard cut after";
     return h;
   }
-  function dragShot(ev, s, what) {
-    ev.preventDefault(); ev.stopPropagation();
-    const start = tAt(ev), a0 = s.a, b0 = s.b, all = sorted(), i = all.indexOf(s);
-    const lo = i ? all[i - 1].b : 0, hi = all[i + 1] ? all[i + 1].a : (P.song.dur || 1e9);
+  // Drag a shot's edge to resize it, or drag any selected piece to move every selected shot together (a selected
+  // bridge comes along with its shots). The group stops at the shots that aren't selected and at the song's ends.
+  function dragShot(ev, s, what, p) {
+    const start = tAt(ev), all = sorted();
+    let group = what === "move" ? all.filter((x) => picks.has(`${x.id}:shot`)) : [s];
+    if (what === "move" && !group.length) group = [];   // a lone bridge: nothing to move, it's a click
+    const orig = new Map(group.map((x) => [x.id, [x.a, x.b]]));
+    let lo = -Infinity, hi = Infinity;
+    for (const x of group) {
+      const i = all.indexOf(x), prev = all.slice(0, i).reverse().find((y) => !orig.has(y.id)), next = all.slice(i + 1).find((y) => !orig.has(y.id));
+      lo = Math.max(lo, (prev ? prev.b : 0) - x.a); hi = Math.min(hi, (next ? next.a : (P.song.dur || 1e9)) - x.b);
+    }
     let moved = false;
     const mv = (e) => {
-      const dt = tAt(e) - start; if (Math.abs(dt) * pxs > 3) moved = true; if (!moved) return;
-      if (what === "a") s.a = Math.min(snap(a0 + dt, "a"), s.b - 0.5);
-      else if (what === "b") s.b = Math.max(snap(b0 + dt, "b"), s.a + 0.5);
-      else { const len = b0 - a0; s.a = snap(a0 + dt, "a"); s.b = s.a + len; }
-      s.a = Math.max(lo, s.a); s.b = Math.min(hi, s.b); if (s.b - s.a < 0.5) s.b = s.a + 0.5;
-      changed(); tip(e, pieceSizes(s));
+      if (what === "move" && !group.length) return;   // a bridge alone doesn't move; its shots do
+      const dt = tAt(e) - start; if (!moved && Math.abs(dt) * pxs <= 3) return;
+      if (!moved) { moved = true; remember(); }
+      if (what === "a") s.a = Math.min(snap(orig.get(s.id)[0] + dt, "a"), s.b - 0.5);
+      else if (what === "b") s.b = Math.max(snap(orig.get(s.id)[1] + dt, "b"), s.a + 0.5);
+      if (what !== "move") { const [a0, b0] = orig.get(s.id); const r = { a: s.a, b: s.b }; s.a = Math.max(a0 + lo, r.a); s.b = Math.min(b0 + hi, r.b); }
+      else if (group.length) {
+        const lead = group[0], [la] = orig.get(lead.id);
+        const d = Math.max(lo, Math.min(hi, snap(la + dt, "a") - la));
+        for (const x of group) { const [a0, b0] = orig.get(x.id); x.a = a0 + d; x.b = b0 + d; }
+      }
+      changed();
+      tip(e, group.length > 1 ? `Moving ${group.length} shots · ${fmt(group[0].a)} – ${fmt(group[group.length - 1].b)}` : pieceSizes(group[0] || s));
     };
-    const up = () => { document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); tip();
-                       if (!moved) { sel = { id: s.id, kind: "shot" }; changed(); } };
+    const up = () => {
+      document.removeEventListener("mousemove", mv); document.removeEventListener("mouseup", up); tip();
+      if (!moved) { if (!ev.shiftKey && what === "move") { picks = new Set([keyOf(p)]); anchor = keyOf(p); } clicked(p); changed(); }
+    };
     document.addEventListener("mousemove", mv); document.addEventListener("mouseup", up);
   }
 
@@ -354,7 +429,7 @@
                       if (sel.kind === "bridge") s.bridge ||= { text: "", sing: [], hold: 5 }; return { s, d: sel.kind === "shot" ? s : s.bridge }; };
   function openCard() { document.body.classList.add("cardon"); sizeTimeline(); drawCard(); setTimeout(() => $("ctext").focus(), 0); }
   $("cclose").onclick = () => { document.body.classList.remove("cardon"); sel = null; sizeTimeline(); changed(); };
-  $("cdel").onclick = () => { const c = cur(); if (!c) return; if (sel.kind === "bridge") { c.s.cutAfter = true; } else P.shots.splice(P.shots.indexOf(c.s), 1);
+  $("cdel").onclick = () => { const c = cur(); if (!c) return; remember(); if (sel.kind === "bridge") { c.s.cutAfter = true; } else P.shots.splice(P.shots.indexOf(c.s), 1);
                               document.body.classList.remove("cardon"); sel = null; sizeTimeline(); changed(); };
   $("ctext").oninput = () => { const c = cur(); if (c) { c.d.text = $("ctext").value; changed(); } };
   $("ctake").oninput = () => { const c = cur(); if (c) { c.d.take = +$("ctake").value || null; changed(); } };
@@ -389,7 +464,7 @@
     const all = sorted(), i = all.indexOf(c.s), join = $("cjoin"); join.innerHTML = "";
     if (isShot && all[i + 1]) {
       const b = el("button", { className: "sm", textContent: c.s.cutAfter ? "Put a bridge after this shot" : "Hard cut after this shot instead of a bridge" });
-      b.onclick = () => { c.s.cutAfter = !c.s.cutAfter; if (!c.s.cutAfter && all[i + 1].a - c.s.b < 0.6) all[i + 1].a = Math.min(all[i + 1].b - 0.5, c.s.b + (P.settings.bsec || 3)); changed(); };
+      b.onclick = () => { remember(); c.s.cutAfter = !c.s.cutAfter; if (!c.s.cutAfter && all[i + 1].a - c.s.b < 0.6) all[i + 1].a = Math.min(all[i + 1].b - 0.5, c.s.b + (P.settings.bsec || 3)); changed(); };
       join.append(b);
     }
     drawCardChips();
@@ -435,6 +510,9 @@
   $("save").onclick = () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(P, null, 1)], { type: "application/json" })), download: (P.song.title || "music video") + ".json" }); a.click(); };
   $("load").onclick = () => $("loadfile").click();
   $("loadfile").onchange = async () => { const f = $("loadfile").files[0]; if (!f) return; P = Object.assign(blank(), JSON.parse(await f.text())); await restore(); };
+
+  $("fold").onclick = () => { const on = $("side").classList.toggle("collapsed"); localStorage.setItem(KEY + ".fold", on ? "1" : ""); sizeTimeline(); };
+  if (localStorage.getItem(KEY + ".fold")) $("side").classList.add("collapsed");
 
   // ---------------------------------------------------------------- start
   async function restore() {
