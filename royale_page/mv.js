@@ -1,12 +1,13 @@
 // The music video page: draws the project and edits it. Everything it knows about H3 comes from mv_core.js (MV).
 (function () {
   const $ = (id) => document.getElementById(id);
-  const KEY = "h3royale.musicvideo";
-  const blank = () => ({ song: { lang: "en", offset: 0, lines: [] }, cast: [], sets: [], look: "", shots: [],
+  const KEY = "h3royale.musicvideo";   // this browser's choices: .current (the project last open), .autosave, .fold
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const newId = () => new Date().toISOString().replace(/\D/g, "").slice(0, 14) + "-" + uid();
+  const blank = () => ({ id: newId(), song: { lang: "en", offset: 0, lines: [] }, cast: [], sets: [], look: "", shots: [],
                          settings: { seed: 2007, bmethod: "mask", bsec: 3, base: "", name: "" } });
   let P = blank(), an = null, beatT = [], lay = { pieces: [], T0: 0, total: 0, notes: [] }, C = null;
-  let pxs = 40, sel = null, refmodList = [], saveT = null;
-  const uid = () => Math.random().toString(36).slice(2, 9);
+  let pxs = 40, sel = null, refmodList = [], runList = [];
   const MAXS = 362 / MV.FPS;   // the longest shot H3 makes in one piece (15 s); a shot is never held longer than it's drawn
   const reach = () => Math.min(8 / pxs, 0.35);   // how far snapping reaches: 8 pixels, but never more than 0.35 s, so a zoomed-out view doesn't snap from seconds away
   const fmt = (s) => { if (!isFinite(s)) return "–"; const m = Math.floor(s / 60); return `${m}:${(s - m * 60).toFixed(1).padStart(4, "0")}`; };
@@ -42,15 +43,15 @@
     lay = MV.layout(P);
     try { C = MV.compile(P, lay); } catch (e) { C = null; console.error(e); }
     drawLane(); drawWords(); drawCard(); draw();
-    clearTimeout(saveT); saveT = setTimeout(() => localStorage.setItem(KEY, JSON.stringify(P)), 300);
   }
   function status(msg, cls) { $("status").className = "note " + (cls || ""); $("status").textContent = msg || ""; }
 
   // ---------------------------------------------------------------- the song
   async function loadSong(buf) {
     $("songnote").textContent = "Reading the song…";
-    an = await MV.analyze(buf);
-    P.song.dur = an.dur; beatT = MV.beats(an);
+    const mine = P, a = await MV.analyze(buf);
+    if (P !== mine) return;
+    an = a; P.song.dur = an.dur; beatT = MV.beats(an);
     const bpm = beatT.length > 2 ? 60 / ((beatT[beatT.length - 1] - beatT[0]) / (beatT.length - 1)) : 0;
     $("songnote").textContent = `${fmt(an.dur)} long${bpm ? `, about ${Math.round(bpm)} bpm` : ""}.`;
     $("hint").style.display = P.shots.length ? "none" : "";
@@ -59,13 +60,14 @@
   }
   $("songfile").onchange = async (ev) => {
     const f = ev.target.files[0]; if (!f) return;
+    const mine = P;
     const guess = f.name.replace(/\.[^.]+$/, "").replace(/^\d+[\s._-]+/, "").split(/\s+-\s+/);
     if (guess.length > 1) { P.song.artist ||= guess[0]; P.song.title ||= guess.slice(1).join(" - "); } else P.song.title ||= guess[0];
     $("artist").value = P.song.artist || ""; $("title").value = P.song.title || ""; songTitle();
     const buf = await f.arrayBuffer();
     status("Sending the song to Comfy…");
-    try { P.song.file = await MV.upload(f); status(""); } catch (e) { status("Couldn't send the song to Comfy: " + e.message, "bad"); }
-    await loadSong(buf);
+    try { mine.song.file = await MV.upload(f); status(""); } catch (e) { status("Couldn't send the song to Comfy: " + e.message, "bad"); }
+    if (P === mine) await loadSong(buf);
   };
   const songTitle = () => { $("songttl").textContent = [P.song.artist, P.song.title].filter(Boolean).join(" – ") || "No song yet"; };
   $("artist").oninput = () => { P.song.artist = $("artist").value; songTitle(); changed(); };
@@ -597,9 +599,93 @@
   $("plan").onclick = () => go("plan");
   $("render").onclick = () => go("run");
 
-  $("save").onclick = () => { const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(P, null, 1)], { type: "application/json" })), download: (P.song.title || "music video") + ".json" }); a.click(); };
-  $("load").onclick = () => $("loadfile").click();
-  $("loadfile").onchange = async () => { const f = $("loadfile").files[0]; if (!f) return; P = Object.assign(blank(), JSON.parse(await f.text())); await restore(); };
+  // ---------------------------------------------------------------- projects
+  // One project per file in Comfy's user folder. A project is first written once it has something in it (a song
+  // picked); after that every change is saved a second later, or only on Save with auto-save off.
+  let savedAs = null, saving = false, loading = false, autosave = localStorage.getItem(KEY + ".autosave") !== "0";
+  const asJSON = () => JSON.stringify(P);
+  const isEmpty = () => !P.song.file && !P.song.title && !P.song.artist && !P.shots.length && !P.cast.length && !P.sets.length && !P.look;
+  const dirty = () => !loading && !isEmpty() && asJSON() !== savedAs;
+  async function saveNow() {
+    if (isEmpty() || saving) return;
+    saving = true;
+    const mine = P; P.created ||= Date.now(); P.edited = Date.now();
+    const s = asJSON();
+    try { await MV.saveProject(mine); if (P === mine) savedAs = s; localStorage.setItem(KEY + ".current", mine.id); }
+    catch (e) { status("Couldn't save the project in Comfy: " + e.message, "bad"); }
+    saving = false; projState();
+  }
+  function projState() {
+    const d = dirty();
+    $("pname").textContent = isEmpty() ? "New project" : MV.projectName(P);
+    $("pstate").className = "note" + (d && !autosave ? " due" : "");
+    $("pstate").textContent = isEmpty() ? "starts when you pick a song" : d ? (autosave ? "saving…" : "not saved") : "saved";
+    $("psave").className = "sm" + (d ? " due" : ""); $("psave").disabled = !d;
+    $("pdup").disabled = isEmpty();
+  }
+  setInterval(() => { if (autosave && dirty()) saveNow(); else projState(); }, 1000);
+  window.addEventListener("beforeunload", (ev) => { if (dirty()) { ev.preventDefault(); ev.returnValue = ""; } });
+  $("pauto").checked = autosave;
+  $("pauto").onchange = () => { autosave = $("pauto").checked; localStorage.setItem(KEY + ".autosave", autosave ? "1" : "0"); projState(); };
+  $("psave").onclick = () => saveNow();
+
+  async function leave() {   // true when the open project can be left: saved, or the user says to drop the changes
+    if (!dirty()) return true;
+    if (autosave) { await saveNow(); return !dirty(); }
+    return confirm(`"${MV.projectName(P)}" has changes that aren't saved. Leave it without saving them?`);
+  }
+  async function switchTo(next) {
+    player.pause(); from = 0; an = null; beatT = [];
+    undo.length = 0; picks.clear(); anchor = null; sel = null; allVersions = false; document.body.classList.remove("cardon");
+    for (const id of ["aufrom", "auto", "autext"]) $(id).value = "";
+    $("songfile").value = ""; $("songnote").textContent = ""; $("report").innerHTML = ""; $("report").className = ""; status("");
+    $("plist").classList.remove("on");
+    P = Object.assign(blank(), next);
+    loading = true;   // opening a project isn't a change to it
+    try { await restore(); } finally { loading = false; }
+    savedAs = isEmpty() ? null : asJSON(); projState();
+    if (!isEmpty()) localStorage.setItem(KEY + ".current", P.id);
+  }
+  async function openProject(id) {
+    if (id === P.id) return $("plist").classList.remove("on");
+    if (!(await leave())) return;
+    try { await switchTo(await MV.loadProject(id)); } catch (e) { status("Couldn't open that project: " + e.message, "bad"); }
+  }
+  $("pnew").onclick = async () => { if (await leave()) { await switchTo(blank()); localStorage.removeItem(KEY + ".current"); } };
+  $("pdup").onclick = async () => {
+    if (isEmpty() || !(await leave())) return;
+    const d = JSON.parse(asJSON());
+    Object.assign(d, { id: newId(), shots: [], created: 0, edited: 0 });
+    d.settings.name = MV.projectName(P) + " (copy)";
+    await switchTo(d); await saveNow();
+    status("A copy with an empty timeline. The original is in Open.", "good");
+  };
+  $("popen").onclick = async () => {
+    const box = $("plist");
+    if (box.classList.toggle("on") === false) return;
+    box.innerHTML = `<div class="note">Looking…</div>`;
+    let list = [];
+    try { list = await MV.projects(); } catch (e) { box.innerHTML = `<div class="note bad">Couldn't list the projects: ${esc(e.message)}</div>`; return; }
+    box.innerHTML = "";
+    if (!list.length) box.innerHTML = `<div class="note">No saved projects yet.</div>`;
+    for (const p of list) {
+      const when = p.edited ? new Date(p.edited).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+      const row = el("div", { className: "pj" + (p.id === P.id ? " cur" : ""), title: "Open this project" });
+      row.innerHTML = `<div><b>${esc(p.name)}</b><span class="note">${esc(when)} · ${p.shots} shot${p.shots === 1 ? "" : "s"}</span></div>`;
+      const x = el("button", { className: "x", textContent: "✕", title: "Delete this project" });
+      x.onclick = async (ev) => {
+        ev.stopPropagation();
+        if (!confirm(`Delete "${p.name}"? This can't be undone.`)) return;
+        if (p.id === P.id) loading = true;   // so it isn't saved again on the way out
+        try { await MV.deleteProject(p.id); } catch (e) { loading = false; return status("Couldn't delete it: " + e.message, "bad"); }
+        row.remove();
+        if (p.id === P.id) { loading = false; savedAs = asJSON(); const rest = list.filter((q) => q.id !== p.id); localStorage.removeItem(KEY + ".current");
+          if (rest[0]) await openProject(rest[0].id); else await switchTo(blank()); }
+      };
+      row.append(x); row.onclick = () => openProject(p.id);
+      box.append(row);
+    }
+  };
 
   $("fold").onclick = () => { const on = $("side").classList.toggle("collapsed"); localStorage.setItem(KEY + ".fold", on ? "1" : ""); sizeTimeline(); };
   if (localStorage.getItem(KEY + ".fold")) $("side").classList.add("collapsed");
@@ -610,20 +696,31 @@
     $("artist").value = P.song.artist || ""; $("title").value = P.song.title || ""; $("lang").value = P.song.lang || "en"; songTitle();
     $("look").value = P.look || ""; $("seed").value = P.settings.seed || 2007; $("bmethod").value = P.settings.bmethod || "mask";
     $("bsec").value = P.settings.bsec || 3; $("rname").value = P.settings.name || "";
+    if (!P.settings.base && runList[0]) P.settings.base = runList[0].id;
+    $("base").value = P.settings.base;
+    $("hint").className = ""; $("hint").style.display = ""; $("hint").textContent = "Pick a song to start (Song, on the left).";
     drawEntities(); drawVersions(); drawLyrics(); offText();
     if (P.song.file) {
-      try { await loadSong(await (await fetch(MV.viewURL(P.song.file))).arrayBuffer()); } catch (e) { $("songnote").textContent = "The song isn't in Comfy's input folder any more; load it again."; }
+      try { await loadSong(await (await fetch(MV.viewURL(P.song.file))).arrayBuffer()); } catch (e) { $("songnote").textContent = "The song isn't in Comfy's input folder any more; load it again."; sizeTimeline(); changed(); }
     } else { sizeTimeline(); changed(); }
   }
   (async () => {
-    try { P = Object.assign(blank(), JSON.parse(localStorage.getItem(KEY) || "{}")); } catch (e) { P = blank(); }
     try { refmodList = await MV.refmods(); } catch (e) { refmodList = []; }
     try {
-      const rs = await MV.runs();
-      for (const r of rs.slice(0, 40)) $("base").append(el("option", { value: r.id, textContent: (r.name || r.id).slice(0, 60) }));
-      if (!P.settings.base && rs[0]) P.settings.base = rs[0].id;
-      $("base").value = P.settings.base;
+      runList = await MV.runs();
+      for (const r of runList.slice(0, 40)) $("base").append(el("option", { value: r.id, textContent: (r.name || r.id).slice(0, 60) }));
     } catch (e) { status("Couldn't list the Royale's runs: " + e.message, "bad"); }
-    await restore();
+    const old = localStorage.getItem(KEY);   // the page used to keep one project in the browser
+    if (old) {
+      try { const o = Object.assign(blank(), JSON.parse(old)); if (o.song.file || o.shots.length) { await MV.saveProject(o); localStorage.setItem(KEY + ".current", o.id); } localStorage.removeItem(KEY); }
+      catch (e) { status("Couldn't move the project this browser kept into Comfy: " + e.message, "bad"); }
+    }
+    let start = null;
+    try {
+      const list = await MV.projects(), want = localStorage.getItem(KEY + ".current");
+      const pick = list.find((p) => p.id === want) || list[0];
+      if (pick) start = await MV.loadProject(pick.id);
+    } catch (e) { status("Couldn't open the last project: " + e.message, "bad"); }
+    await switchTo(start || blank());
   })();
 })();

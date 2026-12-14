@@ -9,6 +9,7 @@
 //   MV.layout(project)                 -> {pieces, T0, total, notes}: every piece on H3's frame grid, placed the way the engine places them
 //   MV.compile(project, lay)           -> {prompt, storyboard, media, picks, notes}: exactly what the Royale is handed
 //   MV.upload(file), MV.viewURL(name), MV.runs(), MV.baseSettings(runId), MV.queue(project, compiled, base, mode), MV.wait(id)
+//   MV.projects(), MV.loadProject(id), MV.saveProject(project), MV.deleteProject(id), MV.projectName(project)
 (function () {
   const FPS = 24, HOP = 100, MIN_LEN = 22, MAX_LEN = 362;   // the engine's numbers (royale_fields.py, storyboard.py)
   const LANGS = { en: "English", es: "Spanish", fr: "French", de: "German", it: "Italian", pt: "Portuguese", ja: "Japanese",
@@ -361,6 +362,22 @@
     return { done: st.completed !== undefined || !!text, text };
   }
 
+  // ---------------------------------------------------------------- projects: one file each in Comfy's user folder (user/<user>/h3_musicvideo/<id>.json)
+  const PDIR = "h3_musicvideo";
+  const pURL = (id) => `/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`;
+  const projectName = (p) => (p.settings && p.settings.name) || [p.song && p.song.artist, p.song && p.song.title].filter(Boolean).join(" – ") || "Untitled";
+  async function projects() {   // newest first: {id, name, edited, shots}
+    const r = await fetch(`/api/userdata?dir=${PDIR}`, { cache: "no-store" });
+    if (r.status === 404) return [];
+    if (!r.ok) throw new Error(`${r.status}`);
+    const ids = (await r.json()).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
+    const all = await Promise.all(ids.map((id) => getJSON(pURL(id)).then((p) => ({ id, name: projectName(p), edited: p.edited || 0, shots: (p.shots || []).length }), () => null)));
+    return all.filter(Boolean).sort((a, b) => b.edited - a.edited);
+  }
+  const loadProject = (id) => getJSON(pURL(id));
+  const saveProject = (p) => getJSON(pURL(p.id), { method: "POST", body: JSON.stringify(p) });
+  async function deleteProject(id) { const r = await fetch(pURL(id), { method: "DELETE" }); if (!r.ok && r.status !== 404) throw new Error(`${r.status}`); }
+
   window.MV = { FPS, LANGS, nearestLen, fitLen, touching, autoTimeline, analyze, beats, findLyrics, parseLRC, autoOffset, layout, compile,
-                upload, viewURL, runs, refmods, baseSettings, queue, wait };
+                upload, viewURL, runs, refmods, baseSettings, queue, wait, projects, projectName, loadProject, saveProject, deleteProject };
 })();

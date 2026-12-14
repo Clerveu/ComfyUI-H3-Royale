@@ -8,7 +8,10 @@ compiled into an ordinary Royale storyboard and queued through Comfy's API. The 
 - `musicvideo.html`: layout and styles (the results page's palette and spacing).
 - `mv_core.js`: no DOM. Audio analysis, lrclib.net lookup, `layout` (copies `rolling_timeline.layout`'s arithmetic),
   `compile` (prompt, storyboard, media, RefMod picks, notes, flags), `autoTimeline`, Comfy calls.
-- `mv.js`: the page. Project kept in localStorage (`h3royale.musicvideo`); Save/Open write the same JSON.
+- `mv.js`: the page. Projects are files in Comfy's user folder (`user/<user>/h3_musicvideo/<id>.json`, through Comfy's
+  userdata API). One project per song: it is first written when it has something in it, then auto-saved a second
+  after each change (or on Save with auto-save off). New, Open (list, delete), Duplicate (empty timeline). Swapping
+  the song inside a project keeps its shots. This browser remembers the last project open and the auto-save switch.
 
 ## Decisions (the owner's, keep them)
 - Nothing moves on its own. Every length is rounded down to H3's 17k+5 frames, so a cut lands on the notch at or
@@ -36,9 +39,6 @@ compiled into an ordinary Royale storyboard and queued through Comfy's API. The 
 - Browser tests (Playwright, headless, against the desktop Comfy) for each interaction above as it was added.
 
 ## Broken or unproven (for the audit)
-- Loading a new song keeps the old song's shots (and cast ids that no longer exist); the fill only clears its own
-  stretch, so leftovers sit off screen past it, look like the fill overshot, and lose their cast. A new song should
-  start a clean timeline (ask the owner whether cast, places and look carry over).
 - Owner, end of first session: resizing and auto-fill "still jacked up". Reproduce with him before fixing.
 - Stored shot times (a, b) and drawn times differ (drawn is rounded to the grid). Edges are dragged from stored values;
   suspect for jumps and stuck edges.
@@ -51,6 +51,6 @@ compiled into an ordinary Royale storyboard and queued through Comfy's API. The 
 
 ## Testing
 - Logic: run `mv_core.js` in node with `global.window = {}`, build a project object, call `MV.layout` / `MV.compile`.
-- Page: Playwright on another machine against `http://<comfy>:8188/h3royale/musicvideo`; clear localStorage first.
+- Page: Playwright on another machine against `http://<comfy>:8188/h3royale/musicvideo`; delete the test projects after.
   Page files are read on every request (copy them to the desktop's checkout to try before committing); the route
   itself needs a Comfy restart.

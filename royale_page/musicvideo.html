@@ -107,6 +107,18 @@
   .lbl { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin-top:4px; }
   .sung { font-size:13px; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 8px; min-height:30px; }
   details summary { cursor:pointer; color:var(--dim); font-size:12px; }
+  .sp { flex:1; }
+  #pname { flex:1; min-width:0; font-size:13.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #pstate.due { color:var(--accent); }
+  #psave.due { border-color:var(--accent); color:var(--accent); }
+  #plist { display:none; flex-direction:column; gap:1px; max-height:280px; overflow-y:auto; border:1px solid var(--line); border-radius:6px; padding:4px; background:#18191d; }
+  #plist.on { display:flex; }
+  #plist .pj { display:flex; gap:6px; align-items:center; padding:3px 5px; border-radius:4px; cursor:pointer; }
+  #plist .pj:hover { background:var(--panel); }
+  #plist .pj > div { flex:1; min-width:0; }
+  #plist .pj b { display:block; font-weight:600; font-size:12.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #plist .pj.cur b { color:var(--accent); }
+  #plist .pj .x { padding:0 6px; font-size:12px; }
 </style>
 </head>
 <body>
@@ -114,6 +126,14 @@
   <div id="side">
     <div class="shead"><button id="fold" title="Fold this column away">☰</button><b>Music video</b><a class="sm" href="/h3royale" title="The Royale's results page">Runs</a></div>
     <div id="setup">
+      <div class="grp"><span>Project</span></div>
+      <div class="sec">
+        <div class="row"><b id="pname"></b><span id="pstate" class="note"></span></div>
+        <div class="row"><button class="sm" id="pnew" title="Start a new project: pick its song next">New</button><button class="sm" id="popen" title="Your projects">Open</button><button class="sm" id="pdup" title="A new project with this song, lyrics, cast, places, look and settings, and an empty timeline">Duplicate</button><span class="sp"></span><button class="sm" id="psave" title="Save this project in Comfy">Save</button></div>
+        <div class="row"><label class="dim sm"><input type="checkbox" id="pauto"> Auto-save</label></div>
+        <div id="plist"></div>
+      </div>
+
       <div class="grp"><span>Song</span></div>
       <div class="sec">
         <div class="row"><input type="file" id="songfile" accept="audio/*" style="flex:1;min-width:0;font-size:12px"></div>
@@ -155,7 +175,7 @@
             <div class="row"><label class="dim sm">Name</label><input type="text" id="rname" placeholder="from the song"></div>
           </div>
         </details>
-        <div class="row" style="margin-top:4px"><button id="plan">Plan only</button><button id="render">Render</button><span class="sp"></span><button class="sm" id="save" title="Save this project to a file">Save</button><button class="sm" id="load" title="Open a saved project">Open</button></div>
+        <div class="row" style="margin-top:4px"><button id="plan">Plan only</button><button id="render">Render</button></div>
         <div class="note" id="status"></div>
       </div>
     </div>
@@ -171,7 +191,7 @@
       <label><input type="checkbox" id="snapl" checked> snap to lines</label>
       <label>zoom <input type="range" id="zoom" min="1" max="400" value="40" style="width:110px;vertical-align:middle"></label>
     </div>
-    <div id="tlwrap"><div id="tl"><canvas id="wave"></canvas><div id="lane"><div id="ghost"></div><div id="hint">Load a song, then drag across this strip to make a shot.</div></div><div id="playhead"></div></div></div>
+    <div id="tlwrap"><div id="tl"><canvas id="wave"></canvas><div id="lane"><div id="ghost"></div><div id="hint">Pick a song to start (Song, on the left).</div></div><div id="playhead"></div></div></div>
     <div id="lower">
       <div id="lyr"></div>
       <div id="out"><div id="report"></div><h4>What goes to H3</h4><div id="words" class="note">Make a shot to see the words.</div></div>
@@ -197,7 +217,6 @@
   </div>
 </div>
 
-<input type="file" id="loadfile" accept=".json" style="display:none">
 <div id="dragtip"></div>
 <script src="/h3royale/page/mv_core.js"></script>
 <script src="/h3royale/page/mv.js"></script>
