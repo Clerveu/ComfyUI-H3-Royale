@@ -7,7 +7,8 @@
   "use strict";
   const FPS = 24, GRID = Array.from({ length: 21 }, (_, k) => 17 * (k + 1) + 5);   // the lengths H3 makes: 22 ... 362
   const PDIR = "h3_storyboard", TPL_FILE = "h3_royale_templates.json";
-  const KINDS = [["person", "People"], ["place", "Places"], ["look", "Looks"]];
+  const KINDS = [["person", "People"], ["place", "Places"], ["thing", "Things"], ["look", "Looks"], ["soundscape", "Soundscapes"], ["music", "Music (described)"]];
+  const isWords = (c) => c.kind === "look" || c.kind === "soundscape" || c.kind === "music";   // a card that is only words
   // settings the page sets itself on every run, so they aren't on its settings page
   const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
   // not on the settings page: the page's own, and what every block says for itself (length, hold, seed)
@@ -61,7 +62,7 @@
 
   function blank(settings) {
     return { v: 1, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
-             takes: {}, picks: {}, film: null, zoom: 40, language: "English" };
+             takes: {}, picks: {}, film: null, zoom: 40, language: "English", about: "", quiet: true };
   }
 
   // ---------------------------------------------------------------- the film as storyboard text
@@ -108,19 +109,29 @@
     return out;
   }
   function nameRx(cards) {
-    const names = [...new Set(cards.filter((c) => c.kind !== "look").map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
+    const names = [...new Set(cards.filter((c) => !isWords(c)).map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
     return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
   }
   // A block's words as they are sent: a person's or place's name becomes its tag, and speech becomes H3's own form,
   // "<Subject 1> (S1) says, <d>[English] Hi.</d>", the speakers numbered in the order they first speak in the block.
+  const quietOn = (b) => P.quiet !== false && b.quiet !== false;
+  const listed = (xs) => xs.reduce((t, x, i) => t + (i ? (i === xs.length - 1 ? " and " : ", ") : "") + x, "");
+  const mouths = (ppl) => (ppl.length === 1 ? `{${ppl[0].name}}'s mouth stays closed` : `${listed(ppl.map((p) => `{${p.name}}`))} keep their mouths closed`);
   function sendable(b, cards) {
     const text = b.text || "", rx = nameRx(cards), tag = (t) => (rx ? t.replace(rx, (n) => `{${n.toLowerCase()}}`) : t), order = [];
-    let out = "", at = 0;
-    for (const q of quotes(b, cards)) {
-      let lead = tag(text.slice(at, q.a));
+    const qs = quotes(b, cards), quiet = quietOn(b), spoke = new Set();
+    let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
+    const seg = (from, to) => {
+      if (!stop || stop[0] < from || stop[0] > to) return tag(text.slice(from, to));
+      const [i, words] = stop; stop = null;
+      return tag(text.slice(from, i)) + " " + words + tag(text.slice(i, to));
+    };
+    qs.forEach((q, n) => {
+      let lead = seg(at, q.a);
       at = q.z;
-      if (!q.speech) { out += lead + text.slice(q.a, q.z); continue; }
+      if (!q.speech) { out += lead + text.slice(q.a, q.z); return; }
       if (q.who) {
+        spoke.add(q.who);
         if (!order.includes(q.who)) order.push(q.who);
         const me = `{${q.who.name}}`, sk = ` (S${order.indexOf(q.who) + 1})`;
         const cut = Math.max(...[".", "!", "?", "\n"].map((ch) => lead.lastIndexOf(ch))) + 1;
@@ -133,12 +144,25 @@
       }
       lead = lead.replace(/\s+$/, "");
       out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${/[.!?]$/.test(q.inner) ? "" : "."}</d>`;
+      if (!quiet) return;
+      // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
+      const words = (q.who ? `{${q.who.name}}` : "The speaker") + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
+      const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
+      if (!rest.trim() || /^\s+[A-Z"“{]/.test(rest)) { out += " " + words; at = q.z + dots; }
+      else { const m = /[.!?](?=\s|$)/.exec(tail); if (m) stop = [q.z + m.index + 1, words]; }
+    });
+    out = (out + seg(at, text.length)).trim();
+    if (quiet) {   // who keeps quiet: everyone in a block with no spoken line, the others in one with
+      const ppl = people(cards), any = qs.some((q) => q.speech), unsure = qs.some((q) => q.speech && !q.who);
+      const hush = !any ? (ppl.length ? mouths(ppl) + "; no one speaks." : "No one speaks.") + " No dialogue, narration or voice of any kind is heard."
+        : !unsure && ppl.some((p) => !spoke.has(p)) ? mouths(ppl.filter((p) => !spoke.has(p))) + "." : "";
+      if (hush) out += (out && !/[.!?>]$/.test(out) ? "." : "") + (out ? " " : "") + hush;
     }
-    return (out + tag(text.slice(at))).trim();
+    return out;
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
     const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
-    const kind = new Map(cards.filter((c) => c.kind !== "look").map((c) => [baseOf(c).name, c.kind]));
+    const kind = new Map(cards.filter((c) => !isWords(c)).map((c) => [baseOf(c).name, c.kind]));
     const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
@@ -150,15 +174,19 @@
   // opt.only: a set of shot numbers (from 0) to write, the rest left out; opt.solo: the block a run is for
   function compile(opt = {}) {
     const pics = [], num = new Map();
-    for (const c of P.cards) if (c.kind !== "look") for (const f of c.pics || []) if (!num.has(f)) { pics.push(f); num.set(f, pics.length); }
+    for (const c of P.cards) if (!isWords(c)) for (const f of c.pics || []) if (!num.has(f)) { pics.push(f); num.set(f, pics.length); }
+    const sounds = [], snum = new Map();   // voices: the loader's sounds, numbered in the order they come up
+    for (const c of P.cards) if (c.kind === "person" && c.voice && !snum.has(c.voice)) { sounds.push(c.voice); snum.set(c.voice, sounds.length); }
     const head = [];
     for (const c of orderedCards()) {
       const nm = cardName(c);
-      if (c.kind === "look") { head.push(`look ${nm}: ${oneLine(c.is)}`); continue; }
+      if (isWords(c)) { head.push(`${c.kind} ${nm}: ${oneLine(c.is)}`); continue; }
       const n = (c.pics || []).map((f) => num.get(f));
       head.push(`${c.kind} ${nm}:${n.length ? " image " + n.join(", ") : ""}`);
       if (oneLine(c.is)) head.push(`  is: ${oneLine(c.is)}`);
       if (oneLine(c.keep)) head.push(`  keep: ${oneLine(c.keep)}`);
+      const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
+      if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
     }
     const lines = [], refs = [];
     let on = [], prev = -1;
@@ -185,9 +213,14 @@
       refs.push(sref(sh));
       prev = i;
     });
-    const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }));
-    return { prompt: (P.scene || "").trim(), storyboard: (head.length ? head.join("\n") + "\n\n" : "") + lines.join("\n\n"), media, pics, refs };
+    const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }))
+      .concat(sounds.map((file) => ({ kind: "audio", file, name: file.split("/").pop(), enabled: true })));
+    return { sounds, prompt: (P.scene || "").trim() || layoutText(), storyboard: (head.length ? head.join("\n") + "\n\n" : "") + lines.join("\n\n"), media, pics, refs };
   }
+  // H3's own six sections, written by the page unless the film has a layout of its own (the Whole film window).
+  // The slots are filled per block by the node: the kind of job, the looks, soundscape and music that are on.
+  const layoutText = () => ["subject_definitions:", "", "summary:", `{task} ${oneLine(P.about)}`.trim(), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
+                            "", "overall_soundscape:", "{soundscape}", "", "non_diegetic_music:", "{music}"].join("\n");
   function namesOf(refs) { let s = 0, b = 0; return refs.map((r) => (r[0] === "s" ? `shot ${++s}` : `bridge ${++b}`)); }
 
   // ---------------------------------------------------------------- what each block would be sent, and whether it is rendered
@@ -198,16 +231,16 @@
     const seq = ++planSeq, C = compile();
     if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); drawStates(); return; }
     let r;
-    try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, seed: 1 }); }
+    try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, sounds: C.sounds.length, seed: 1 }); }
     catch (e) { r = { error: "couldn't ask what each block is sent: " + e.message }; }
     if (seq !== planSeq) return;
-    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error || null, pics: C.pics };
+    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error || null, pics: C.pics, sounds: C.sounds };
     sigs = new Map();
     if (!plan.error) {
       const S = hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k)).sort());
       const still = /\{still/.test(C.prompt + C.storyboard);
       const first = C.refs[0];
-      const own = (k) => { const p = plan.pieces[k]; return [p.prompt, (p.media || []).map((m) => (/^picture_(\d+)$/.test(m) ? C.pics[+m.slice(8) - 1] : m)), p.frames, p.seed, p.hold, p.ends, S]; };
+      const own = (k) => { const p = plan.pieces[k]; return [p.prompt, (p.media || []).map((m) => (/^picture_(\d+)$/.test(m) ? C.pics[+m.slice(8) - 1] : /^sound_(\d+)$/.test(m) ? C.sounds[+m.slice(6) - 1] : m)), p.frames, p.seed, p.hold, p.ends, S]; };
       C.refs.forEach((ref, k) => { if (ref[0] === "s") {
         const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
         sigs.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? sigs.get(first) : 0]));
@@ -295,7 +328,7 @@
       for (const c of orderedCards().filter((c) => c.kind === kind)) {
         const pic = (c.pics || [])[0] || (c.of && (cardOf(c.of).pics || [])[0]);
         const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there" },
-          kind === "look" ? null : pic ? el("img", { src: viewURL(pic), draggable: "false" }) : el("div", { class: "noimg", text: "no pic" }),
+          isWords(c) ? null : pic ? el("img", { src: viewURL(pic), draggable: "false" }) : el("div", { class: "noimg", text: "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
         d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; };
@@ -303,15 +336,15 @@
         bin.append(d);
       }
     }
-    if (!P.cards.length) bin.append(el("div", { class: "dim sm", style: "margin-top:14px", text: "People, places and looks are described here once, then dragged onto the shots they are in." }));
+    if (!P.cards.length) bin.append(el("div", { class: "dim sm", style: "margin-top:14px", text: "Everything a shot can have is made here once, then dragged onto the shots it is in: who, where, which things, how it looks, how it sounds." }));
   }
   let dragCard = null;
   function addCard(kind, of) {
     edit(() => {
-      const base = { person: "person", place: "place", look: "look" }[kind]; let n = 1, name = of ? "variant" : base + 1;
-      const taken = (nm) => P.cards.some((c) => c.name === nm && (c.of || null) === (of || null));
+      const base = { soundscape: "sounds", music: "score" }[kind] || kind; let n = 1, name = of ? "variant" : base + 1;
+      const taken = (nm) => P.cards.some((c) => c.name === nm && (c.of || null) === (of || null));   // a name is one card's, whatever its kind
       while (taken(name)) name = (of ? "variant" : base) + ++n;
-      const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: of || null };
+      const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: of || null, voice: null, voiceNote: "" };
       P.cards.push(c); sel = { type: "card", ids: [c.id] };
     });
     const nm = $("#insp input[data-k=name]"); if (nm) { nm.focus(); nm.select(); }
@@ -507,6 +540,12 @@
       back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
       list.textContent = "";
       const ppl = people(cards);
+      if (P.quiet !== false) {   // what the page adds so nobody talks who shouldn't; said here, switched off here
+        const any = quotes(b, cards).some((q) => q.speech), tick = el("input", { type: "checkbox" });
+        tick.checked = b.quiet !== false; tick.onchange = () => edit(() => { b.quiet = tick.checked; });
+        list.append(el("label", { class: "row sm dim", title: "Without this H3 tends to make people talk. The exact sentences are in “what this is sent”." }, tick,
+          el("span", { text: any ? "After each line H3 is told the speaker stops, and that the others stay quiet" : "No one speaks here, and H3 is told so" })));
+      }
       for (const q of quotes(b, cards)) {
         if (!q.speech) { list.append(el("div", { class: "row sm" }, el("span", { class: "grow dim", text: `“${short(q.inner)}” is not spoken` }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
         const who = el("select", { title: "Who says it" }, ...ppl.map((p) => el("option", { value: p.id, text: p.name })), el("option", { value: "none", text: ppl.length ? "no one on this shot" : "no one named" }));
@@ -547,7 +586,8 @@
     else if (!p) pre.textContent = sel.type === "join" ? "A cut sends nothing: the next shot simply starts." : "…";
     else {
       const pics = (p.media || []).filter((m) => /^picture_/.test(m)).map((m, n) => `<Picture ${n + 1}> = ${(plan.pics[+m.slice(8) - 1] || m).split("/").pop()}`);
-      pre.textContent = (pics.length ? pics.join("\n") + "\n\n" : "No pictures.\n\n") + (p.prompt || "(no words)");
+      const snds = (p.media || []).filter((m) => /^sound_/.test(m)).map((m) => `<Audio ${m.slice(6)}> = ${(plan.sounds[+m.slice(6) - 1] || m).split("/").pop()}`);
+      pre.textContent = (pics.length ? pics.join("\n") + "\n" : "No pictures.\n") + (snds.length ? snds.join("\n") + "\n" : "") + "\n" + (p.prompt || "(no words)");
     }
   }
   function drawInspector() {
@@ -578,7 +618,7 @@
       const cardsHere = onAt(isShot ? n - 1 : n - 1);
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
         ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { if (isShot) { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } } }));
-      box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line." }));
+      box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line." }));
       {
         const cards = onAt(n - 1);
         box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join (what is on the shot before it)" }),
@@ -606,7 +646,7 @@
     }
     const c = sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
     if (!c) return;
-    const kindName = { person: "Person", place: "Place", look: "Look" }[c.kind];
+    const kindName = { person: "Person", place: "Place", thing: "Thing", look: "Look", soundscape: "Soundscape", music: "Music" }[c.kind];
     box.append(el("h3", { text: c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
     if (sel.type === "use") box.append(el("div", { class: "row", style: "margin:6px 0" }, el("button", { text: "Take it off these shots", onclick: removeSelected })));
     const nm = field(c, "name", "input", { type: "text", live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
@@ -616,23 +656,34 @@
       let k = 2, base = c.name.length < 2 ? c.kind : c.name; while (taken(base + k)) k++;
       c.name = base + k; changed(); draw();
     };
-    box.append(el("div", { class: "lab", text: "Name (one word; write it in a shot's words to mean " + (c.kind === "look" ? "nothing: a look is just on or off)" : "this " + c.kind + ")") }), nm);
-    if (c.kind === "look") {
-      box.append(el("div", { class: "lab", text: "The words it adds to every shot it is on" }), field(c, "is", "textarea", { placeholder: "cold blue light, wet boards, handheld" }));
+    box.append(el("div", { class: "lab", text: "Name (one word" + (isWords(c) ? ")" : "; write it in a shot's words to mean this " + c.kind + ")") }), nm);
+    if (isWords(c)) {
+      const [lab, ph] = { look: ["The words it adds to every shot it is on", "cold blue light, wet boards, handheld"],
+                          soundscape: ["What it sounds like wherever this is on. Sounds only: no voices, no speech", "gulls, wind, water against the posts"],
+                          music: ["The music laid over the scene, in words. A shot with no music on it is told there is none", "slow solo piano, sparse"] }[c.kind];
+      box.append(el("div", { class: "lab", text: lab }), field(c, "is", "textarea", { placeholder: ph }));
     } else {
       const pics = el("div", { class: "pics" });
       (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: viewURL(f) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
       pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c) }));
-      box.append(el("div", { class: "lab", text: c.of ? "Pictures (none = the same pictures)" : "Pictures" }), pics);
-      box.append(el("div", { class: "lab", text: c.kind === "person" ? "Who this is" : "What this place is" }),
-        field(c, "is", "textarea", { style: "min-height:60px", placeholder: c.kind === "person" ? "a woman of 34 in a red coat" : "a wooden pier at dusk" }));
+      box.append(el("div", { class: "lab", text: c.of ? "Pictures (none = the same pictures)" : c.kind === "thing" ? "Pictures (none = its description is all it is)" : "Pictures" }), pics);
+      box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] }),
+        field(c, "is", "textarea", { style: "min-height:60px", placeholder: { person: "a woman of 34 in a red coat", place: "a wooden pier at dusk", thing: "a black electric guitar with white tribal graphics" }[c.kind] }));
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
+      if (c.kind === "person") {   // a voice: a sample, and anything to say about it. It goes along where they speak
+        box.append(el("div", { class: "lab", text: c.of ? "Voice (none = the same voice)" : "Voice" }));
+        if (c.voice) { const au = el("audio", { src: viewURL(c.voice), controls: true, style: "width:100%;height:32px" });
+          box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) }))); }
+        else box.append(el("div", { class: "row" }, el("button", { text: "+ voice sample", title: "A recording of this person talking. H3 is handed it in the shots where they speak", onclick: () => pickFiles(c, "voice") })));
+        box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "anything about it: hoarse, a Scottish accent, whispering" }));
+      }
       if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
     }
     box.append(el("div", { class: "row", style: "margin-top:16px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
   }
-  function pickFiles(c) {
+  function pickFiles(c, what) {
     const inp = $("#file"); inp.value = "";
+    inp.accept = what === "voice" ? "audio/*,video/*" : "image/*"; inp.multiple = what !== "voice";
     inp.onchange = async () => {
       const got = [];
       for (const f of inp.files) {
@@ -640,7 +691,7 @@
         try { const r = await getJSON("/upload/image", { method: "POST", body: fd }); got.push((r.subfolder ? r.subfolder + "/" : "") + r.name); }
         catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); }
       }
-      if (got.length) edit(() => { c.pics = [...(c.pics || []), ...got]; });
+      if (got.length) edit(() => { if (what === "voice") c.voice = got[0]; else c.pics = [...(c.pics || []), ...got]; });
     };
     inp.click();
   }
@@ -772,16 +823,23 @@
   }
   async function sceneDialog() {
     const tpl = await templates(), names = Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim());
-    const ta = el("textarea", { placeholder: "Nothing here: each shot's own words are everything H3 is told.\n\nWrite here what is true of every shot. Put {beat} where a shot's own words belong, and {look} where a look's words belong." });
+    const one = (key, attrs) => { const i = el("input", Object.assign({ type: "text" }, attrs)); i.value = P[key] || ""; i.onfocus = () => snap(); i.oninput = () => { P[key] = i.value; changed(); }; return i; };
+    const quiet = el("input", { type: "checkbox" }); quiet.checked = P.quiet !== false; quiet.onchange = () => { snap(); P.quiet = quiet.checked; changed(); draw(); };
+    const ta = el("textarea", { style: "min-height:260px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
     ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
-    const lang = el("input", { type: "text", style: "width:110px", title: "The language of everything said in quotation marks" });
-    lang.value = P.language || "English"; lang.onfocus = () => snap(); lang.oninput = () => { P.language = lang.value; changed(); };
-    const pick = el("select", {}, el("option", { value: "", text: "Start from saved words…" }), ...names.map((n) => el("option", { value: n, text: n })));
-    pick.onchange = () => { if (pick.value && (!ta.value.trim() || confirm("Replace the scene's words with the saved ones?"))) { snap(); ta.value = P.scene = tpl[pick.value].prompt; changed(); } pick.value = ""; };
-    dialog(el("h2", { text: "The scene" }),
-      el("p", { class: "dim sm", text: "Words every shot is sent, written once. The lines for the cards on a shot are written for you; the rest of the prompt's structure is yours." }),
-      ta, el("div", { class: "row", style: "margin-top:10px" }, el("span", { class: "dim sm", text: "Spoken lines are in" }), lang, names.length ? pick : null, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
-    ta.focus();
+    const pick = el("select", {}, el("option", { value: "", text: "Start from a saved prompt…" }), ...names.map((n) => el("option", { value: n, text: n })));
+    pick.onchange = () => { if (pick.value && (!ta.value.trim() || confirm("Replace the layout with the saved one?"))) { snap(); ta.value = P.scene = tpl[pick.value].prompt; changed(); } pick.value = ""; };
+    const own = el("details", {}, el("summary", { text: "Write the layout yourself" }),
+      el("p", { class: "dim sm", text: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." }),
+      ta, el("div", { class: "row", style: "margin-top:8px" }, el("button", { text: "Start from the page's layout", onclick: () => { snap(); ta.value = P.scene = layoutText(); changed(); } }), names.length ? pick : null,
+        el("span", { class: "grow" }), el("button", { text: "Empty it", onclick: () => { snap(); ta.value = P.scene = ""; changed(); } })));
+    own.open = !!(P.scene || "").trim();
+    dialog(el("h2", { text: "The whole film" }),
+      el("div", { class: "lab", text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night." }),
+      el("div", { class: "lab", text: "Spoken lines are in" }), one("language", { style: "width:160px" }),
+      el("label", { class: "row", style: "margin-top:14px" }, quiet, el("span", { text: "Quiet unless someone speaks" })),
+      el("p", { class: "dim sm", style: "margin:4px 0 0 22px", text: "H3 makes people talk when nothing says they don't. With this on, a shot with no spoken line is told no one speaks, and after a spoken line the speaker is told to stop. Each shot can switch it off for itself." }),
+      own, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
   }
   function textDialog() {
     const C = compile(), ta = el("textarea", {});
@@ -804,9 +862,10 @@
     edit(() => {
       const old = new Map(P.cards.map((c) => [cardName(c), c])), cards = [], byName = new Map();
       for (const [name, c] of Object.entries(r.cards || {})) {
-        if (!["person", "place", "look"].includes(c.kind)) continue;
+        if (!KINDS.some(([k]) => k === c.kind)) continue;
         const [base, variant] = name.split("."), was = old.get(name), parent = variant ? byName.get(base) : null;
-        const card = { id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.desc || "", keep: c.keep || "", of: parent ? parent.id : null };
+        const card = { id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
+                       voice: was ? was.voice || null : null, voiceNote: c.voice_note || "" };
         cards.push(card); byName.set(name, card);
       }
       const shots = []; let on = [], runs = new Map(); const uses = [];

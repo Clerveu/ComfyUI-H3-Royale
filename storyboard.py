@@ -66,11 +66,15 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
      person zara: image 1, 2
        is: a woman of 34 in a red coat
        keep: her appearance and clothing
-       voice: audio 3
+       voice: audio 3, hoarse       (a sample of her voice, and anything to say about it)
      person zara.soaked: image 5
        is: zara, drenched, hair flat
      place pier: image 4
+     thing guitar: image 6          (a prop, an animal, a creature; with no picture its words are all it is)
+       is: a black electric guitar with white tribal graphics
      look night: cold blue light, wet boards, handheld
+     soundscape harbour: gulls, wind, water against the posts
+     music score: slow solo piano, sparse
      song main: audio 1
      sound rain: audio 2
        is: <Audio> is rain on the boards.
@@ -88,8 +92,15 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
    as shown in the pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
    A variant (zara.soaked) takes zara's place while it is on, one variant at a time; -zara.soaked gives her
    back, and so does naming zara again. It uses zara's pictures, words, keep and voice where it gives none.
-   A look is words: they go where {look} is in the prompt, or after the piece's own text.
-   A person's voice is a loader sound handed over while the person is on. A sound card names a loader sound:
+   A look is words: they go where {look} is in the prompt, or after the piece's own text. A soundscape's words
+   go where {soundscape} is, or under overall_soundscape: (made at the end if the prompt has none); music's go
+   where {music} is, or under non_diegetic_music:. {music} with no music on is "N/A", H3's word for none.
+   {task} in the prompt is the kind of job from what the piece is handed: [reference generation], with
+   "+ audio reference" where a voice goes along; nothing where the piece is handed nothing.
+   A person's voice is a loader sound that goes along in the pieces where that person speaks: where the words
+   give them a speaker label ahead of a line ({zara} (S1) says, <d>[English] Hi.</d>). There the node hands the
+   sample over, writes its definition and retention lines, and puts "<Subject 1>'s voice is the voice in
+   <Audio 3>, hoarse." ahead of the sentence she first speaks in. A sound card names a loader sound:
    rain / -rain hand it over or stop, and copy rain, roll rain, mix rain -8, pin rain frame 48 read as with a
    number. Naming a song on a shot copies it from that shot on (copy audio N); -main stops it. A video card
    names a loader video the same way: walk / -walk. What a sound, song or video card says under is: and keep:
@@ -145,11 +156,13 @@ ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
 MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\s*$")
 MIX_LEVEL = -8.0   # dB under the take's own sound, when a mix line gives no number
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
-CARD_LINE = re.compile(r"^\s*(person|place|look|sound|song|video)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
+CARD_LINE = re.compile(r"^\s*(person|place|thing|look|soundscape|music|sound|song|video)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
-VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*$")
+VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
+SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
+WORDS = ("look", "soundscape", "music")       # cards that are words
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
-RESERVED = {"beat", "still", "place", "look", "person", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
+RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "hold", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
@@ -193,9 +206,9 @@ def parse(text):
                                  if name.split(".")[0] in RESERVED else "a name is two letters or more"))
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
-            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "audio": None, "video": None}
+            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "audio": None, "video": None}
             last = "desc"
-            if kind == "look":
+            if kind in WORDS:
                 cur["desc"] = rest
             elif kind in ("sound", "song", "video"):
                 word = "video" if kind == "video" else "audio"
@@ -217,7 +230,7 @@ def parse(text):
             continue
         m = VOICE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "person":
-            cur["voice"] = int(m.group(1))
+            cur["voice"], cur["voice_note"] = int(m.group(1)), (m.group(2) or "").strip()
             continue
         m = IMAGE_LINE.match(line)
         if m:
@@ -478,6 +491,8 @@ def _fill_beat(prompt, beat, slot="{beat}"):
     for line in prompt.split("\n"):
         if slot in line:
             line = re.sub(r"[ \t]{2,}", " ", line.replace(slot, "")).rstrip()
+            if line[:1] == " " and line.lstrip() and not line.startswith("  "):   # the slot opened the line
+                line = line.lstrip()
             if not line.strip():
                 continue
         out.append(line)
@@ -508,14 +523,14 @@ def active_cards(cards, on):
     place, and takes the pictures, keep and voice it doesn't give from them."""
     out = []
     for name, c in cards.items():
-        if name not in on or c["kind"] not in ("person", "place", "look"):
+        if name not in on or c["kind"] not in SUBJECTS + WORDS:
             continue
         base = cards.get(name.split(".")[0]) if "." in name else None
         if "." not in name and any(o.startswith(name + ".") for o in on):
             continue
         if base:
             c = dict(c, images=c["images"] or base["images"], desc=c["desc"] or base["desc"], keep=c["keep"] if c["keep"] is not None else base["keep"],
-                     voice=c["voice"] if c["voice"] is not None else base["voice"])
+                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"])
         out.append(c)
     return out
 
@@ -527,15 +542,27 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     them to what H3 calls each in the piece (rolling_timeline.all_sound_words, video_words)."""
     pos = {slot: k + 1 for k, slot in enumerate(have)}
     text = (prompt or "").replace("\r\n", "\n").strip()
-    look = "\n".join(c["desc"] for c in cards if c["kind"] == "look" and c["desc"])
+    said = {k: "\n".join(c["desc"] for c in cards if c["kind"] == k and c["desc"]) for k in WORDS}
+    look = said["look"]
+    spoken = [c for c in cards if c.get("speaks") and refs and c["voice"] in refs["audio"]]   # their voices go along
+    if "{task}" in text:   # the kind of job, in H3's own words, from what this piece is handed
+        task = ["reference generation"] * bool(have) + ["audio reference"] * bool(spoken)
+        text = _fill_beat(text, f"[{' + '.join(task)}]" if task else "", "{task}")
+    if "{soundscape}" in text:
+        text = _fill_beat(text, said["soundscape"], "{soundscape}")
+        said["soundscape"] = ""
+    if "{music}" in text:      # "N/A" is H3's own word for no music
+        text = text.replace("{music}", said["music"] or "N/A")
+        said["music"] = ""
     if "{look}" in text or "{look}" in (beat or ""):
         text = _fill_beat(_fill_beat(text, (beat or "").strip()), look, "{look}")
     else:
         text = _fill_beat(text, ((beat or "").strip() + "\n" + look).strip())
     # the people and places that are on: a subject each, numbered for this piece; {name} in the words is its tag
     subjects, card_defs, card_keeps = {}, [], []
+    voiced = []
     for c in cards:
-        if c["kind"] == "look":
+        if c["kind"] not in SUBJECTS:
             continue
         k = len(set(subjects.values())) + 1
         subjects[c["name"]] = subjects[c["name"].split(".")[0]] = k
@@ -565,20 +592,30 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             line = ""
         if line:
             card_keeps.append(line if line[-1] in ".!?" else line + ".")
-        if c["voice"] is not None and refs and c["voice"] in refs["audio"]:
-            card_defs.append(f"<Audio {c['voice']}> is the voice of <Subject {k}>.")
+        if c in spoken:
+            voiced.append((k, c))
 
     def named(m):
         name = m.group(1).lower()
         if name in subjects:
             return f"<Subject {subjects[name]}>"
-        if all_cards and name in all_cards and all_cards[name]["kind"] in ("person", "place"):
+        if all_cards and name in all_cards and all_cards[name]["kind"] in SUBJECTS:
             notes.append(f"{where}: the words say {{{name}}} and {name} isn't on in this piece; the name was sent as a plain word")
             return name.split(".")[0]
         return m.group(0)
 
     if all_cards:
         text = re.sub(r"\{([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\}", named, text)
+    # a voice: its sample is tied to its person just ahead of the sentence they first speak in
+    for k, c in voiced:
+        m = re.search(rf"<Subject {k}> \(S(\d+)\)", text)
+        if not m:
+            continue
+        tag = f"<Audio {c['voice']}>"
+        at = max(text.rfind(d, 0, m.start()) + len(d) if text.rfind(d, 0, m.start()) >= 0 else 0 for d in (". ", "? ", "! ", "</d> ", "\n", "] "))
+        text = text[:at] + f"<Subject {k}>'s voice is the voice in {tag}" + (f", {c['voice_note'].rstrip('.')}" if c["voice_note"] else "") + ". " + text[at:]
+        card_defs.append(f"{tag} is the voice-timbre reference for <Subject {k}> (S{m.group(1)}).")
+        card_keeps.append(f"{tag}: reference - its timbre guides the delivery without copying the signal.")
 
     def renumber(m):
         n = int(m.group(1))
@@ -639,6 +676,12 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         else:  # no sections of its own: straight after the definitions
             end = text.index(defs[-1]) + len(defs[-1])
             text = text[:end] + "\n\nretention_analysis:\n" + "\n".join(keeps) + text[end:]
+    for kind, header in (("soundscape", "overall_soundscape:"), ("music", "non_diegetic_music:")):
+        if said[kind]:
+            if re.search(rf"(?mi)^[ \t]*{header}[ \t]*$", text):
+                text = _insert_under(text, header, [said[kind]])
+            else:
+                text = text.rstrip() + f"\n\n{header}\n{said[kind]}"
     return text.strip()
 
 
@@ -846,7 +889,14 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             else:
                 cards_on = [o for o in cards_on if o != name and not o.startswith(name + ".")]
         mine_cards = active_cards(cards, cards_on)
-        voices = {c["voice"] for c in mine_cards if c["kind"] == "person" and c["voice"] is not None and 1 <= c["voice"] <= there["audio"]}
+        # a person speaks in this piece when the words give them a speaker label ahead of a line: {zara} (S1) ... <d>
+        raw_words = (prompt or "") + "\n" + (p["text"] or beat or "")
+        for k, c in enumerate(mine_cards):
+            if c["kind"] == "person" and c["voice"] is not None and 1 <= c["voice"] <= there["audio"]:
+                m = re.search(rf"(?i)\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}\s*\(S\d+\)", raw_words)
+                if m and "<d>" in raw_words[m.end():]:
+                    mine_cards[k] = dict(c, speaks=True)
+        voices = {c["voice"] for c in mine_cards if c.get("speaks")}
         for kind, n, on in p.get("refs") or ():
             if not 1 <= n <= there[kind]:
                 notes.append(f"{where}: {kind} {n} asked for and the media loader has " + (f"{there[kind]} of them" if there[kind] else "none"))
@@ -899,7 +949,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                              + " and H3 takes 3 at a time. Say in the storyboard which the take starts with "
                              "(start: image 1, video 1, audio 2), then video 2 or -audio 1 on a shot's line to hand "
                              "one over or stop handing it over from there on")
-        mine = set(have) | {n for c in mine_cards for n in c["images"] if n in loaded}
+        mine = set(have) | {n for c in mine_cards if c["kind"] in SUBJECTS for n in c["images"] if n in loaded}
         if stand_in is not None:
             (mine.add if i == 0 else mine.discard)(stand_in)
         my_pins = []
