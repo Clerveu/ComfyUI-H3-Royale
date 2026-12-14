@@ -61,7 +61,7 @@
 
   function blank(settings) {
     return { v: 1, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
-             takes: {}, picks: {}, film: null, zoom: 40 };
+             takes: {}, picks: {}, film: null, zoom: 40, language: "English" };
   }
 
   // ---------------------------------------------------------------- the film as storyboard text
@@ -74,11 +74,74 @@
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     return orderedCards().filter((c) => P.uses.some((u) => u.card === c.id && idx.get(u.a) <= i && i <= idx.get(u.b)));
   }
-  function tagged(text, cards) {   // a person's or place's name in the words becomes its tag
-    let t = (text || "").trim();
-    const names = [...new Set(cards.filter((c) => c.kind !== "look").map((c) => (c.of ? cardOf(c.of) || c : c).name))].sort((a, b) => b.length - a.length);
-    for (const n of names) t = t.replace(new RegExp(`(?<![{\\w.<])${n}(?![\\w}>])`, "gi"), `{${n}}`);
-    return t;
+  // ---- speech. Words in quotation marks are spoken when a speaking word leads into them (or follows them), or when
+  // they stand as a sentence of their own; not when a writing word does (writes "EXIT" on the door). What the page
+  // decided is tinted in the box as it is typed, and a block's own say-so (b.said, by the quoted words) overrules it.
+  const SAY = /\b(says?|said|asks?|asked|repl(?:y|ies|ied)|answers?|shouts?|yells?|whispers?|mutters?|murmurs?|mumbles?|calls(?: out)?|cries|screams?|sings?|adds?|continues?|announces?|declares?|exclaims?|tells?|states?|repeats?|snaps?|growls?|stammers?|begs?|pleads?|greets?|responds?|speaks?|laughs?|sighs?|groans?|chants?|recites?)\b/i;
+  const NOT = /\b(writes?|written|wrote|writing|reads?|sign|signs|label(?:led|ed|s)?|titled?|called|named|spell(?:s|ed)?|letters?|lettering|text|caption|banner|poster|printed|engraved|painted|carved|tattoo(?:ed)?|logo|headline|nickname(?:d)?)\b/i;
+  const lastOf = (rx, t) => { let i = -1, x; const r = new RegExp(rx.source, "gi"); while ((x = r.exec(t))) i = x.index; return i; };
+  const baseOf = (c) => (c.of ? cardOf(c.of) || c : c);
+  function people(cards) { const out = []; for (const c of cards) if (c.kind === "person" && !out.includes(baseOf(c))) out.push(baseOf(c)); return out; }
+  function quotes(b, cards) {   // every quoted stretch of a block's words: where, spoken or not, and by whom
+    const text = b.text || "", ppl = people(cards), out = [], rx = /"([^"\n]+)"|“([^”\n]+)”/g;
+    let m, prev = 0;
+    while ((m = rx.exec(text))) {
+      const inner = (m[1] || m[2]).trim(), a = m.index, z = a + m[0].length, before = text.slice(prev, a);
+      const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
+      const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
+      const say = lastOf(SAY, lead), not = lastOf(NOT, lead), o = (b.said || {})[inner] || {};
+      const speech = o.speech != null ? o.speech : say > not || (say < 0 && not < 0 && (!lead.trim() || SAY.test(after)));
+      let who = null;
+      if (o.who) who = ppl.find((p) => p.id === o.who) || null;
+      else {
+        let at = -1;
+        for (const p of ppl) { const i = lastOf(new RegExp(`\\b${p.name}\\b`), lead); if (i > at) { at = i; who = p; } }
+        if (!who) who = ppl.find((p) => new RegExp(`\\b${p.name}\\b`, "i").test(after)) || (ppl.length === 1 ? ppl[0] : null);
+      }
+      out.push({ a, z, inner, speech, who, unsure: speech && !who && !o.who && ppl.length > 1 });
+      prev = z;
+    }
+    return out;
+  }
+  function nameRx(cards) {
+    const names = [...new Set(cards.filter((c) => c.kind !== "look").map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
+    return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
+  }
+  // A block's words as they are sent: a person's or place's name becomes its tag, and speech becomes H3's own form,
+  // "<Subject 1> (S1) says, <d>[English] Hi.</d>", the speakers numbered in the order they first speak in the block.
+  function sendable(b, cards) {
+    const text = b.text || "", rx = nameRx(cards), tag = (t) => (rx ? t.replace(rx, (n) => `{${n.toLowerCase()}}`) : t), order = [];
+    let out = "", at = 0;
+    for (const q of quotes(b, cards)) {
+      let lead = tag(text.slice(at, q.a));
+      at = q.z;
+      if (!q.speech) { out += lead + text.slice(q.a, q.z); continue; }
+      if (q.who) {
+        if (!order.includes(q.who)) order.push(q.who);
+        const me = `{${q.who.name}}`, sk = ` (S${order.indexOf(q.who) + 1})`;
+        const cut = Math.max(...[".", "!", "?", "\n"].map((ch) => lead.lastIndexOf(ch))) + 1;
+        let sent = lead.slice(cut);
+        const i = sent.lastIndexOf(me);
+        if (i >= 0) { const e = i + me.length; if (!/^ \(S\d+\)/.test(sent.slice(e))) sent = sent.slice(0, e) + sk + sent.slice(e); }
+        else if (/\b(she|he|they)\b/i.test(sent)) sent = sent.replace(/\b(she|he|they)\b/i, me + sk);
+        else if (!sent.trim()) sent += me + sk + " says";
+        lead = lead.slice(0, cut) + sent;
+      }
+      lead = lead.replace(/\s+$/, "");
+      out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${/[.!?]$/.test(q.inner) ? "" : "."}</d>`;
+    }
+    return (out + tag(text.slice(at))).trim();
+  }
+  function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
+    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
+    const kind = new Map(cards.filter((c) => c.kind !== "look").map((c) => [baseOf(c).name, c.kind]));
+    const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t));
+    let out = "", at = 0;
+    for (const q of quotes(b, cards)) {
+      out += plain(text.slice(at, q.a)) + (q.speech ? `<mark class="sp" data-who="${q.who ? esc(q.who.name) : q.unsure ? "who?" : "spoken"}">` : '<mark class="q">') + esc(text.slice(q.a, q.z)) + "</mark>";
+      at = q.z;
+    }
+    return out + plain(text.slice(at)) + "\n ";
   }
   // opt.only: a set of shot numbers (from 0) to write, the rest left out; opt.solo: the block a run is for
   function compile(opt = {}) {
@@ -103,7 +166,7 @@
           const tok = [`${j.frames}f`, `seed ${j.seed}`, `hold ${j.hin} ${j.hout}`];
           if (j.ends !== "both") tok.push(`hold ${j.ends}`);
           if (opt.solo === jref(before)) tok.push("solo");
-          lines.push(`~ ${tok.join(" ")}\n${tagged(j.text, onAt(prev))}`.trim());
+          lines.push(`~ ${tok.join(" ")}\n${sendable(j, onAt(prev))}`.trim());
           refs.push(jref(before));
         }
       }
@@ -114,7 +177,7 @@
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
       if (opt.solo === sref(sh)) tok.push("solo");
-      lines.push(`> ${tok.join(" ")}${names.length ? " " + names.join(", ") : ""}\n${tagged(sh.text, cards)}`.trim());
+      lines.push(`> ${tok.join(" ")}${names.length ? " " + names.join(", ") : ""}\n${sendable(sh, cards)}`.trim());
       refs.push(sref(sh));
       prev = i;
     });
@@ -432,6 +495,27 @@
     e.oninput = () => { obj[key] = e.type === "number" ? +e.value : e.value; changed(); if (live) live(); };
     return e;
   }
+  function wordsBox(b, cards, attrs) {
+    const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" });
+    const short = (t) => (t.length > 34 ? t.slice(0, 32) + "…" : t);
+    const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
+    const paint = () => {
+      back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
+      list.textContent = "";
+      const ppl = people(cards);
+      for (const q of quotes(b, cards)) {
+        if (!q.speech) { list.append(el("div", { class: "row sm" }, el("span", { class: "grow dim", text: `“${short(q.inner)}” is not spoken` }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
+        const who = el("select", { title: "Who says it" }, ...ppl.map((p) => el("option", { value: p.id, text: p.name })), el("option", { value: "none", text: ppl.length ? "no one on this shot" : "no one named" }));
+        who.value = q.who ? q.who.id : "none"; who.onchange = () => put(q.inner, { who: who.value });
+        list.append(el("div", { class: "row sm" }, who, el("span", { class: "grow" + (q.unsure ? " bad" : ""), text: (q.unsure ? "who says " : "says ") + `“${short(q.inner)}”` + (q.unsure ? "?" : "") }),
+          el("button", { text: "Not spoken", title: "These words are not said aloud (writing on a sign, a title)", onclick: () => put(q.inner, { speech: false }) })));
+      }
+    };
+    const typed = ta.oninput; ta.oninput = () => { typed(); paint(); };
+    ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
+    paint();
+    return [el("div", { class: "hl" }, back, ta), list];
+  }
   function lenRow(b, lo) {
     const out = el("span", { text: `${secs(b.frames)} · ${b.frames} frames` });
     const step = (d) => edit(() => { const k = GRID.indexOf(nearestLen(b.frames)) + d; b.frames = GRID[Math.max(lo, Math.min(GRID.length - 1, k))]; });
@@ -487,8 +571,10 @@
       box.append(el("div", { class: "row", style: "margin:6px 0" }, el("span", { class: "state " + c, text: w }), el("span", { class: "grow" }),
         el("button", { class: "go", text: isShot ? "Render this shot" : "Render this join", disabled: !!job, onclick: () => render(ref) })));
       box.append(el("div", { class: "lab", text: "Length" }), lenRow(b, isShot ? 0 : 1));
+      const cardsHere = onAt(isShot ? n - 1 : n - 1);
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
-        field(b, "text", "textarea", { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { if (isShot) { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } } }));
+        ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { if (isShot) { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } } }));
+      box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line." }));
       if (isShot) {
         const cards = onAt(n - 1);
         box.append(el("div", { class: "lab", text: "On this shot" }), el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left." }));
@@ -682,11 +768,13 @@
     const tpl = await templates(), names = Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim());
     const ta = el("textarea", { placeholder: "Nothing here: each shot's own words are everything H3 is told.\n\nWrite here what is true of every shot. Put {beat} where a shot's own words belong, and {look} where a look's words belong." });
     ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
+    const lang = el("input", { type: "text", style: "width:110px", title: "The language of everything said in quotation marks" });
+    lang.value = P.language || "English"; lang.onfocus = () => snap(); lang.oninput = () => { P.language = lang.value; changed(); };
     const pick = el("select", {}, el("option", { value: "", text: "Start from saved words…" }), ...names.map((n) => el("option", { value: n, text: n })));
     pick.onchange = () => { if (pick.value && (!ta.value.trim() || confirm("Replace the scene's words with the saved ones?"))) { snap(); ta.value = P.scene = tpl[pick.value].prompt; changed(); } pick.value = ""; };
     dialog(el("h2", { text: "The scene" }),
       el("p", { class: "dim sm", text: "Words every shot is sent, written once. The lines for the cards on a shot are written for you; the rest of the prompt's structure is yours." }),
-      ta, el("div", { class: "row", style: "margin-top:10px" }, names.length ? pick : null, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
+      ta, el("div", { class: "row", style: "margin-top:10px" }, el("span", { class: "dim sm", text: "Spoken lines are in" }), lang, names.length ? pick : null, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
     ta.focus();
   }
   function textDialog() {
@@ -699,6 +787,8 @@
       el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("span", { class: "grow" }),
         el("button", { text: "Open this text", onclick: () => openText(ta.value) }), el("button", { text: "Close", onclick: closeDialog })));
   }
+  const unsent = (t, byName) => (t || "").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
+    .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
   async function openText(text) {
     let r;
     try { r = await post("/h3royale/sb/read", { text }); } catch (e) { r = { error: e.message }; }
@@ -718,11 +808,11 @@
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
-          Object.assign(last.join, { kind: "flow", frames, text: p.text || "", seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, ends: p.ends || "both" });
+          Object.assign(last.join, { kind: "flow", frames, text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, ends: p.ends || "both" });
           last.flowed = true;
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
-          const sh = Object.assign(newShot(), { frames, text: (p.text || "").replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0)), seed: p.seed || newSeed(),
+          const sh = Object.assign(newShot(), { frames, text: unsent(p.text, byName), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film" });
           for (const [name, put] of p.cards || []) {
             if (put) { on = on.filter((o) => o === name || !o.startsWith(name.split(".")[0] + ".")); if (!on.includes(name)) on.push(name); }
