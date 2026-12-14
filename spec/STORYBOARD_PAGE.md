@@ -362,3 +362,34 @@ tag numbers per block; where the action goes in the scene's words; the lines wri
 carrying a card from block to block; a seed per block; snapping lengths (shown as ticks);
 lengths too short for their joins (shown as a refusal on the block); the cache
 ```
+
+## 13. The language: named things (decided with the owner, 12-14)
+The storyboard language gets cards: things defined once, by name, that a shot refers to by name. What the engine is handed does not change; numbers, subject tags and description lines are worked out from the names.
+```
+person zara: image 1, 2
+  is: a woman of 34 in a red coat
+  keep: her appearance and clothing
+  voice: audio 3
+
+person zara.soaked: image 5
+  is: zara, drenched, hair flat
+
+place pier: drawn "a wooden pier at dusk, no people"
+
+look night: cold blue light, wet boards, handheld
+
+song main: audio 1, sung by zara
+
+> 5s  zara, pier, night
+She walks to the end of the pier.
+~ 3s
+> 7s  zara.soaked, -night
+She climbs out of the water.
+```
+1. **Names, not numbers.** Plain numbers still work for anything without a card.
+2. **A card bundles.** A person: pictures, description, what to keep, optionally a voice. A song: its sound and who sings it. **A place has two sources and two ways of being used** (the owner): a picture the user provides or one H3 draws; and either that exact framing, or an environment H3 composes shots inside, depending on how the shot is described. The way of using it has a default on the card and can be said on a shot. Which mechanics and wording each of the four gets is settled with the owner at the screen step (section 9's parked question).
+3. **Variants.** `zara.soaked` takes zara's place while it is on.
+4. **Looks.** Named words, on over a stretch and off again.
+5. **Carrying.** What is on stays on until a line takes it off.
+6. **Page and text are the same film.** The page writes this text and opens it. What has no written form (a block's earlier takes) lives in the project only.
+7. **The numbered description lines go.** To be brought in line when this is built: `STORYBOARD_GUIDE.md`, `STORYBOARD_EXAMPLE.md`, the cheat sheet, `AGENTS.md`, `docs/`, the box's tooltip, the music video page (it writes the old form), the owner's two saved templates (a copy kept first), and the storyboard parts of the implementer's skills (h3, musicvideo), which are edited only on the owner's word.
