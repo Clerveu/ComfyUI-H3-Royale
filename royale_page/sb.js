@@ -118,7 +118,9 @@
   const listed = (xs) => xs.reduce((t, x, i) => t + (i ? (i === xs.length - 1 ? " and " : ", ") : "") + x, "");
   const mouths = (ppl) => (ppl.length === 1 ? `{${ppl[0].name}}'s mouth stays closed` : `${listed(ppl.map((p) => `{${p.name}}`))} keep their mouths closed`);
   function sendable(b, cards) {
-    const text = b.text || "", rx = nameRx(cards), tag = (t) => (rx ? t.replace(rx, (n) => `{${n.toLowerCase()}}`) : t), order = [];
+    const text = b.text || "", rx = nameRx(cards), order = [];
+    const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=${rx.source})`, "gi");   // "the guitar" is sent as the tag alone
+    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => `{${n.toLowerCase()}}`) : t);
     const qs = quotes(b, cards), quiet = quietOn(b), spoke = new Set();
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
     const seg = (from, to) => {
@@ -847,11 +849,12 @@
     const sc = el("textarea", { style: "min-height:90px", readonly: true }); sc.value = C.prompt;
     dialog(el("h2", { text: "This film as text" }),
       el("p", { class: "dim sm", text: "The storyboard this film is written out as. Paste another one here and open it to replace the shots, joins and cards (pictures stay with cards of the same name; takes stay with this film)." }),
-      ta, C.prompt ? el("div", { class: "lab", text: "The scene's words (the prompt)" }) : null, C.prompt ? sc : null,
+      ta, C.prompt ? el("div", { class: "lab", text: "The prompt every shot's words go into" }) : null, C.prompt ? sc : null,
       el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("span", { class: "grow" }),
         el("button", { text: "Open this text", onclick: () => openText(ta.value) }), el("button", { text: "Close", onclick: closeDialog })));
   }
-  const unsent = (t, byName) => (t || "").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
+  const OWN_WORDS = /\s*(?:(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
+  const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
     .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
   async function openText(text) {
     let r;
@@ -873,11 +876,11 @@
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
-          Object.assign(last.join, { kind: "flow", frames, text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, ends: p.ends || "both" });
+          Object.assign(last.join, { kind: "flow", frames, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, ends: p.ends || "both" });
           last.flowed = true;
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
-          const sh = Object.assign(newShot(), { frames, text: unsent(p.text, byName), seed: p.seed || newSeed(),
+          const sh = Object.assign(newShot(), { frames, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film" });
           for (const [name, put] of p.cards || []) {
             if (put) { on = on.filter((o) => o === name || !o.startsWith(name.split(".")[0] + ".")); if (!on.includes(name)) on.push(name); }
