@@ -1,0 +1,891 @@
+// The storyboard page (royale_page/storyboard.html): a film as shots, joins and cards.
+// The project is the master and is kept as data (one file in Comfy's user folder). The page writes the storyboard
+// text from it (compile), asks the node pack what each piece would be sent (/h3royale/sb/plan), queues runs of the
+// Royale node, and keeps a clip of every take a block gets (/h3royale/sb/keep).
+// Every block has an id and its own seed; every setting of a block is a stored value, never implied.
+(() => {
+  "use strict";
+  const FPS = 24, GRID = Array.from({ length: 21 }, (_, k) => 17 * (k + 1) + 5);   // the lengths H3 makes: 22 ... 362
+  const PDIR = "h3_storyboard", TPL_FILE = "h3_royale_templates.json";
+  const KINDS = [["person", "People"], ["place", "Places"], ["look", "Looks"]];
+  // settings the page sets itself on every run, so they aren't on its settings page
+  const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
+  // settings that change no piece (so a block rendered before stays rendered)
+  const FREE = new Set([...OWN, "sound", "volume", "frame_labels", "bridge_color"]);
+
+  const $ = (s, r = document) => r.querySelector(s);
+  const el = (tag, attrs, ...kids) => {
+    const e = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs || {})) {
+      if (k === "class") e.className = v; else if (k === "text") e.textContent = v;
+      else if (k.startsWith("on")) e[k] = v; else if (v === true) e.setAttribute(k, ""); else if (v !== false && v != null) e.setAttribute(k, v);
+    }
+    for (const k of kids.flat()) if (k != null && k !== false) e.append(k);
+    return e;
+  };
+  const uid = () => Math.random().toString(36).slice(2, 9);
+  const newSeed = () => Math.floor(Math.random() * 900000000) + 1000;
+  const nearestLen = (f) => GRID[Math.max(0, Math.min(GRID.length - 1, Math.round((f - 5) / 17) - 1))];
+  const secs = (f) => (f / FPS).toFixed(1) + " s";
+  const oneLine = (t) => (t || "").replace(/\s*\n\s*/g, " ").trim();
+  const hash = (v) => { let h = 2166136261; const s = JSON.stringify(v); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
+  const viewURL = (name) => { const i = name.lastIndexOf("/"); return `/view?type=input&filename=${encodeURIComponent(name.slice(i + 1))}&subfolder=${encodeURIComponent(i < 0 ? "" : name.slice(0, i))}`; };
+  async function getJSON(url, opts) {
+    const r = await fetch(url, Object.assign({ cache: "no-store" }, opts));
+    if (!r.ok) { let m = `${r.status}`; try { const j = await r.json(); m = (j.error && (j.error.message || j.error)) || JSON.stringify(j).slice(0, 600); } catch (e) {} throw new Error(m); }
+    return r.json();
+  }
+  const post = (url, body) => getJSON(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+
+  // ---------------------------------------------------------------- state
+  let P = null;                       // the project
+  let sel = { type: null, ids: [] };  // what is selected: shot / join / card / use
+  let plan = { pieces: [], refs: [], notes: [], error: null };
+  let sigs = new Map();               // block ref -> what it would be rendered from, as one short name
+  let job = null;                     // the render in the queue
+  let undo = [];
+  let mode = "block";                 // the viewer: the selected block, or the film
+  let panel = null;                   // the Royale box's own list of settings
+
+  const sref = (sh) => "s:" + sh.id, jref = (sh) => "j:" + sh.id;
+  const shotOf = (ref) => P.shots.find((s) => s.id === ref.slice(2));
+  const blockOf = (ref) => { const s = shotOf(ref); return !s ? null : ref[0] === "s" ? s : s.join; };
+  const takesOf = (ref) => P.takes[ref] || (P.takes[ref] = []);
+  const picked = (ref) => takesOf(ref).find((t) => t.id === P.picks[ref]) || null;
+  const cardOf = (id) => P.cards.find((c) => c.id === id);
+  const cardName = (c) => { const b = c.of && cardOf(c.of); return b ? `${b.name}.${c.name}` : c.name; };
+  const newJoin = () => ({ kind: "flow", frames: 73, text: "", seed: newSeed(), hin: 5, hout: 5, ends: "both" });
+  const newShot = () => ({ id: uid(), frames: 124, text: "", seed: newSeed(), keystone: "film", join: newJoin() });
+
+  function blank(settings) {
+    return { v: 1, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
+             takes: {}, picks: {}, film: null, zoom: 40 };
+  }
+
+  // ---------------------------------------------------------------- the film as storyboard text
+  function orderedCards() {   // a person or place, then its variants
+    const out = [];
+    for (const c of P.cards) if (!c.of) { out.push(c); for (const v of P.cards) if (v.of === c.id) out.push(v); }
+    return out;
+  }
+  function onAt(i) {   // the cards on shot i, as the storyboard names them, in the order they are written
+    const idx = new Map(P.shots.map((s, k) => [s.id, k]));
+    return orderedCards().filter((c) => P.uses.some((u) => u.card === c.id && idx.get(u.a) <= i && i <= idx.get(u.b)));
+  }
+  function tagged(text, cards) {   // a person's or place's name in the words becomes its tag
+    let t = (text || "").trim();
+    const names = [...new Set(cards.filter((c) => c.kind !== "look").map((c) => (c.of ? cardOf(c.of) || c : c).name))].sort((a, b) => b.length - a.length);
+    for (const n of names) t = t.replace(new RegExp(`(?<![{\\w.<])${n}(?![\\w}>])`, "gi"), `{${n}}`);
+    return t;
+  }
+  // opt.only: a set of shot numbers (from 0) to write, the rest left out; opt.solo: the block a run is for
+  function compile(opt = {}) {
+    const pics = [], num = new Map();
+    for (const c of P.cards) if (c.kind !== "look") for (const f of c.pics || []) if (!num.has(f)) { pics.push(f); num.set(f, pics.length); }
+    const head = [];
+    for (const c of orderedCards()) {
+      const nm = cardName(c);
+      if (c.kind === "look") { head.push(`look ${nm}: ${oneLine(c.is)}`); continue; }
+      const n = (c.pics || []).map((f) => num.get(f));
+      head.push(`${c.kind} ${nm}:${n.length ? " image " + n.join(", ") : ""}`);
+      if (oneLine(c.is)) head.push(`  is: ${oneLine(c.is)}`);
+      if (oneLine(c.keep)) head.push(`  keep: ${oneLine(c.keep)}`);
+    }
+    const lines = [], refs = [];
+    let on = [], prev = -1;
+    P.shots.forEach((sh, i) => {
+      if (opt.only && !opt.only.has(i)) return;
+      if (prev >= 0 && prev === i - 1) {
+        const before = P.shots[prev], j = before.join;
+        if (j.kind === "flow") {
+          const tok = [`${j.frames}f`, `seed ${j.seed}`, `hold ${j.hin} ${j.hout}`];
+          if (j.ends !== "both") tok.push(`hold ${j.ends}`);
+          if (opt.solo === jref(before)) tok.push("solo");
+          lines.push(`~ ${tok.join(" ")}\n${tagged(j.text, onAt(prev))}`.trim());
+          refs.push(jref(before));
+        }
+      }
+      const cards = onAt(i), want = cards.map(cardName), names = [];
+      for (const o of [...on]) if (!want.includes(o) && on.includes(o)) { names.push("-" + o); on = on.filter((x) => x !== o && !x.startsWith(o + ".")); }
+      for (const w of want) if (!on.includes(w)) { names.push(w); if (!w.includes(".")) on = on.filter((x) => !x.startsWith(w + ".")); on.push(w); }
+      for (const w of want) if (!on.includes(w)) { names.push(w); on.push(w); }   // a variant its person's return stepped back
+      const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
+      if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
+      if (opt.solo === sref(sh)) tok.push("solo");
+      lines.push(`> ${tok.join(" ")}${names.length ? " " + names.join(", ") : ""}\n${tagged(sh.text, cards)}`.trim());
+      refs.push(sref(sh));
+      prev = i;
+    });
+    const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }));
+    return { prompt: (P.scene || "").trim(), storyboard: (head.length ? head.join("\n") + "\n\n" : "") + lines.join("\n\n"), media, pics, refs };
+  }
+  function namesOf(refs) { let s = 0, b = 0; return refs.map((r) => (r[0] === "s" ? `shot ${++s}` : `bridge ${++b}`)); }
+
+  // ---------------------------------------------------------------- what each block would be sent, and whether it is rendered
+  let planTimer = 0, planSeq = 0;
+  function replan() { clearTimeout(planTimer); planTimer = setTimeout(replanNow, 250); }
+  async function replanNow() {
+    clearTimeout(planTimer);
+    const seq = ++planSeq, C = compile();
+    if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); drawStates(); return; }
+    let r;
+    try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, seed: 1 }); }
+    catch (e) { r = { error: "couldn't ask what each block is sent: " + e.message }; }
+    if (seq !== planSeq) return;
+    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error || null, pics: C.pics };
+    sigs = new Map();
+    if (!plan.error) {
+      const S = hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k)).sort());
+      const still = /\{still/.test(C.prompt + C.storyboard);
+      const first = C.refs[0];
+      const own = (k) => { const p = plan.pieces[k]; return [p.prompt, (p.media || []).map((m) => (/^picture_(\d+)$/.test(m) ? C.pics[+m.slice(8) - 1] : m)), p.frames, p.seed, p.hold, p.ends, S]; };
+      C.refs.forEach((ref, k) => { if (ref[0] === "s") {
+        const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
+        sigs.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? sigs.get(first) : 0]));
+      } });
+      C.refs.forEach((ref, k) => { if (ref[0] === "j") sigs.set(ref, hash([own(k), sigs.get(C.refs[k - 1]), sigs.get(C.refs[k + 1])])); });
+    }
+    drawStates();
+  }
+  function stateOf(ref) {
+    if (job && job.busy.has(ref)) return "busy";
+    if (!takesOf(ref).length) return "new";
+    const t = picked(ref);
+    return t && sigs.has(ref) && t.sig === sigs.get(ref) ? "ok" : "need";
+  }
+  const STATE = { ok: ["rendered", "ok"], need: ["needs rendering", "need"], new: ["not rendered yet", "need"], busy: ["rendering", "busy"] };
+  const filmSig = () => hash(plan.refs.map((r) => sigs.get(r)));
+
+  // ---------------------------------------------------------------- saving, undo
+  let saveTimer = 0;
+  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
+  async function saveNow() {
+    clearTimeout(saveTimer);
+    if (!P) return;
+    P.edited = Date.now();
+    try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(P) }); }
+    catch (e) { say("Couldn't save this film: " + e.message, true); }
+  }
+  const snap = () => { undo.push(JSON.stringify({ ...P, takes: null, picks: null, film: null })); if (undo.length > 100) undo.shift(); };
+  function edit(fn) { snap(); fn(); tidy(); changed(); draw(); }
+  function changed() { save(); replan(); }
+  function undoOne() {
+    if (!undo.length) return;
+    const was = JSON.parse(undo.pop());
+    P = Object.assign(was, { takes: P.takes, picks: P.picks, film: P.film });
+    sel = { type: null, ids: [] };
+    changed(); draw();
+  }
+  function tidy() {   // card bars follow the shots they sit on
+    const idx = new Map(P.shots.map((s, k) => [s.id, k]));
+    P.uses = P.uses.filter((u) => cardOf(u.card) && idx.has(u.a) && idx.has(u.b));
+    for (const u of P.uses) if (idx.get(u.a) > idx.get(u.b)) [u.a, u.b] = [u.b, u.a];
+    for (const c of P.cards) {   // two bars of one card that touch are one bar
+      const mine = P.uses.filter((u) => u.card === c.id).sort((x, y) => idx.get(x.a) - idx.get(y.a));
+      for (let k = 1; k < mine.length; k++) {
+        const a = mine[k - 1], b = mine[k];
+        if (idx.get(b.a) <= idx.get(a.b) + 1) { if (idx.get(b.b) > idx.get(a.b)) a.b = b.b; P.uses.splice(P.uses.indexOf(b), 1); mine.splice(k--, 1); }
+      }
+    }
+    P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); });
+    P.cards = P.cards.filter((c) => !c.of || cardOf(c.of));
+  }
+  function say(text, bad) { const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
+
+  // ---------------------------------------------------------------- drawing
+  function draw() { drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; }
+  function drawStates() {
+    for (const b of document.querySelectorAll(".blk[data-ref]")) {
+      const st = stateOf(b.dataset.ref), dot = $(".dot", b);
+      if (dot) dot.className = "dot " + (st === "need" ? "" : st), dot.title = STATE[st][0];
+    }
+    const st = $("#insp .state");
+    if (st && sel.ids.length === 1 && (sel.type === "shot" || sel.type === "join")) {
+      const [w, c] = STATE[stateOf(sel.ids[0])]; st.textContent = w; st.className = "state " + c;
+    }
+    const sent = $("#sent"); if (sent && sent.open) fillSent();
+    const need = plan.refs.filter((r) => stateOf(r) !== "ok").length;
+    $("#bAll").disabled = !!job || !plan.refs.length || !need;
+    $("#bAll").textContent = need && plan.refs.length ? `Render what needs it (${need})` : "Render what needs it";
+    $("#bFilm").disabled = !P.film;
+    $("#bStop").style.display = job ? "" : "none";
+    const tot = plan.pieces.length ? null : 0;
+    let frames = 0;
+    P.shots.forEach((s, i) => { frames += s.frames; const j = s.join; if (i < P.shots.length - 1 && j.kind === "flow") frames += Math.max(0, j.frames - j.hin - j.hout - (j.hin === 22 ? 17 : 0)); });
+    $("#tlinfo").textContent = P.shots.length ? `${P.shots.length} shot${P.shots.length > 1 ? "s" : ""} · about ${secs(frames)}` + (plan.error ? "" : plan.notes.length ? ` · ${plan.notes.length} note${plan.notes.length > 1 ? "s" : ""}` : "") : "";
+    $("#tlinfo").title = plan.notes.join("\n");
+    if (plan.error && !job) say(plan.error, true); else if (!job && $("#status").classList.contains("bad") && !plan.error) say("");
+    void tot;
+  }
+
+  // ---- the bin
+  function drawBin() {
+    const bin = $("#bin"); bin.textContent = "";
+    for (const [kind, title] of KINDS) {
+      bin.append(el("div", { class: "binhead" }, el("span", { text: title }), el("button", { text: "+", title: "Add", onclick: () => addCard(kind) })));
+      for (const c of orderedCards().filter((c) => c.kind === kind)) {
+        const pic = (c.pics || [])[0] || (c.of && (cardOf(c.of).pics || [])[0]);
+        const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there" },
+          kind === "look" ? null : pic ? el("img", { src: viewURL(pic), draggable: "false" }) : el("div", { class: "noimg", text: "no pic" }),
+          el("div", { class: "nm", text: c.name || "(no name)" }));
+        d.onclick = () => select("card", c.id);
+        d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; };
+        d.ondragend = () => { dragCard = null; };
+        bin.append(d);
+      }
+    }
+    if (!P.cards.length) bin.append(el("div", { class: "dim sm", style: "margin-top:14px", text: "People, places and looks are described here once, then dragged onto the shots they are in." }));
+  }
+  let dragCard = null;
+  function addCard(kind, of) {
+    edit(() => {
+      const base = { person: "person", place: "place", look: "look" }[kind]; let n = 1, name = of ? "variant" : base + 1;
+      const taken = (nm) => P.cards.some((c) => c.name === nm && (c.of || null) === (of || null));
+      while (taken(name)) name = (of ? "variant" : base) + ++n;
+      const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: of || null };
+      P.cards.push(c); sel = { type: "card", ids: [c.id] };
+    });
+    const nm = $("#insp input[data-k=name]"); if (nm) { nm.focus(); nm.select(); }
+  }
+  function addUse(cardId, shotIds) {
+    const idx = new Map(P.shots.map((s, k) => [s.id, k]));
+    const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
+    if (!ks.length) return;
+    edit(() => {
+      let a = ks[0];   // each unbroken run of shots is one bar
+      for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: P.shots[a].id, b: P.shots[ks[k]].id }); a = ks[k + 1]; }
+    });
+  }
+
+  // ---- the timeline
+  function layout() {
+    const z = P.zoom, items = []; let x = 0, f = 0;
+    P.shots.forEach((sh, i) => {
+      const w = Math.max(46, sh.frames / FPS * z);
+      items.push({ ref: sref(sh), kind: "shot", x, w, sh, i, at: f }); x += w; f += sh.frames;
+      if (i < P.shots.length - 1) {
+        const j = sh.join, add = j.kind === "flow" ? Math.max(0, j.frames - j.hin - j.hout - (j.hin === 22 ? 17 : 0)) : 0;
+        const jw = j.kind === "flow" ? Math.max(34, add / FPS * z) : 18;
+        items.push({ ref: jref(sh), kind: "join", x, w: jw, sh, i }); x += jw; f += add;
+      }
+    });
+    return { items, width: x };
+  }
+  function drawTimeline() {
+    const L = layout(), track = $("#track"), ruler = $("#ruler"), lanes = $("#lanes");
+    track.textContent = ""; ruler.textContent = ""; lanes.textContent = ""; $("#gridmarks").textContent = "";
+    $("#tlin").style.width = L.width + 140 + "px";
+    for (const it of L.items) {
+      const st = stateOf(it.ref), isSel = (sel.type === it.kind) && sel.ids.includes(it.ref);
+      let b;
+      if (it.kind === "shot") {
+        ruler.append(el("i", { style: `left:${it.x}px`, text: secs(it.at) }));
+        b = el("div", { class: "blk" + (isSel ? " sel" : ""), "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px` },
+          el("div", { class: "t", text: `${it.i + 1} · ${secs(it.sh.frames)}` }), el("div", { class: "w", text: it.sh.text || "" }),
+          el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
+        shotPointer(b, it);
+        b.ondragover = (e) => { if (dragCard) { e.preventDefault(); b.classList.add("over"); } };
+        b.ondragleave = () => b.classList.remove("over");
+        b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over"); const id = e.dataTransfer.getData("text/h3card") || dragCard; if (!id) return;
+          addUse(id, sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id]); };
+      } else {
+        const j = it.sh.join;
+        b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A flow from one shot into the next. Click to change it" },
+          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(j.frames)}` : "~" }),
+          j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
+        b.onclick = (e) => select("join", it.ref, e.shiftKey);
+      }
+      track.append(b);
+    }
+    track.append(el("div", { id: "dropmark" }));
+    track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
+    // lanes: one per kind of card in use; a bar per stretch of shots a card is on
+    const at = new Map(L.items.filter((i) => i.kind === "shot").map((i) => [i.sh.id, i]));
+    for (const [kind, title] of KINDS) {
+      const cards = orderedCards().filter((c) => c.kind === kind);
+      if (!cards.length) continue;
+      const lane = el("div", { class: "lane" }, el("div", { class: "ln", text: title }));
+      for (const c of cards) {
+        const mine = P.uses.filter((u) => u.card === c.id);
+        if (!mine.length) continue;
+        const row = el("div", { class: "rowl" });
+        for (const u of mine) {
+          const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
+          const bar = el("div", { class: `bar ${kind}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: "Drag an end to stretch it over more shots" },
+            el("div", { class: "h l" }), cardName(c), el("div", { class: "h r" }));
+          bar.onclick = () => select("use", u.id);
+          barPointer(bar, u, L);
+          row.append(bar);
+        }
+        lane.append(row);
+      }
+      if (lane.children.length > 1) lanes.append(lane);
+    }
+    drawStates();
+  }
+  function shotAtX(L, x) {   // the shot under a point of the timeline (the nearest one)
+    const shots = L.items.filter((i) => i.kind === "shot"); let best = shots[0];
+    for (const s of shots) if (x >= s.x) best = s;
+    return best;
+  }
+  function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
+  function shotPointer(b, it) {
+    b.onpointerdown = (e) => {
+      if (e.button) return;
+      const x0 = e.clientX, onEdge = e.target.classList.contains("edge");
+      let moved = false, target = null;
+      b.setPointerCapture(e.pointerId);
+      if (onEdge) {
+        const f0 = it.sh.frames, marks = $("#gridmarks"); let f = f0;
+        for (const g of GRID) { const gx = it.x + Math.max(46, g / FPS * P.zoom); if (Math.abs(g - f0) <= 17 * 4) marks.append(el("i", { style: `left:${gx}px` })); }
+        b.onpointermove = (m) => {
+          f = nearestLen(f0 + (m.clientX - x0) / P.zoom * FPS); moved = moved || f !== f0;
+          b.style.width = Math.max(46, f / FPS * P.zoom) - 2 + "px"; $(".t", b).textContent = `${it.i + 1} · ${secs(f)}`;
+        };
+        b.onpointerup = () => { b.onpointermove = b.onpointerup = null; marks.textContent = ""; if (moved && f !== f0) edit(() => { it.sh.frames = f; }); else drawTimeline(); };
+        return;
+      }
+      const L = layout(), gaps = L.items.filter((i) => i.kind === "shot").map((i) => i.x).concat([L.width]);
+      b.onpointermove = (m) => {
+        if (!moved && Math.abs(m.clientX - x0) < 6) return;
+        moved = true; b.classList.add("moving");
+        const x = tlX(m); target = 0; gaps.forEach((g, k) => { if (Math.abs(g - x) < Math.abs(gaps[target] - x)) target = k; });
+        const mark = $("#dropmark"); mark.style.display = "block"; mark.style.left = gaps[target] - 2 + "px";
+      };
+      b.onpointerup = (u) => {
+        b.onpointermove = b.onpointerup = null; b.classList.remove("moving"); $("#dropmark").style.display = "none";
+        if (!moved) { select("shot", it.ref, u.shiftKey); return; }
+        const ids = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
+        const moving = P.shots.filter((s) => ids.includes(s.id));
+        const before = P.shots.slice(0, target).filter((s) => !ids.includes(s.id)).length;
+        const rest = P.shots.filter((s) => !ids.includes(s.id));
+        const next = [...rest.slice(0, before), ...moving, ...rest.slice(before)];
+        if (next.every((s, k) => s === P.shots[k])) { drawTimeline(); return; }
+        edit(() => { P.shots = next; });
+      };
+    };
+  }
+  function barPointer(bar, u, L) {
+    for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
+      e.stopPropagation(); h.setPointerCapture(e.pointerId);
+      const left = h.classList.contains("l"), was = JSON.stringify(P.uses); let did = false;
+      h.onpointermove = (m) => {
+        const s = shotAtX(L, tlX(m)); if (!s) return;
+        const a = L.items.find((i) => i.kind === "shot" && i.sh.id === (left ? s.sh.id : u.a)), z = L.items.find((i) => i.kind === "shot" && i.sh.id === (left ? u.b : s.sh.id));
+        if (!a || !z || a.i > z.i) return;
+        if (left) u.a = s.sh.id; else u.b = s.sh.id;
+        did = true; bar.style.left = a.x + "px"; bar.style.width = z.x + z.w - a.x - 2 + "px";
+      };
+      h.onpointerup = () => {
+        h.onpointermove = h.onpointerup = null;
+        if (!did || JSON.stringify(P.uses) === was) return;
+        const now = JSON.stringify(P.uses); P.uses = JSON.parse(was); edit(() => { P.uses = JSON.parse(now); });
+      };
+    };
+  }
+  function addShot() {
+    edit(() => {
+      const last = P.shots[P.shots.length - 1], sh = newShot();
+      if (last) sh.frames = last.frames;
+      P.shots.push(sh);
+      // a card that was on the last shot is on the new one too
+      if (last) for (const u of P.uses) if (u.b === last.id) u.b = sh.id;
+      sel = { type: "shot", ids: [sref(sh)] }; mode = "block";
+    });
+    const t = $("#insp textarea"); if (t) t.focus();
+  }
+  function select(type, id, add) {
+    if (add && sel.type === type) sel.ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
+    else sel = { type, ids: [id] };
+    if (!sel.ids.length) sel.type = null;
+    mode = "block";
+    draw();
+  }
+  function removeSelected() {
+    if (!sel.type) return;
+    if (sel.type === "shot") {
+      const ids = sel.ids.map((r) => r.slice(2));
+      edit(() => {
+        const idx = new Map(P.shots.map((s, k) => [s.id, k])), left = P.shots.filter((s) => !ids.includes(s.id));
+        for (const u of P.uses) {   // a bar that ended on a removed shot ends on the nearest one left inside it
+          const a = idx.get(u.a), b = idx.get(u.b), inside = left.filter((s) => idx.get(s.id) >= a && idx.get(s.id) <= b);
+          if (inside.length) { u.a = inside[0].id; u.b = inside[inside.length - 1].id; } else u.card = null;
+        }
+        P.shots = left; sel = { type: null, ids: [] };
+      });
+    } else if (sel.type === "use") edit(() => { P.uses = P.uses.filter((u) => u.id !== sel.ids[0]); sel = { type: null, ids: [] }; });
+    else if (sel.type === "join") edit(() => { for (const r of sel.ids) blockOf(r).kind = "cut"; });
+    else if (sel.type === "card") {
+      const c = cardOf(sel.ids[0]);
+      if (c && confirm(`Remove ${c.name} from this film?`)) edit(() => { P.cards = P.cards.filter((x) => x.id !== c.id && x.of !== c.id); sel = { type: null, ids: [] }; });
+    }
+  }
+
+  // ---- the panel on the right
+  function field(obj, key, tag, attrs) {   // an input that writes straight into the project; one undo step per visit
+    const { live, ...rest } = attrs || {};
+    const e = el(tag, Object.assign({ "data-k": key }, rest));
+    e.value = obj[key] == null ? "" : obj[key];
+    e.onfocus = () => snap();
+    e.oninput = () => { obj[key] = e.type === "number" ? +e.value : e.value; changed(); if (live) live(); };
+    return e;
+  }
+  function lenRow(b, lo) {
+    const out = el("span", { text: `${secs(b.frames)} · ${b.frames} frames` });
+    const step = (d) => edit(() => { const k = GRID.indexOf(nearestLen(b.frames)) + d; b.frames = GRID[Math.max(lo, Math.min(GRID.length - 1, k))]; });
+    return el("div", { class: "len" }, el("button", { text: "−", onclick: () => step(-1) }), out, el("button", { text: "+", onclick: () => step(1) }));
+  }
+  function takesRow(ref) {
+    const ts = takesOf(ref), row = el("div", { class: "takes" });
+    ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
+      onclick: () => edit(() => { P.picks[ref] = t.id; const b = blockOf(ref); if (t.snap) Object.assign(b, t.snap); }) })));
+    row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
+    if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
+    return row;
+  }
+  function dropTake(ref) {
+    const t = picked(ref); if (!t) return;
+    P.takes[ref] = takesOf(ref).filter((x) => x.id !== t.id);
+    P.picks[ref] = (P.takes[ref][P.takes[ref].length - 1] || {}).id || null;
+    post("/h3royale/sb/drop", { project: P.id, files: [t.file] }).catch(() => {});
+    save(); draw();
+  }
+  function fillSent() {
+    const pre = $("#sentpre"); if (!pre || sel.ids.length !== 1) return;
+    const k = plan.refs.indexOf(sel.ids[0]), p = plan.pieces[k];
+    if (plan.error) pre.textContent = plan.error;
+    else if (!p) pre.textContent = sel.type === "join" ? "A cut sends nothing: the next shot simply starts." : "…";
+    else {
+      const pics = (p.media || []).filter((m) => /^picture_/.test(m)).map((m, n) => `<Picture ${n + 1}> = ${(plan.pics[+m.slice(8) - 1] || m).split("/").pop()}`);
+      pre.textContent = (pics.length ? pics.join("\n") + "\n\n" : "No pictures.\n\n") + (p.prompt || "(no words)");
+    }
+  }
+  function drawInspector() {
+    const box = $("#insp"); box.textContent = "";
+    const one = sel.ids.length === 1 ? sel.ids[0] : null;
+    if (!sel.type) {
+      box.append(el("h3", { text: P.shots.length ? "Nothing selected" : "A new film" }),
+        el("p", { class: "dim", text: P.shots.length ? "Click a shot, a join or a card." : "Start with “+ shot” on the timeline below and say what happens in it." }));
+      return;
+    }
+    if (sel.type === "shot" && !one) {
+      box.append(el("h3", { text: `${sel.ids.length} shots` }), el("p", { class: "dim", text: "Drag a card onto one of them to put it on all of them. Delete removes them." }));
+      return;
+    }
+    if (sel.type === "shot" || sel.type === "join") {
+      const ref = one, b = blockOf(ref), sh = shotOf(ref); if (!b) return;
+      const n = P.shots.indexOf(sh) + 1, isShot = sel.type === "shot", [w, c] = STATE[stateOf(ref)];
+      box.append(el("h3", { text: isShot ? `Shot ${n}` : `Join after shot ${n}` }));
+      if (!isShot) {
+        box.append(el("div", { class: "seg", style: "margin:6px 0" },
+          el("button", { class: b.kind === "flow" ? "on" : "", text: "Flow", title: "One shot runs into the next with no cut", onclick: () => edit(() => { b.kind = "flow"; }) }),
+          el("button", { class: b.kind === "cut" ? "on" : "", text: "Cut", title: "The next shot simply starts", onclick: () => edit(() => { b.kind = "cut"; }) })));
+        if (b.kind === "cut") return;
+      }
+      box.append(el("div", { class: "row", style: "margin:6px 0" }, el("span", { class: "state " + c, text: w }), el("span", { class: "grow" }),
+        el("button", { class: "go", text: isShot ? "Render this shot" : "Render this join", disabled: !!job, onclick: () => render(ref) })));
+      box.append(el("div", { class: "lab", text: "Length" }), lenRow(b, isShot ? 0 : 1));
+      box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
+        field(b, "text", "textarea", { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { if (isShot) { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } } }));
+      if (isShot) {
+        const cards = onAt(n - 1);
+        box.append(el("div", { class: "lab", text: "On this shot" }), el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left." }));
+      }
+      box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
+      const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
+      sent.ontoggle = () => { if (sent.open) fillSent(); };
+      box.append(sent);
+      const more = el("details", {}, el("summary", { text: "More" }));
+      more.append(el("div", { class: "lab", text: "Seed (this block's roll of the dice)" }), field(b, "seed", "input", { type: "number", min: 0 }));
+      if (isShot && n > 1) {
+        const k = el("select", {}, ...[["film", "as the film's settings say"], ["on", "on"], ["off", "off"]].map(([v, t]) => el("option", { value: v, text: t })));
+        k.value = b.keystone; k.onchange = () => edit(() => { b.keystone = k.value; });
+        more.append(el("div", { class: "lab", text: "Same opening as shot 1 (keystone)" }), k);
+      }
+      if (!isShot) {
+        const hold = (key, label) => { const s = el("select", {}, el("option", { value: 5, text: "5 frames" }), el("option", { value: 22, text: "22 frames (carries pace)" })); s.value = b[key]; s.onchange = () => edit(() => { b[key] = +s.value; }); return [el("div", { class: "lab", text: label }), s]; };
+        const ends = el("select", {}, ...[["both", "both shots"], ["start", "only the shot before (then a cut)"], ["end", "only the shot after (a cut in)"]].map(([v, t]) => el("option", { value: v, text: t })));
+        ends.value = b.ends; ends.onchange = () => edit(() => { b.ends = ends.value; });
+        more.append(...hold("hin", "How much of the shot before it holds"), ...hold("hout", "How much of the shot after it holds"), el("div", { class: "lab", text: "It holds on to" }), ends);
+      }
+      box.append(more);
+      return;
+    }
+    const c = sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
+    if (!c) return;
+    const kindName = { person: "Person", place: "Place", look: "Look" }[c.kind];
+    box.append(el("h3", { text: c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
+    if (sel.type === "use") box.append(el("div", { class: "row", style: "margin:6px 0" }, el("button", { text: "Take it off these shots", onclick: removeSelected })));
+    const nm = field(c, "name", "input", { type: "text", live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
+    box.append(el("div", { class: "lab", text: "Name (one word; write it in a shot's words to mean " + (c.kind === "look" ? "nothing: a look is just on or off)" : "this " + c.kind + ")") }), nm);
+    if (c.kind === "look") {
+      box.append(el("div", { class: "lab", text: "The words it adds to every shot it is on" }), field(c, "is", "textarea", { placeholder: "cold blue light, wet boards, handheld" }));
+    } else {
+      const pics = el("div", { class: "pics" });
+      (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: viewURL(f) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
+      pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c) }));
+      box.append(el("div", { class: "lab", text: c.of ? "Pictures (none = the same pictures)" : "Pictures" }), pics);
+      box.append(el("div", { class: "lab", text: c.kind === "person" ? "Who this is" : "What this place is" }),
+        field(c, "is", "textarea", { style: "min-height:60px", placeholder: c.kind === "person" ? "a woman of 34 in a red coat" : "a wooden pier at dusk" }));
+      box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
+      if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
+    }
+    box.append(el("div", { class: "row", style: "margin-top:16px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
+  }
+  function pickFiles(c) {
+    const inp = $("#file"); inp.value = "";
+    inp.onchange = async () => {
+      const got = [];
+      for (const f of inp.files) {
+        const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
+        try { const r = await getJSON("/upload/image", { method: "POST", body: fd }); got.push((r.subfolder ? r.subfolder + "/" : "") + r.name); }
+        catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); }
+      }
+      if (got.length) edit(() => { c.pics = [...(c.pics || []), ...got]; });
+    };
+    inp.click();
+  }
+
+  // ---- the viewer
+  function drawViewer() {
+    const v = $("#view"), takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`;
+    const show = (src, cap, loop) => {
+      let vid = $("video", v);
+      if (!vid || vid.dataset.src !== src) { v.textContent = ""; vid = el("video", { src, controls: true, "data-src": src }); vid.loop = !!loop; v.append(vid, el("div", { class: "cap" })); }
+      $(".cap", v).textContent = cap;
+    };
+    if (mode === "film" && P.film) { show(takeURL(P.film.file), P.film.sig === filmSig() ? "The film" : "The film as it was last rendered. It has changed since.", false); return; }
+    const one = sel.ids.length === 1 && (sel.type === "shot" || sel.type === "join") ? sel.ids[0] : null;
+    const t = one && picked(one);
+    if (t) { const st = stateOf(one); show(takeURL(t.file), st === "ok" ? "" : st === "busy" ? "Rendering. This is the take from before." : "This take is from before your changes.", true); return; }
+    v.textContent = "";
+    const g = el("div", { id: "ghost" });
+    if (one && sel.type === "shot") {
+      const sh = shotOf(one), cards = onAt(P.shots.indexOf(sh));
+      g.append(el("div", { text: "Not rendered yet" }), el("div", { class: "words", text: sh.text || "(no words yet)" }),
+        el("div", { class: "pics" }, ...cards.flatMap((c) => (c.pics && c.pics.length ? c.pics : (c.of && cardOf(c.of).pics) || []).slice(0, 2).map((f) => el("img", { src: viewURL(f) })))));
+    } else if (!P.shots.length) g.append(el("div", { text: "An empty film. Add a shot on the timeline below." }));
+    else g.append(el("div", { text: one ? "Not rendered yet" : "Select a shot to see it here." }));
+    v.append(g);
+  }
+
+  // ---------------------------------------------------------------- rendering
+  async function render(ref) {
+    if (job) return;
+    await saveNow(); await replanNow();
+    if (plan.error) { say(plan.error, true); return; }
+    if (!plan.refs.length) return;
+    const opt = {};
+    if (ref) {
+      const i = P.shots.indexOf(shotOf(ref));
+      const needsFirst = P.settings.keystone || P.shots.some((s) => s.keystone === "on") || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join(""));
+      if (needsFirst && i > 0) opt.only = new Set(ref[0] === "s" ? [0, i] : [0, i, i + 1]);   // these need shot 1 beside them
+      else opt.solo = ref;
+    }
+    const C = compile(opt);
+    const S = Object.assign({}, P.settings, { name: P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: "", mode: "run", shots: 1 });
+    const words = { prompt: C.prompt, storyboard: C.storyboard };
+    const G = {
+      "10": { class_type: "H3RoyaleWords", inputs: { words } },
+      "20": { class_type: "MiniMaxH3MediaLoader", inputs: { media_state: JSON.stringify(C.media) } },
+      "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], references: ["20", 0], settings: S } },
+    };
+    const canvas = { nodes: [{ id: 10, type: "H3RoyaleWords", widgets_values: [words] }, { id: 50, type: "H3RollingRoyale", inputs: [{ name: "prompt", link: 1 }], widgets_values: [S] }],
+                     links: [[1, 10, 0, 50, 0, "STRING"]] };
+    let pid;
+    try { pid = (await post("/prompt", { prompt: G, extra_data: { extra_pnginfo: { workflow: canvas } } })).prompt_id; }
+    catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
+    const want = ref ? (ref[0] === "j" ? [C.refs[C.refs.indexOf(ref) - 1], ref, C.refs[C.refs.indexOf(ref) + 1]] : [ref]) : C.refs;
+    job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, film: filmSig(),
+            busy: new Set(want.filter((r) => r && (r === ref || stateOf(r) !== "ok"))),
+            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { seed: b.seed, frames: b.frames, text: b.text }]; })) };
+    say("In Comfy's queue…");
+    drawTimeline(); drawInspector();
+    poll();
+  }
+  async function poll() {
+    if (!job) return;
+    const j = job;
+    try {
+      const h = (await getJSON(`/history/${j.pid}`))[j.pid];
+      if (!j.run) { const r = (await getJSON("/h3royale/runs")).find((r) => r.status === "running"); if (r && Date.now() - j.t0 > 1500) j.run = r.id; }
+      if (j.run && !h) {
+        const man = await getJSON(`/h3royale/run/${j.run}/royale.json`);
+        const take = ((man.arms || [])[0] || { takes: [] }).takes[0] || {}, ps = (take.progress || {}).pieces || [];
+        const now = ps.find((p) => p.lo === "rendering" || p.hi === "rendering");
+        const left = ps.filter((p) => p.lo === "waiting").length;
+        if (ps.length) {
+          j.busy = new Set(ps.filter((p) => p.lo === "waiting" || p.lo === "rendering").map((p) => j.refs[j.names.indexOf(p.name)]).filter(Boolean));
+          say(now ? `Rendering ${now.name}` + (left ? `, ${left} more to go` : "") : "Putting the film together…");
+          drawStates();
+        }
+      }
+      if (h) {
+        const st = h.status || {}, err = (st.messages || []).find((m) => m[0] === "execution_error");
+        const text = Object.values(h.outputs || {}).flatMap((o) => o.text || []).join("\n");
+        if (err) return finish(j, err[1].exception_message || "It was refused.");
+        if (st.completed !== undefined || text) return finish(j, null, text);
+      }
+    } catch (e) { /* Comfy busy or restarting: look again */ }
+    setTimeout(poll, 1500);
+  }
+  async function finish(j, error, text) {
+    const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); };
+    if (error) return done(error.split("\n")[0].slice(0, 400), true);
+    const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || "");
+    if (!m) return done(st(text) || "The run ended without a result.", true);
+    function st(t) { return (t || "").trim().split("\n")[0].slice(0, 300); }
+    let take;
+    try { const man = await getJSON(`/h3royale/run/${m[1]}/royale.json`); take = man.arms[0].takes[0]; } catch (e) { return done("The run finished, but its record couldn't be read: " + e.message, true); }
+    if (take.status !== "done") return done(take.status === "stopped" ? "Stopped." : `The run ${take.status}: ${take.error || ""}`.slice(0, 400), take.status !== "stopped");
+    say("Keeping the takes…");
+    let made = 0;
+    for (const p of take.pieces || []) {
+      const ref = j.refs[j.names.indexOf(p.name)], b = ref && blockOf(ref), sig = j.sigs.get(ref);
+      if (!b) continue;
+      const have = takesOf(ref).find((t) => t.sig === sig);
+      if (have) { P.picks[ref] = have.id; continue; }
+      try {
+        const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: take.file, start: p.start, frames: p.frames, cache: p.cache || [] });
+        const t = { id: uid(), file: r.file, sig, at: Date.now(), snap: j.snaps.get(ref) };
+        takesOf(ref).push(t); P.picks[ref] = t.id; made++;
+      } catch (e) { return done("Rendered, but a take couldn't be kept: " + e.message, true); }
+    }
+    if (j.full) {
+      try {
+        const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [] });
+        if (P.film) post("/h3royale/sb/drop", { project: P.id, files: [P.film.file] }).catch(() => {});
+        P.film = { file: r.file, sig: j.film, run: m[1] };
+        mode = "film";
+      } catch (e) { /* the blocks are kept; the film can be rendered again from the cache */ }
+    }
+    done(`Done: ${take.rendered || 0} rendered` + (take.cached ? `, ${take.cached} from the cache` : "") + (made ? `, ${made} new take${made > 1 ? "s" : ""}` : "") + ".");
+  }
+
+  // ---------------------------------------------------------------- dialogs
+  function dialog(...kids) { const d = $("#dlg"); d.textContent = ""; d.append(...kids); $("#veil").classList.add("open"); return d; }
+  const closeDialog = () => $("#veil").classList.remove("open");
+  $("#veil").onpointerdown = (e) => { if (e.target.id === "veil") closeDialog(); };
+
+  async function templates() {
+    try { const r = await fetch(`/api/userdata/${TPL_FILE}`, { cache: "no-store" }); return r.ok ? (await r.json()).templates || {} : {}; } catch (e) { return {}; }
+  }
+  async function sceneDialog() {
+    const tpl = await templates(), names = Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim());
+    const ta = el("textarea", { placeholder: "Nothing here: each shot's own words are everything H3 is told.\n\nWrite here what is true of every shot. Put {beat} where a shot's own words belong, and {look} where a look's words belong." });
+    ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
+    const pick = el("select", {}, el("option", { value: "", text: "Start from saved words…" }), ...names.map((n) => el("option", { value: n, text: n })));
+    pick.onchange = () => { if (pick.value && (!ta.value.trim() || confirm("Replace the scene's words with the saved ones?"))) { snap(); ta.value = P.scene = tpl[pick.value].prompt; changed(); } pick.value = ""; };
+    dialog(el("h2", { text: "The scene" }),
+      el("p", { class: "dim sm", text: "Words every shot is sent, written once. The lines for the cards on a shot are written for you; the rest of the prompt's structure is yours." }),
+      ta, el("div", { class: "row", style: "margin-top:10px" }, names.length ? pick : null, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
+    ta.focus();
+  }
+  function textDialog() {
+    const C = compile(), ta = el("textarea", {});
+    ta.value = C.storyboard;
+    const sc = el("textarea", { style: "min-height:90px", readonly: true }); sc.value = C.prompt;
+    dialog(el("h2", { text: "This film as text" }),
+      el("p", { class: "dim sm", text: "The storyboard this film is written out as. Paste another one here and open it to replace the shots, joins and cards (pictures stay with cards of the same name; takes stay with this film)." }),
+      ta, C.prompt ? el("div", { class: "lab", text: "The scene's words (the prompt)" }) : null, C.prompt ? sc : null,
+      el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("span", { class: "grow" }),
+        el("button", { text: "Open this text", onclick: () => openText(ta.value) }), el("button", { text: "Close", onclick: closeDialog })));
+  }
+  async function openText(text) {
+    let r;
+    try { r = await post("/h3royale/sb/read", { text }); } catch (e) { r = { error: e.message }; }
+    if (r.error) { alert(r.error); return; }
+    const pieces = r.pieces || [];
+    if (!pieces.length) { alert("There is no shot in that text. A shot starts with > on a line."); return; }
+    edit(() => {
+      const old = new Map(P.cards.map((c) => [cardName(c), c])), cards = [], byName = new Map();
+      for (const [name, c] of Object.entries(r.cards || {})) {
+        if (!["person", "place", "look"].includes(c.kind)) continue;
+        const [base, variant] = name.split("."), was = old.get(name), parent = variant ? byName.get(base) : null;
+        const card = { id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.desc || "", keep: c.keep || "", of: parent ? parent.id : null };
+        cards.push(card); byName.set(name, card);
+      }
+      const shots = []; let on = [], runs = new Map(); const uses = [];
+      for (const p of pieces) {
+        const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
+        if (p.kind === "bridge") {
+          const last = shots[shots.length - 1]; if (!last) continue;
+          Object.assign(last.join, { kind: "flow", frames, text: p.text || "", seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, ends: p.ends || "both" });
+          last.flowed = true;
+        } else {
+          const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
+          const sh = Object.assign(newShot(), { frames, text: (p.text || "").replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0)), seed: p.seed || newSeed(),
+                                                keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film" });
+          for (const [name, put] of p.cards || []) {
+            if (put) { if (!name.includes(".")) on = on.filter((o) => !o.startsWith(name + ".")); if (!on.includes(name)) on.push(name); }
+            else on = on.filter((o) => o !== name && !o.startsWith(name + "."));
+          }
+          for (const [name, u] of [...runs]) if (!on.includes(name)) runs.delete(name);
+          for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name)) runs.get(name).b = sh.id; else { const u = { id: uid(), card: c.id, a: sh.id, b: sh.id }; uses.push(u); runs.set(name, u); } }
+          shots.push(sh);
+        }
+      }
+      shots.forEach((s) => delete s.flowed);
+      P.cards = cards; P.shots = shots; P.uses = uses; sel = { type: null, ids: [] };
+    });
+    closeDialog();
+    if ((r.notes || []).length) say(r.notes[0]);
+  }
+
+  // ---- films
+  async function listProjects() {
+    const r = await fetch(`/api/userdata?dir=${PDIR}`, { cache: "no-store" });
+    if (!r.ok) return [];
+    const ids = (await r.json()).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
+    const all = await Promise.all(ids.map((id) => getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`).then((p) => ({ id, name: p.name || "Untitled film", edited: p.edited || 0, shots: (p.shots || []).length }), () => null)));
+    return all.filter(Boolean).sort((a, b) => b.edited - a.edited);
+  }
+  async function openProject(id) {
+    await saveNow();
+    let p;
+    try { p = await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`); } catch (e) { return false; }
+    P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null; tidy();
+    localStorage.setItem("h3sb.project", P.id);
+    say(""); draw(); replan();
+    return true;
+  }
+  async function newProject(fromTemplate) {
+    await saveNow();
+    const def = await defaults();
+    let S = null;
+    if (fromTemplate) S = (await templates())[fromTemplate];
+    P = blank(Object.assign({}, def, S ? S.settings : await lastSettings()));
+    if (S && (S.prompt || "").trim() && confirm("Use that template's prompt as this film's scene words too?")) P.scene = S.prompt;
+    undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null;
+    localStorage.setItem("h3sb.project", P.id);
+    say(""); draw(); replan(); save();
+  }
+  async function lastSettings() {   // what the last run was made with
+    try { const rows = await getJSON("/h3royale/runs"); for (const r of rows.slice(0, 5)) { const d = await getJSON(`/h3royale/run/${r.id}/open`); if (d.settings) return d.settings; } } catch (e) {}
+    return {};
+  }
+  async function projectsDialog() {
+    const [list, tpl] = await Promise.all([listProjects(), templates()]);
+    const from = el("select", {}, el("option", { value: "", text: "the last run's settings" }), ...Object.keys(tpl).map((n) => el("option", { value: n, text: "saved settings: " + n })));
+    const rows = el("div", { class: "plist" });
+    for (const p of list) rows.append(el("div", { class: "it" },
+      el("div", { class: "grow", onclick: async () => { await openProject(p.id); closeDialog(); } }, el("b", { text: p.name }), el("span", { class: "dim sm", text: `  ${p.shots} shot${p.shots === 1 ? "" : "s"} · ${new Date(p.edited).toLocaleString()}` + (p.id === P.id ? " · open" : "") })),
+      el("button", { text: "Delete", disabled: p.id === P.id, onclick: async () => {
+        if (!confirm(`Delete “${p.name}” and the takes kept for it?`)) return;
+        await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}`, { method: "DELETE" });
+        await post("/h3royale/sb/drop", { project: p.id, all: true }).catch(() => {});
+        projectsDialog();
+      } })));
+    dialog(el("h2", { text: "Films" }), rows,
+      el("div", { class: "row", style: "margin-top:14px" }, el("button", { class: "go", text: "New film", onclick: async () => { await newProject(from.value); closeDialog(); } }), el("span", { class: "dim sm", text: "starting from" }), from,
+        el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
+  }
+
+  // ---------------------------------------------------------------- this film's settings: drawn from the Royale box's own list
+  async function panelInfo() {
+    if (!panel) panel = (await getJSON("/api/object_info/H3RollingRoyale")).H3RollingRoyale.input.required.settings[1].panel;
+    return panel;
+  }
+  async function defaults() { const p = await panelInfo(), d = {}; for (const f of p.fields) d[f.key] = JSON.parse(JSON.stringify(f.default)); return d; }
+  async function drawSettings() {
+    const pn = await panelInfo(), S = P.settings, body = $("#setbody"); body.textContent = "";
+    const set = (k, v, redraw) => { snap(); S[k] = v; changed(); if (redraw) drawSettings(); };
+    const num = (v, f, on) => { const i = el("input", { type: "number", min: f.min, max: f.max, step: f.step || (f.t === "int" ? 1 : "any") }); i.value = v == null ? "" : v; i.onchange = () => on(i.value === "" ? "" : +i.value); return i; };
+    const sel_ = (v, opts, on) => { const s = el("select", {}, ...[...new Set([...(opts || []), v])].filter((o) => o != null).map((o) => el("option", { value: o, text: o }))); s.value = v; s.onchange = () => on(s.value); return s; };
+    const jsonBox = (f, rows) => { const t = el("textarea", { rows: rows || 3, style: "min-height:0" }); t.value = typeof S[f.key] === "string" ? S[f.key] : JSON.stringify(S[f.key] ?? f.default, null, 1);
+      t.onchange = () => { if (f.t === "arms") return set(f.key, t.value); try { set(f.key, JSON.parse(t.value || "null") ?? f.default); t.classList.remove("bad"); } catch (e) { t.classList.add("bad"); say("That isn't valid: " + e.message, true); } }; return t; };
+    const shown = (f) => Object.entries(f.when || {}).every(([k, v]) => S[k] === v) && !Object.entries(f.unless || {}).some(([k, v]) => S[k] === v);
+    for (const [g, title] of pn.groups) {
+      const fs = pn.fields.filter((f) => f.group === g && !OWN.has(f.key) && shown(f));
+      if (!fs.length) continue;
+      const box = el("div", { class: "sgrp" }, el("h4", { text: title }));
+      for (const f of fs) {
+        const v = S[f.key] === undefined ? f.default : S[f.key], c = el("div", { class: "c" });
+        if (f.t === "combo") c.append(sel_(v, f.opts, (x) => set(f.key, x, true)));
+        else if (f.t === "bool") { const i = el("input", { type: "checkbox" }); i.checked = !!v; i.onchange = () => set(f.key, i.checked, true); c.append(i); }
+        else if (f.t === "num" || f.t === "int" || f.t === "optnum") { const i = num(v, f, (x) => set(f.key, x === "" && f.t !== "optnum" ? f.default : x)); if (f.ph) i.placeholder = f.ph; c.append(i); }
+        else if (f.t === "size") c.append(num((v || [])[0], f, (x) => set(f.key, [x || f.default[0], (S[f.key] || f.default)[1]])), "×", num((v || [])[1], f, (x) => set(f.key, [(S[f.key] || f.default)[0], x || f.default[1]])));
+        else if (f.t === "text" || f.t === "source" || f.t === "lock") { const i = el("input", { type: "text", placeholder: f.ph || "" }); i.value = v || ""; i.onchange = () => set(f.key, i.value); c.append(i); }
+        else if (f.t === "area") { const t = el("textarea", { rows: f.rows || 3, style: "min-height:0", placeholder: f.ph || "" }); t.value = v || ""; t.onchange = () => set(f.key, t.value); c.append(t); }
+        else if (f.t === "video") { const o = Object.assign({ file: "", start: 0, end: 0 }, v);
+          c.append(sel_(o.file, ["", ...(f.opts || [])], (x) => set(f.key, Object.assign(o, { file: x }))), "from", num(o.start, { step: 0.1, min: 0 }, (x) => set(f.key, Object.assign(o, { start: +x || 0 }))), "to", num(o.end, { step: 0.1, min: 0 }, (x) => set(f.key, Object.assign(o, { end: +x || 0 }))), "s"); }
+        else if (f.t === "loras") {
+          const list = Array.isArray(v) ? v : [];
+          list.forEach((l, k) => {
+            const up = (key, x) => { const next = JSON.parse(JSON.stringify(list)); next[k][key] = x; set(f.key, next); };
+            const on = el("input", { type: "checkbox", title: "on" }); on.checked = !!l.on; on.onchange = () => up("on", on.checked);
+            const blocks = el("input", { type: "text", placeholder: "blocks (all)", style: "width:120px" }); blocks.value = l.blocks || ""; blocks.onchange = () => up("blocks", blocks.value);
+            c.append(el("div", { class: "lora", style: "width:100%" },
+              el("div", { class: "row" }, on, el("div", { class: "grow" }, Object.assign(sel_(l.file, pn.loras, (x) => up("file", x)), { style: "width:100%" })), el("button", { text: "✕", onclick: () => set(f.key, list.filter((_, n) => n !== k), true) })),
+              el("div", { class: "row sm dim" }, "strength", num(l.strength, { step: 0.05 }, (x) => up("strength", +x)), "picture", num(l.picture, { step: 0.05 }, (x) => up("picture", +x)),
+                "sound", num(l.sound, { step: 0.05 }, (x) => up("sound", +x)), "words", num(l.words, { step: 0.05 }, (x) => up("words", +x)), blocks)));
+          });
+          c.append(el("button", { text: "+ LoRA", onclick: () => set(f.key, [...list, JSON.parse(JSON.stringify(pn.lora_row))], true) }));
+        }
+        else c.append(jsonBox(f));
+        box.append(el("div", { class: "f", title: f.tip || "" }, el("label", { text: f.lab || f.key }), c));
+      }
+      body.append(box);
+    }
+    const tpl = await templates(), ts = $("#tplSel"); ts.textContent = "";
+    for (const n of Object.keys(tpl)) ts.append(el("option", { value: n, text: n }));
+    $("#tplLoad").disabled = $("#tplDel").disabled = !Object.keys(tpl).length;
+  }
+  async function writeTemplates(all) {
+    await getJSON(`/api/userdata/${TPL_FILE}?overwrite=true`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templates: all }, null, 1) });
+  }
+  $("#tplLoad").onclick = async () => {
+    const t = (await templates())[$("#tplSel").value]; if (!t) return;
+    snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); drawSettings(); say(`Loaded “${$("#tplSel").value}”.`);
+  };
+  $("#tplSave").onclick = async () => {
+    const name = (prompt("Save these settings as:", $("#tplSel").value || P.name) || "").trim(); if (!name) return;
+    const all = await templates();
+    if (all[name] && !confirm(`Replace the saved settings called “${name}”?`)) return;
+    all[name] = { settings: Object.assign({}, P.settings), prompt: P.scene || "", storyboard: compile().storyboard };
+    try { await writeTemplates(all); await drawSettings(); $("#tplSel").value = name; say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
+  };
+  $("#tplDel").onclick = async () => {
+    const name = $("#tplSel").value, all = await templates(); if (!all[name] || !confirm(`Delete the saved settings called “${name}”?`)) return;
+    delete all[name];
+    try { await writeTemplates(all); drawSettings(); } catch (e) { say("Couldn't delete: " + e.message, true); }
+  };
+
+  // ---------------------------------------------------------------- wiring
+  $("#bProjects").onclick = projectsDialog;
+  $("#bScene").onclick = sceneDialog;
+  $("#bText").onclick = textDialog;
+  $("#bSettings").onclick = () => { $("#setpage").classList.add("open"); drawSettings(); };
+  $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
+  $("#bAll").onclick = () => render(null);
+  $("#bFilm").onclick = () => { mode = "film"; drawViewer(); const v = $("#view video"); if (v) { v.currentTime = 0; v.play(); } };
+  $("#bStop").onclick = () => fetch("/interrupt", { method: "POST" });
+  $("#pname").onfocus = () => snap();
+  $("#pname").oninput = (e) => { P.name = e.target.value; save(); };
+  $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); } };
+  $("#tlscroll").addEventListener("wheel", (e) => {
+    if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
+    e.preventDefault();
+    const sc = $("#tlscroll"), x = tlX(e), was = P.zoom;
+    P.zoom = Math.max(6, Math.min(400, P.zoom * Math.pow(1.0015, -e.deltaY)));
+    drawTimeline(); sc.scrollLeft += x * (P.zoom / was) - x; save();
+  }, { passive: false });
+  document.addEventListener("keydown", (e) => {
+    const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
+    if (e.key === "Escape") { closeDialog(); if (typing) document.activeElement.blur(); return; }
+    if (typing || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
+    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
+    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
+    else if (e.key === " ") { e.preventDefault(); const v = $("#view video"); if (v) v.paused ? v.play() : v.pause(); }
+  });
+  window.addEventListener("beforeunload", () => { saveNow(); });
+
+  (async () => {
+    try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
+    const last = localStorage.getItem("h3sb.project");
+    if (!(last && await openProject(last))) {
+      const list = await listProjects().catch(() => []);
+      if (!(list.length && await openProject(list[0].id))) await newProject("");
+    }
+  })();
+})();

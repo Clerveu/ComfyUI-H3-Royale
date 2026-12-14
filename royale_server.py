@@ -4,6 +4,17 @@
   GET  /h3royale/page/<file>          the page's own .js and .css files
   GET  /h3royale/musicvideo            the music video page (royale_page/musicvideo.html): a song, its lyrics and
                                       a timeline of shots, written out as a storyboard for the Royale node
+  GET  /h3royale/storyboard           the storyboard page (royale_page/storyboard.html): a film as shots, joins and
+                                      cards, written out as a storyboard for the Royale node
+  POST /h3royale/sb/plan              {storyboard, prompt, pictures, sounds, seed}: what each piece would be sent
+                                      (storyboard.build, nothing rendered): {pieces: [{kind, prompt, media, frames,
+                                      seed}], notes} or {error}
+  POST /h3royale/sb/read              {text}: a storyboard as text, read (storyboard.parse): {cards, pieces, ...}
+  POST /h3royale/sb/keep              {project, name, run, file, start, frames, cache: [names]}: that stretch of a
+                                      run's take saved as the project's own clip, and its pieces held in the piece
+                                      cache whatever the cache's size; answers {file}
+  GET  /h3royale/sb/take/<project>/<file>    a clip kept that way
+  POST /h3royale/sb/drop              {project, files or all}: removes kept clips (a deleted take or project)
   GET  /h3royale/runs                 every v2 run in output/h3_royale, newest first, one row each (a run whose
                                       name an older run already has is given a number, kept in its page.json):
                                       id, name, started, finished, status, arms, seeds, takes, done, failed, mode,
@@ -50,6 +61,8 @@ from . import royale_config, royale_proxy
 PAGE_DIR = os.path.join(os.path.dirname(__file__), "royale_page")
 RUN_ID = re.compile(r"^[0-9]{8}_[0-9]{6}$")
 FILE = re.compile(r"^[A-Za-z0-9_.-]+\.(json|mp4|png|jpg)$")
+SB_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
+SB_FILE = re.compile(r"^[A-Za-z0-9_-]{1,80}\.mp4$")
 PAGE_FILE = re.compile(r"^[a-z0-9_.-]+\.(js|css)$")
 BOOT = time.time()
 CACHES = ("pieces", "masks", "places")
@@ -467,6 +480,112 @@ def register(routes):
 
     routes.get("/h3royale")(static("index.html", "text/html"))
     routes.get("/h3royale/musicvideo")(static("musicvideo.html", "text/html"))
+    routes.get("/h3royale/storyboard")(static("storyboard.html", "text/html"))
+
+    def sb_dir(project):
+        if not isinstance(project, str) or not SB_ID.match(project):
+            raise web.HTTPBadRequest()
+        return os.path.join(folder_paths.get_user_directory(), "h3_royale_storyboard", project)
+
+    @routes.post("/h3royale/sb/plan")
+    async def sb_plan(request):
+        from . import storyboard
+        importlib.reload(storyboard)
+        try:
+            b = await request.json()
+            n_s = int(b.get("sounds") or 0)
+            built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
+                                     list(range(1, int(b.get("pictures") or 0) + 1)),
+                                     refs={"videos": 0, "tracks": [], "sounds": n_s} if n_s else None)
+        except ValueError as e:
+            return _json({"error": str(e)})
+        except (TypeError, AttributeError, OverflowError):
+            return _fail("the request isn't in the shape expected")
+        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends")} for p in built["pieces"]],
+                      "notes": built["notes"]})
+
+    @routes.post("/h3royale/sb/read")
+    async def sb_read(request):
+        from . import storyboard
+        importlib.reload(storyboard)
+        try:
+            b = await request.json()
+            return _json(storyboard.parse(str(b.get("text") or "")))
+        except ValueError as e:
+            return _json({"error": str(e)})
+        except (TypeError, AttributeError):
+            return _fail("the request isn't in the shape expected")
+
+    @routes.post("/h3royale/sb/keep")
+    async def sb_keep(request):
+        try:
+            b = await request.json()
+            rid, name, clip = str(b["run"]), str(b["file"]), str(b["name"]) + ".mp4"
+            start, frames = max(0, int(b["start"])), max(1, int(b["frames"]))
+            d = sb_dir(b.get("project"))
+        except (ValueError, KeyError, TypeError):
+            return _fail("the request isn't in the shape expected")
+        if not RUN_ID.match(rid) or not FILE.match(name) or not name.endswith(".mp4") or not SB_FILE.match(clip):
+            return _fail("the request isn't in the shape expected")
+        video = os.path.join(_dir(rid), name)
+        exe = shutil.which("ffmpeg")
+        if not os.path.isfile(video) or exe is None:
+            return _fail("that take's file isn't there any more" if exe else "ffmpeg isn't installed on this machine", 404)
+        man = _read_json(os.path.join(_dir(rid), "royale.json"))
+        fps = int((man or {}).get("fps") or 24) if isinstance(man, dict) else 24
+        os.makedirs(d, exist_ok=True)
+        out, tmp = os.path.join(d, clip), os.path.join(d, clip[:-4] + ".tmp.mp4")
+
+        def cut():
+            r = subprocess.run([exe, "-v", "error", "-y", "-ss", f"{start / fps:.4f}", "-i", video, "-frames:v", str(frames),
+                                "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                                "-movflags", "+faststart", tmp])
+            if r.returncode != 0 or not os.path.isfile(tmp):
+                return False
+            os.replace(tmp, out)
+            return True
+        if not await asyncio.get_running_loop().run_in_executor(None, cut):
+            return _fail("couldn't cut that stretch out of the take", 500)
+        names = [n for n in b.get("cache") or [] if isinstance(n, str) and re.match(r"^[0-9a-f]{8,128}$", n)]
+        if names:   # these pieces stay in the piece cache whatever its size (rolling_timeline.cache_put)
+            held = os.path.join(royale_config.cache_dir("pieces"), "held.txt")
+            try:
+                with open(held, encoding="utf-8") as f:
+                    have = set(f.read().split())
+            except OSError:
+                have = set()
+            new = [n for n in names if n not in have]
+            if new:
+                with open(held, "a", encoding="utf-8") as f:
+                    f.write("".join(n + "\n" for n in new))
+        return _json({"file": clip})
+
+    @routes.get("/h3royale/sb/take/{project}/{file}")
+    async def sb_take(request):
+        name = request.match_info["file"]
+        if not SB_FILE.match(name):
+            raise web.HTTPNotFound()
+        path = os.path.join(sb_dir(request.match_info["project"]), name)
+        if not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return await _send_file(request, path)
+
+    @routes.post("/h3royale/sb/drop")
+    async def sb_drop(request):
+        try:
+            b = await request.json()
+            d = sb_dir(b.get("project"))
+        except (ValueError, TypeError, AttributeError):
+            return _fail("the request isn't in the shape expected")
+        if b.get("all"):
+            shutil.rmtree(d, ignore_errors=True)
+        for name in b.get("files") or []:
+            if isinstance(name, str) and SB_FILE.match(name):
+                try:
+                    os.remove(os.path.join(d, name))
+                except OSError:
+                    pass
+        return _json({"ok": True})
 
     @routes.get("/h3royale/page/{file}")
     async def page_file(request):

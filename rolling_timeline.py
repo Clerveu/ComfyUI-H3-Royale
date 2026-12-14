@@ -1282,7 +1282,12 @@ def cache_put(fp, v, a, budget=None):
     tmp = os.path.join(d, fp + ".tmp")
     torch.save({"v": v.detach().cpu(), "a": a.detach().cpu()}, tmp)
     os.replace(tmp, os.path.join(d, fp + ".pt"))
-    files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith(".pt")), key=os.path.getmtime)
+    try:  # pieces a storyboard project keeps a take of (royale_server, /h3royale/sb/keep): never pruned
+        with open(os.path.join(d, "held.txt"), encoding="utf-8") as f:
+            held = set(f.read().split())
+    except OSError:
+        held = set()
+    files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith(".pt") and f[:-3] not in held), key=os.path.getmtime)
     total = sum(os.path.getsize(f) for f in files)
     while files and total > budget:
         f = files.pop(0)
@@ -2724,6 +2729,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     if report is not None:
         report.update({"lock": lock_words(lk), "lock_preview": lock_preview, "dials": dict(dials), "holds": {w: holds[k] for w, k, _ in PIN_HOLDS if k in holds}, "upscaler": up_kind, "model_kind": kind, "audio": audio, "audio_2": audio_2, "sound": bool(sound), "source": source_words(sv), "frames": F, "width": st["sink"].W, "height": st["sink"].H, "path": st["sink"].path, "used": used,
                        "pieces": [{"name": name(i), "kind": p["kind"], "start": starts[i], "frames": p["frames"],
+                                   "gi": p.get("gi"), "cache": [x for x in fps.get(i) or () if x],
                                    "hold": p.get("hold"), "hin": p.get("hin"), "hout": p.get("hout"),
                                    # what this piece was handed (the results page's per-piece view)
                                    "sent": {"words": p.get("sent_text") or resolved(p, False)[0],
