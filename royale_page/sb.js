@@ -579,9 +579,10 @@
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
         ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { if (isShot) { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } } }));
       box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line." }));
-      if (isShot) {
+      {
         const cards = onAt(n - 1);
-        box.append(el("div", { class: "lab", text: "On this shot" }), el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left." }));
+        box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join (what is on the shot before it)" }),
+          el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : isShot ? "No cards. Drag one here from the left." : "No cards." }));
       }
       box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
       const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
@@ -658,9 +659,10 @@
     if (t) { const st = stateOf(one); show(takeURL(t.file), st === "ok" ? "" : st === "busy" ? "Rendering. This is the take from before." : "This take is from before your changes.", true); return; }
     v.textContent = "";
     const g = el("div", { id: "ghost" });
-    if (one && sel.type === "shot") {
-      const sh = shotOf(one), cards = onAt(P.shots.indexOf(sh));
-      g.append(el("div", { text: "Not rendered yet" }), el("div", { class: "words", text: sh.text || "(no words yet)" }),
+    if (one && sel.type === "join" && blockOf(one).kind === "cut") g.append(el("div", { text: "A cut: the next shot simply starts." }));
+    else if (one) {   // a join is handed what is on the shot before it
+      const sh = shotOf(one), b = blockOf(one), cards = onAt(P.shots.indexOf(sh));
+      g.append(el("div", { text: "Not rendered yet" }), el("div", { class: "words", text: b.text || (sel.type === "shot" ? "(no words yet)" : "(no words: it carries one shot into the next)") }),
         el("div", { class: "pics" }, ...cards.flatMap((c) => (c.pics && c.pics.length ? c.pics : (c.of && cardOf(c.of).pics) || []).slice(0, 2).map((f) => el("img", { src: viewURL(f) })))));
     } else if (!P.shots.length) g.append(el("div", { text: "An empty film. Add a shot on the timeline below." }));
     else g.append(el("div", { text: one ? "Not rendered yet" : "Select a shot to see it here." }));
