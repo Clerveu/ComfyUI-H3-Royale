@@ -65,7 +65,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
 
 4. Cards, above the first piece: a thing described once, by name, and put on shots by name.
      person zara: image 1, 2
-       is: a woman of 34 in a red coat
+       is: a woman in a red coat
        keep: her appearance and clothing
        voice: audio 3, hoarse       (a sample of her voice, and anything to say about it)
      person zara.soaked: image 5

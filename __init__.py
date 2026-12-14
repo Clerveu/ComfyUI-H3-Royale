@@ -45,7 +45,7 @@ Settings are bare lowercase words right after the marker:
 
 Above the first piece, optional: cards. A thing named once, then put on shots by name.
   person zara: image 1, 2
-    is: a woman of 34 in a red coat
+    is: a woman in a red coat
     keep: her appearance and clothing
   place pier: image 4          thing guitar: image 6   (a prop or creature; a picture is optional)
   look night: cold blue light, wet boards
