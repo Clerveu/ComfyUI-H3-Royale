@@ -43,16 +43,18 @@ Settings are bare lowercase words right after the marker:
   pin audio 4 frame 48 = anchor sound 4 from that frame of this shot on    copy audio 4 = sound 4 is this shot's sound, the recording itself
   take 2 = another roll of this piece    seed 5001 = this exact seed    solo = render only this piece
 
-Above the first piece, optional:
-  image 1: <Subject 1> is the woman in <Picture>.
-    keep: her appearance and clothing from <Picture>
-  image 2, 3: <Subject 2> is the room in <Picture>.
-  video 1: <Video> is the source video for the target video edit.
-  audio 2: <Audio> is the voice-timbre reference for <Subject 1> (S1).
-    keep: reference - its timbre guides the delivery without copying the signal
-  start: image 1, image 2, video 1, audio 2
-  copy audio 4        (on a line of its own: sound 4 is the whole take's sound, along every shot and bridge)
-The node then writes the subject_definitions and retention_analysis lines for each piece from the images that piece has, with the picture numbers filled in.
+Above the first piece, optional: cards. A thing named once, then put on shots by name.
+  person zara: image 1, 2
+    is: a woman of 34 in a red coat
+    keep: her appearance and clothing
+  place pier: image 4
+  look night: cold blue light, wet boards
+  sound rain: audio 2        song main: audio 1        video walk: video 1
+  > 5s zara, pier, night     (names on the marker's own line, commas between; the words start on the next line)
+  > 7s -night                (a card stays on until -name takes it off)
+The node hands each piece the pictures of the cards that are on and writes their subject_definitions and retention_analysis lines, with the numbers filled in. {zara} in the words is her subject tag. zara.soaked is a variant: it takes zara's place while it is on.
+  start: image 1, video 1    (for what is on no card: what the take starts with; left off = all of it)
+  copy audio 4               (on a line of its own: sound 4 is the whole take's sound, along every shot and bridge)
 
 <Picture N> typed by hand always means the media loader's picture N. JSON (a list of pieces) is still accepted here."""
 

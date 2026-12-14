@@ -73,22 +73,32 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
      look night: cold blue light, wet boards, handheld
      song main: audio 1
      sound rain: audio 2
+       is: <Audio> is rain on the boards.
+     video walk: video 1
+       is: <Video> shows the walk to copy.
+       keep: (movement and timing): fully_preserved
    On a shot's line, after its settings and before its words (the marker's own line only; commas between names):
      > 5s zara, pier, night
      > 7s zara.soaked, -night
    A card that is on stays on, bridges included, until -name takes it off. A piece is handed the pictures of the
    people and places that are on, and for each the node writes one subject_definitions line and one
    retention_analysis line, with the subject and picture numbers worked out for that piece. {zara} in the words
-   is that person's subject tag. A variant (zara.soaked) takes zara's place while it is on; -zara.soaked gives
-   her back, and so does naming zara again. It uses zara's pictures, keep and voice where it gives none.
+   is that person's subject tag. "is:" is what follows "<Subject N> is"; the pictures are named at its end, or
+   where it says <Picture> ("is: the woman from the sheet <Picture>"). "keep:" is what is preserved; left off =
+   as shown in the pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
+   A variant (zara.soaked) takes zara's place while it is on, one variant at a time; -zara.soaked gives her
+   back, and so does naming zara again. It uses zara's pictures, words, keep and voice where it gives none.
    A look is words: they go where {look} is in the prompt, or after the piece's own text.
    A person's voice is a loader sound handed over while the person is on. A sound card names a loader sound:
    rain / -rain hand it over or stop, and copy rain, roll rain, mix rain -8, pin rain frame 48 read as with a
-   number. Naming a song on a shot copies it from that shot on (copy audio N); -main stops it.
+   number. Naming a song on a shot copies it from that shot on (copy audio N); -main stops it. A video card
+   names a loader video the same way: walk / -walk. What a sound, song or video card says under is: and keep:
+   are its own lines for H3, written as typed with its tag put in for <Audio> or <Video>; a keep line is only
+   written when one is typed.
    A picture or sound that is on a card is handed over only where the card is on. Anything without a card goes
    by its number, as in 3 above.
-     start: image 1, image 2     which numbered pictures the take starts with; left off = every loaded picture
-                                 that is on no card
+     start: image 1, image 2     which numbered pictures, videos and sounds the take starts with; left off = every
+                                 loaded one that is on no card. "start:" with nothing after it = none of them
 
 <Picture N> typed by hand always means picture_N; it is rewritten to the number H3 will know that picture by
 in each piece. A tag for a picture a piece doesn't have is reported in the plan and left alone.
@@ -135,7 +145,7 @@ ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
 MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\s*$")
 MIX_LEVEL = -8.0   # dB under the take's own sound, when a mix line gives no number
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
-CARD_LINE = re.compile(r"^\s*(person|place|look|sound|song)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
+CARD_LINE = re.compile(r"^\s*(person|place|look|sound|song|video)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*$")
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
@@ -183,15 +193,17 @@ def parse(text):
                                  if name.split(".")[0] in RESERVED else "a name is two letters or more"))
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
-            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "audio": None}
+            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "audio": None, "video": None}
             last = "desc"
             if kind == "look":
                 cur["desc"] = rest
-            elif kind in ("sound", "song"):
-                a = re.match(r"(?i)audio\s+(\d+)\s*(?:,\s*(.*))?$", rest)
+            elif kind in ("sound", "song", "video"):
+                word = "video" if kind == "video" else "audio"
+                a = re.match(rf"(?i){word}\s+(\d+)\s*(?:,\s*(.*))?$", rest)
                 if not a:
-                    raise ValueError(f"storyboard: {kind} {name}: it names a sound of the media loader, like \"{kind} {name}: audio 1\"")
-                cur["audio"], cur["desc"] = int(a.group(1)), ""
+                    raise ValueError(f"storyboard: {kind} {name}: it names a {'video' if kind == 'video' else 'sound'} of the media loader, "
+                                     f"like \"{kind} {name}: {word} 1\"")
+                cur[word], cur["desc"] = int(a.group(1)), ""
             else:
                 a = re.match(r"(?i)(?:images?\s+(\d+(?:\s*,\s*(?:images?\s+)?\d+)*))?\s*(.*)$", rest)
                 cur["images"] = [int(n) for n in re.findall(r"\d+", a.group(1) or "")]
@@ -291,6 +303,8 @@ def parse(text):
                 c = cards[name]
                 if c["kind"] == "sound":
                     p.setdefault("refs", []).append(("audio", c["audio"], on))
+                elif c["kind"] == "video":
+                    p.setdefault("refs", []).append(("video", c["video"], on))
                 elif c["kind"] == "song":
                     if on:
                         p["copy"] = c["audio"]
@@ -333,6 +347,10 @@ def parse(text):
                 break
         p["text"] = body.strip()
         pieces.append(p)
+    for c in cards.values():   # what a video, sound or song card says of itself: its lines, with <Video> / <Audio> for its tag
+        for word in ("video", "audio"):
+            if c[word] is not None and (c["desc"] or c["keep"]):
+                described[word][c[word]] = {"desc": c["desc"], "keep": c["keep"]}
     return {"images": images, "videos": described["video"], "audios": described["audio"], "start": start, "cards": cards,
             "start_refs": start_refs if start is not None else None, "copy": copy_take, "roll": roll_take, "mix": mix_take, "pieces": pieces, "notes": notes}
 
@@ -524,14 +542,22 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         pics = [pos[n] for n in c["images"] if n in pos]
         shown = _tags("Picture", pics) if pics else ""
         desc = c["desc"]
-        if "<Subject>" in desc or "<Picture>" in desc:   # a whole line typed by hand
-            line = desc.replace("<Subject>", f"<Subject {k}>").replace("<Picture>", shown)
+        def whole(line):   # a whole line typed by hand: once for each picture it has a <Picture> for
+            line = line.replace("<Subject>", f"<Subject {k}>")
+            return [line.replace("<Picture>", f"<Picture {n}>") for n in pics] if "<Picture>" in line and pics else [line]
+
+        if "<Subject" in desc:
+            card_defs += [x if x[-1] in ".!?" else x + "." for x in whole(desc)[:-1]]
+            line = whole(desc)[-1]
+        elif "<Picture>" in desc:   # the sentence says where the picture comes in
+            line = f"<Subject {k}> is " + desc.replace("<Picture>", shown or "the picture")
         else:
             line = f"<Subject {k}> is " + (desc or f"the {c['kind']}") + (f" in {shown}" if shown else "")
         card_defs.append(line if line[-1] in ".!?" else line + ".")
         kept = (c["keep"] or "").strip()
         if kept.startswith("<"):
-            line = kept.replace("<Subject>", f"<Subject {k}>").replace("<Picture>", shown)
+            card_keeps += [x if x[-1] in ".!?" else x + "." for x in whole(kept)[:-1]]
+            line = whole(kept)[-1]
         elif shown or kept:
             what = (kept.replace("<Picture>", shown) if "<Picture>" in kept else kept + (f" from {shown}" if shown else "")) if kept else f"as shown in {shown}"
             line = f"<Subject {k}> (throughout [Shot 1]): fully_preserved - {what}"
@@ -740,6 +766,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     if sb["start_refs"] is None:   # a paired soundtrack goes with its video
         have_refs["audio"] -= {a for v, a in track_no.items() if v not in have_refs["video"]}
         have_refs["audio"] -= card_auds
+        have_refs["video"] -= {c["video"] for c in cards.values() if c["video"] is not None}
     for c in cards.values():
         for n in (c["voice"], c["audio"]):
             if n is not None and not 1 <= n <= there["audio"]:
@@ -812,8 +839,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             have.discard(n)
         for name, put in p.get("cards") or ():
             if put:
-                if "." not in name:   # the person or place itself again: its variants step back
-                    cards_on = [o for o in cards_on if not o.startswith(name + ".")]
+                # the person or place itself again: its variants step back. A variant: the other variants do
+                cards_on = [o for o in cards_on if o == name or not o.startswith(name.split(".")[0] + ".")]
                 if name not in cards_on:
                     cards_on.append(name)
             else:

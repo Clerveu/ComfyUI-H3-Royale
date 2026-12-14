@@ -107,10 +107,10 @@
           refs.push(jref(before));
         }
       }
-      const cards = onAt(i), want = cards.map(cardName), names = [];
+      // one variant of a person or place at a time: of two on the same shot, the one written last
+      const all = onAt(i), cards = all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), want = cards.map(cardName), names = [];
       for (const o of [...on]) if (!want.includes(o) && on.includes(o)) { names.push("-" + o); on = on.filter((x) => x !== o && !x.startsWith(o + ".")); }
-      for (const w of want) if (!on.includes(w)) { names.push(w); if (!w.includes(".")) on = on.filter((x) => !x.startsWith(w + ".")); on.push(w); }
-      for (const w of want) if (!on.includes(w)) { names.push(w); on.push(w); }   // a variant its person's return stepped back
+      for (const w of want) if (!on.includes(w)) { names.push(w); on = on.filter((x) => !x.startsWith(w.split(".")[0] + ".")); on.push(w); }
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
       if (opt.solo === sref(sh)) tok.push("solo");
@@ -624,7 +624,7 @@
         const left = ps.filter((p) => p.lo === "waiting").length;
         if (ps.length) {
           j.busy = new Set(ps.filter((p) => p.lo === "waiting" || p.lo === "rendering").map((p) => j.refs[j.names.indexOf(p.name)]).filter(Boolean));
-          say(now ? `Rendering ${now.name}` + (left ? `, ${left} more to go` : "") : "Putting the film together…");
+          say(now ? `Rendering ${now.name}` + (left ? `, ${left} more to go` : "") : left ? "Getting ready…" : "Putting it together…");
           drawStates();
         }
       }
@@ -725,7 +725,7 @@
           const sh = Object.assign(newShot(), { frames, text: (p.text || "").replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0)), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film" });
           for (const [name, put] of p.cards || []) {
-            if (put) { if (!name.includes(".")) on = on.filter((o) => !o.startsWith(name + ".")); if (!on.includes(name)) on.push(name); }
+            if (put) { on = on.filter((o) => o === name || !o.startsWith(name.split(".")[0] + ".")); if (!on.includes(name)) on.push(name); }
             else on = on.filter((o) => o !== name && !o.startsWith(name + "."));
           }
           for (const [name, u] of [...runs]) if (!on.includes(name)) runs.delete(name);

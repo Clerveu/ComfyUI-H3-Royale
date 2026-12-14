@@ -60,7 +60,7 @@ retention_analysis:
 detailed_description:
 Photorealistic live-action footage, filmed by a static camera.
 
-[Shot 1] A static, locked-off, straight-on view of the front wall of <Subject 2>, showing the chalkboard, the lectern and the projector screen. {beat}
+[Shot 1] A static, locked-off, straight-on view of the front wall of {room}, showing the chalkboard, the lectern and the projector screen. {beat}
 
 overall_soundscape:
 Quiet room tone.
@@ -79,59 +79,68 @@ Things to notice:
 ## The storyboard box
 
 ```
-image 1: <Subject 1> is the clown woman from the multi-view sheet <Picture>. The sheet shows several views of one woman; there is one woman.
+person teacher: image 1
+  is: the clown woman from the multi-view sheet <Picture>. The sheet shows several views of one woman; there is one woman.
   keep: her appearance and clothing from <Picture>
-image 2, 3, 4: <Subject 2> is the lecture room in <Picture>.
+place room: image 2
+  is: the lecture room in <Picture>
   keep: the room in <Picture>
-start: image 1, image 2
+place room.line1: image 3
+place room.both: image 4
 
-> 6.5s seed 5001 <Subject 1> (S1) stands facing the camera with both hands on the top of the lectern and says, <d>[English] Blackboard test, take one.</d> She then turns around to face the clean, empty chalkboard, picks up a stick of chalk from the tray and holds it up near the top left of the chalkboard.
+> 6.5s seed 5001 teacher, room
+{teacher} (S1) stands facing the camera with both hands on the top of the lectern and says, <d>[English] Blackboard test, take one.</d> She then turns around to face the clean, empty chalkboard, picks up a stick of chalk from the tray and holds it up near the top left of the chalkboard.
 
-~ 11s <Subject 1> stands facing the chalkboard with her back to the camera and writes "LATENT SPACE" with the stick of chalk in large capital letters across the upper half of the chalkboard.
+~ 11s {teacher} stands facing the chalkboard with her back to the camera and writes "LATENT SPACE" with the stick of chalk in large capital letters across the upper half of the chalkboard.
 
-> 1.5s image 3 -image 2 <Subject 1> stands facing the chalkboard with her back to the camera, lifts the stick of chalk off the chalkboard and lowers her hand to the left side of the chalkboard, below the line of writing, holding the chalk just off the surface.
+> 1.5s room.line1
+{teacher} stands facing the chalkboard with her back to the camera, lifts the stick of chalk off the chalkboard and lowers her hand to the left side of the chalkboard, below the line of writing, holding the chalk just off the surface.
 
-~ 277f <Subject 1> stands facing the chalkboard with her back to the camera and writes "IS A TRAP!" with the stick of chalk in large capital letters across the chalkboard, below the line already written.
+~ 277f {teacher} stands facing the chalkboard with her back to the camera and writes "IS A TRAP!" with the stick of chalk in large capital letters across the chalkboard, below the line already written.
 
-> image 4 -image 3 <Subject 1> puts the stick of chalk back in the tray, turns around to face the camera and rests both hands on the top of the lectern.
+> room.both
+{teacher} puts the stick of chalk back in the tray, turns around to face the camera and rests both hands on the top of the lectern.
 
-~ <Subject 1> steps out from behind the lectern and walks to the left end of the chalkboard.
+~ {teacher} steps out from behind the lectern and walks to the left end of the chalkboard.
 
-> 7s <Subject 1> (S1) stands at the left end of the chalkboard, points at the writing with her right hand and says, <d>[English] Nobody warned me. So I am warning you.</d> She lowers her hand.
+> 7s {teacher} (S1) stands at the left end of the chalkboard, points at the writing with her right hand and says, <d>[English] Nobody warned me. So I am warning you.</d> She lowers her hand.
 
-~ 10s hold 22 <Subject 1> paces slowly along the front of the chalkboard, from its left end to its right end and back.
+~ 10s hold 22 {teacher} paces slowly along the front of the chalkboard, from its left end to its right end and back.
 
-> 10s take 2 <Subject 1> paces slowly back and forth in front of the chalkboard.
+> 10s take 2 {teacher} paces slowly back and forth in front of the chalkboard.
 
-~ 10s hold 22 <Subject 1> paces slowly back and forth in front of the chalkboard.
+~ 10s hold 22 {teacher} paces slowly back and forth in front of the chalkboard.
 
-> 10s <Subject 1> paces slowly back and forth in front of the chalkboard, then stops in front of the writing and holds still for a beat.
+> 10s {teacher} paces slowly back and forth in front of the chalkboard, then stops in front of the writing and holds still for a beat.
 
-~ 9s <Subject 1> picks up the eraser from the chalk tray and wipes the writing off the chalkboard with broad strokes, leaving the chalkboard clean.
+~ 9s {teacher} picks up the eraser from the chalk tray and wipes the writing off the chalkboard with broad strokes, leaving the chalkboard clean.
 
-> 4s image 2 -image 4 <Subject 1> puts the eraser back in the chalk tray and claps the chalk dust from her hands.
+> 4s room
+{teacher} puts the eraser back in the chalk tray and claps the chalk dust from her hands.
 
-~ hold 22 <Subject 1> walks back to the lectern and stands behind it.
+~ hold 22 {teacher} walks back to the lectern and stands behind it.
 
-> 6s <Subject 1> (S1) stands behind the lectern with both hands on its top, looks at the camera and says, <d>[English] Any questions?</d> She holds still for a beat.
+> 6s {teacher} (S1) stands behind the lectern with both hands on its top, looks at the camera and says, <d>[English] Any questions?</d> She holds still for a beat.
 
-~ 3s <Subject 1> straightens up and steps out to stand beside the lectern.
+~ 3s {teacher} straightens up and steps out to stand beside the lectern.
 
-> 3s <Subject 1> stands beside the lectern and takes a small bow.
+> 3s {teacher} stands beside the lectern and takes a small bow.
 
-~ 3s <Subject 1> straightens up from the bow.
+~ 3s {teacher} straightens up from the bow.
 
-> <Subject 1> stands beside the lectern, smiles at the camera and holds still for a beat.
+> {teacher} stands beside the lectern, smiles at the camera and holds still for a beat.
 ```
 
 ## How the syntax works
 
-**The top block describes the pictures.** It is optional; without it, pictures are simply handed over and you write `<Picture 1>` yourself in the prompt.
+**The top block is the cards.** A card is a person or a place, described once and given a name. It is optional; without cards, pictures are simply handed over and you write `<Picture 1>` yourself in the prompt.
 
-- `image 1: ...` is the definition line for `picture_1`. Write `<Picture>` with no number where the sentence points at the picture. The node fills in the number for each piece.
-- `keep: ...` under it is what H3 should preserve from that picture. Left off, it becomes "as shown in `<Picture N>`".
-- `image 2, 3, 4: ...` gives three pictures the same description. They are three states of one room, so they are all `<Subject 2>`.
-- `start: image 1, image 2` is what the first piece is handed. Left off, every loaded picture is handed over.
+- `person teacher: image 1` makes a card called `teacher` out of `picture_1`. `is:` under it is what she is; `<Picture>` with no number is where the sentence points at the picture. The node writes "`<Subject 1>` is ..." for every piece she is in, with the numbers filled in.
+- `keep:` is what H3 should preserve from the picture. Left off, it becomes "as shown in `<Picture N>`".
+- `place room: image 2` is the room. `place room.line1: image 3` and `place room.both: image 4` are **variants**: the same room in another state. A variant takes the room's place while it is on, and uses the room's description and keep line because it gives none of its own.
+- A card's picture is handed only to the pieces the card is on. Nothing needs to be said about which pictures the take starts with.
+
+**A card goes on a shot by name,** on the marker's own line after the settings, with commas between names: `> 6.5s seed 5001 teacher, room`. It stays on, through bridges too, until `-room` takes it off. `{teacher}` and `{room}` in the words (and in the prompt box) are their subject tags.
 
 **Each piece starts with a marker.** `>` is a shot, `~` is a bridge. A bridge goes between two shots and the storyboard must begin and end on a shot; the node stops with a message if two bridges are in a row. Two shots in a row are a hard cut, so a bridge line left out by mistake shows as "a hard cut" in the plan.
 
@@ -141,8 +150,9 @@ start: image 1, image 2
 |---|---|---|
 | `7s` | Length in seconds, snapped to the nearest length H3 can make (17k + 5 frames). | No. This piece only. |
 | `277f` | Length in frames, for when you want an exact one. | No. |
-| `image 3` | Start handing `picture_3` over. | **Yes**, until removed. |
-| `-image 2` | Stop handing `picture_2` over. | **Yes.** |
+| `room.line1` | A card's name: put it on. Here a variant, so it takes the room's place. | **Yes**, until removed or replaced. |
+| `-room` | Take a card off. | **Yes.** |
+| `image 3` / `-image 2` | The same for a picture that is on no card, by its number. | **Yes.** |
 | `take 2` | A different roll of this piece. | No. |
 | `seed 5001` | This exact seed for this piece. | No. |
 | `hold 5` / `hold 22` | Bridges only: how this bridge grips its two shots. | No. |
@@ -158,11 +168,11 @@ The rule behind the last column: pictures are part of the scene, so they stay un
 
 | # | Piece | Settings | Why |
 |---|---|---|---|
-| 1 | Shot 1: speaks, turns, picks up chalk | `6.5s seed 5001` | Timed to a line of dialogue plus two small actions. `seed 5001` pins a roll that was kept after trying a few: the default seed left a smudge on the board in the first frame. |
+| 1 | Shot 1: speaks, turns, picks up chalk | `6.5s seed 5001 teacher, room` | Both cards go on here and stay on. Timed to a line of dialogue plus two small actions. `seed 5001` pins a roll that was kept after trying a few: the default seed left a smudge on the board in the first frame. |
 | 2 | Bridge 1: writes the first line | `11s` | The change to the room happens here. This bridge still has the blank-board picture, but it ends locked to shot 2, which was rendered from the picture with the line written. So she writes toward it. |
-| 3 | Shot 2: moves her hand to the second line | `1.5s image 3 -image 2` | A very short shot between two bridges, so one long action (writing two lines) is split in two without a pause. From here on the room is the one-line picture. The text says exactly what the hand does; "moves the chalk down" drew an underline. |
+| 3 | Shot 2: moves her hand to the second line | `1.5s room.line1` | A very short shot between two bridges, so one long action (writing two lines) is split in two without a pause. From here on the room is the one-line picture. The text says exactly what the hand does; "moves the chalk down" drew an underline. |
 | 4 | Bridge 2: writes the second line | `277f` | 11.5 seconds, given in frames to show the other form. It inherits the one-line picture from shot 2 and ends locked to shot 3. |
-| 5 | Shot 3: puts the chalk down, turns | `image 4 -image 3` | No length, so it uses `shot_seconds`. The room is now the two-line picture. |
+| 5 | Shot 3: puts the chalk down, turns | `room.both` | No length, so it uses `shot_seconds`. The room is now the two-line picture. |
 | 6 | Bridge 3: walks to the board | (none) | Default length, default 5-frame hold. A short move with a clear start and end. |
 | 7 | Shot 4: points and speaks | `7s` | Dialogue goes inside a shot, with the speaker tag `(S1)` on the same speaker each time. |
 | 8 | Bridge 4: starts pacing | `10s hold 22` | From here the movement is continuous, so the bridge holds 22 frames of each neighbour. With 22 it starts 17 frames before shot 4 ends and draws that ending itself. Ten seconds, because long continuous movement paces better in longer pieces. |
@@ -170,7 +180,7 @@ The rule behind the last column: pictures are part of the scene, so they stay un
 | 10 | Bridge 5: pacing | `10s hold 22` | Same pace has to carry from shot 5 into shot 6. |
 | 11 | Shot 6: pacing, then stops | `10s` | Ends on a held beat, so the next piece starts from stillness. |
 | 12 | Bridge 6: wipes the board | `9s` | The room changes back. The bridge keeps the two-line picture and ends locked to a shot rendered from the blank one. Back to the default hold: she starts from a standstill. |
-| 13 | Shot 7: puts the eraser down | `4s image 2 -image 4` | Pictures can go back to an earlier one. |
+| 13 | Shot 7: puts the eraser down | `4s room` | Naming the room itself again steps its variants back: the blank board. |
 | 14 | Bridge 7: walks to the lectern | `hold 22` | A walk, so 22 frames. Shot 7 is short, but at 3.8 seconds still long enough for it. |
 | 15 | Shot 8: asks for questions | `6s` | |
 | 16 | Bridge 8: steps out | `3s` | Three quick 3 second pieces follow. This is what the 5-frame hold is for: with 22, most of a 3 second piece would be copies of its neighbours. |
@@ -210,7 +220,7 @@ N/A
 
 Two things happened that you didn't type:
 
-- The definition and retention lines were written from the `image` lines, only for the pictures this piece has.
+- The definition and retention lines were written from the cards that are on in this piece, and `{teacher}` and `{room}` became their subject tags.
 - The picture numbers were filled in by position. H3 numbers pictures in the order it receives them. In piece 5, which has `picture_1` and `picture_4`, the room is also `<Picture 2>`, because it is the second picture that piece was given.
 
 Nothing about pictures a piece doesn't have appears in its prompt.
@@ -222,7 +232,8 @@ You would not render all nineteen pieces and hope. The order that wastes the lea
 1. **Trial the first shot alone.** Add `solo` to its line. Only that piece renders.
 
    ```
-   > 6.5s solo <Subject 1> (S1) stands facing the camera ...
+   > 6.5s solo teacher, room
+   {teacher} (S1) stands facing the camera ...
    ```
 
    If the roll is bad, add `take 2`, then `take 3`. When one is good, remove `solo` and leave the `take`. The full run will find that piece in the cache and not render it again.
@@ -234,7 +245,7 @@ You would not render all nineteen pieces and hope. The order that wastes the lea
 4. **Compare holds on one join.** Put `solo` on a bridge and it renders with its two shots (which come from the cache), so you see just that transition:
 
    ```
-   ~ 10s solo hold 22 <Subject 1> paces slowly ...
+   ~ 10s solo hold 22 {teacher} paces slowly ...
    ```
 
    Change `hold 22` to `hold 5` and run again. Only the bridge re-renders, and both versions stay cached, so switching back costs nothing.
@@ -252,15 +263,15 @@ Carries on, with a `note:` line in the plan:
 
 - A piece mentions a picture it isn't being handed.
 - `hold` on a shot line (it only means something on a bridge).
-- `image 5` when nothing is plugged into `picture_5`.
+- A card or `image 5` naming a picture when nothing is plugged into `picture_5`.
 
 Does nothing at all, by design:
 
-- Leaving out the `image` lines, `keep`, `start`, lengths, or the whole storyboard. Nothing is added to the prompt for parts you didn't type.
+- Leaving out the cards, `keep`, lengths, or the whole storyboard. Nothing is added to the prompt for parts you didn't type.
 
 ## Not shown here
 
-- **Videos and sounds from the media loader.** Any number of them, handed to H3 whole and swapped per shot with `video 2`, `-audio 1` the way `image 2` swaps a picture. See "Videos and sounds from the media loader" in the storyboard guide.
+- **Videos and sounds from the media loader.** Any number of them, handed to H3 whole and swapped per shot with `video 2`, `-audio 1` by number, or by name as `sound` and `video` cards. See "Videos and sounds from the media loader" in the storyboard guide.
 - **`ref_video` and `ref_audio` on the box's own sockets.** If you plug either in, every piece gets it as `<Video 1>` / `<Audio 1>` (numbered after the loader's, when it has any), and a short reference video is looped along the whole timeline. Use `<Video 1>` in the prompt the way you would in any H3 prompt.
 - **Running without a storyboard.** Leave the storyboard box empty, put a prompt with no `{beat}` in the prompt box, and set `shots`. Every piece gets the same prompt.
 - **A line of dialogue that crosses from one piece into the next.** Untested. Keep each spoken line inside one shot.

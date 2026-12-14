@@ -90,7 +90,7 @@ A bridge flows one shot into the next. Where you want a cut instead, leave the b
 - A bridge that is cut into (`hold end`) starts fresh, as a shot does: say where the person is and what they are doing.
 
 ## Changing pictures along the way
-Pictures stay in play from piece to piece until you say otherwise.
+Pictures stay in play from piece to piece until you say otherwise. By number, as here, or by name with cards (the next section), which is easier once a picture is a person or a place.
 
 ```
 > She stands at the counter in her dressing gown.
@@ -108,36 +108,56 @@ Pictures stay in play from piece to piece until you say otherwise.
 - `roll audio 4` on a shot: sound 4 runs along the take from that shot on, and every piece is handed its own stretch of it as `<Audio 4>`, a plain reference. Above the first piece, on a line of its own: from the take's first frame. `-audio 4` stops it
 - `mix audio 4 -8` on a shot: sound 4 is laid under the finished take's own sound from that shot on, 8 dB below it (-8 when the number is left out). H3 never hears it. `mix audio 4 -4` on a later shot changes the level, gliding across the bridge before it; `-audio 4` stops it the same way. Above the first piece, on a line of its own: from the take's first frame
 
-## Describing the pictures once
-Optional, above the first line of the storyboard. Say what each picture is, and the node writes the matching lines into every piece's prompt for the pictures that piece has. It saves rewriting them when pictures come and go.
+## Cards: a person, a place or a look, described once
+Optional, above the first line of the storyboard. A card gives a thing a name and says what it is. Put the name on a shot and the node hands that piece the card's pictures and writes its lines into the prompt, with the subject and picture numbers worked out for you.
 
 ```
-image 1: <Subject 1> is the woman from the sheet <Picture>.
-  keep: her appearance and clothing from <Picture>
-image 2, 3: <Subject 2> is the kitchen in <Picture>.
-start: image 1, image 2
+person zara: image 1, 2
+  is: a woman of 34 in a red coat
+  keep: her appearance and clothing
+person zara.soaked: image 5
+  is: zara, drenched, hair flat
+place pier: image 4
+look night: cold blue light, wet boards, handheld
+
+> 5s zara, pier, night
+{zara} walks to the end of {pier}.
+~ 3s
+> 7s zara.soaked, -night
+{zara} climbs out of the water.
 ```
-- `start:` which pictures the first piece has. Left off, every picture loaded. Videos and sounds from the loader go in the same line: `start: image 1, video 1, audio 2`
-- `video 1:` and `audio 2:` lines describe a loader video or sound the same way, with `<Video>` / `<Audio>` for its tag. A `keep:` under one is written into retention_analysis as typed (`keep: fully_copy - reused 1:1 as the complete audio track`); without one, no retention line is written for it
-- A picture with no description is just handed over.
+- `person` / `place` and a name, then the pictures it is made of, by the loader's numbers
+- `is:` what it is. The node writes `<Subject 1> is a woman of 34 in a red coat in <Picture 1> and <Picture 2>.` Write `<Picture>` in the sentence to say where the pictures are named (`is: the woman from the sheet <Picture>`)
+- `keep:` what H3 preserves from the pictures. Left off: as shown in them
+- `look` and a name, then words. They are added to every piece the look is on: where `{look}` is in the prompt, or after the piece's own words
+- On a shot: names go on the marker's own line, after the settings, with commas between them. The words start on the next line
+- A card stays on, through bridges too, until `-zara` takes it off
+- `{zara}` in the words or the prompt is her subject tag in that piece
+- `zara.soaked` is a variant: it takes zara's place while it is on, one variant at a time. `-zara.soaked`, or `zara` again, gives her back. It uses zara's pictures, description and keep line where it has none of its own
+- A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
+- The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots
 
 ## Videos and sounds from the media loader
 The loader's videos and sounds work the way its pictures do: any number loaded, each shot handed the ones it needs, by the numbers the loader shows on its slots. Each is handed to H3 whole, and the prompt says what it is for.
 
 ```
-video 1: <Video> is the source video for the target video edit.
-audio 1: <Audio> is the synchronized audio track of <Video 1>.
+video original: video 1
+  is: <Video> is the source video for the target video edit.
+sound track: audio 1
+  is: <Audio> is the synchronized audio track of <Video 1>.
   keep: fully_copy - <Audio> is reused 1:1 as the complete final audio track
-audio 3: <Audio> is the voice-timbre reference for <Subject 1> (S1).
+sound timbre: audio 3
+  is: <Audio> is the voice-timbre reference for <Subject 1> (S1).
   keep: reference - its timbre guides the delivery without copying the signal
-start: image 1, video 1, audio 3
+start:
 
-> 8s
+> 8s original, track, timbre
 The target video is an edited version of <Video 1>. She turns to the window.
-> 8s -video 1 video 2 audio 4
+> 8s -original, video 2, audio 4
 She walks out, paced like <Video 2>, over the music of <Audio 4>.
 ```
-- `video 2` hand video 2 to this piece and every piece after it, with its paired soundtrack if it has one. `-video 2` stop
+- `video original: video 1` and `sound track: audio 1` are cards for a loader video and a loader sound. Their `is:` and `keep:` lines are sent as typed, with the tag put in for `<Video>` / `<Audio>`. The name on a shot hands it over from there on; `-original` stops
+- `video 2` hand video 2 to this piece and every piece after it by its number, with its paired soundtrack if it has one. `-video 2` stop. A video or sound on no card is handed to every piece unless `start:` says which the take starts with (`start: video 1, audio 2`; `start:` with nothing after it, as here: none, so each arrives where a shot names it)
 - `audio 4` the same for a sound. `-audio 1` on a paired soundtrack drops the sound and keeps the video
 - `<Video 2>`, `<Audio 4>` typed as the loader numbers them. Each piece gets them rewritten to what H3 calls them there
 - The loader counts sounds in this order: the soundtracks of videos set to `paired`, then the sounds on their own (a video set to `alone` gives one)

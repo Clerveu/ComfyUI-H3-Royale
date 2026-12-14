@@ -271,11 +271,18 @@ cached and reviewed exactly as in Part 1; this part is what is added.
   `-audio N` (the same for the media loader's videos and sounds, by its numbers; a video brings its paired
   soundtrack, and `-audio N` on a paired soundtrack drops only the sound), `take N`, `seed N`, `solo`, `hold 5` /
   `hold 22`, `hold 5 22` (the way in, then the way out) and `hold start` / `hold end` (hold one shot only, a hard cut on the other side) on a bridge, `keystone on` / `keystone off` on a shot after the first, and on a shot, pins
-  (`pin image 3 first`, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference) and `mix audio 4 -8` (laid under the finished take's own sound, never handed to H3). Music: `copy audio N` above the first piece is the whole take's sound with the picture drawn to fit (a music video: the lyrics typed into the pieces their times fall in, `fully_copy` retention, soundscape "<Audio N> only, copied exactly as the complete final audio track"; a soundtrack: the same with "her mouth stays closed"); `mix` when anyone talks; `roll` makes H3 cover the song, so not for music to be heard (STORYBOARD_GUIDE.md, Music). Optional `image N: …` descriptions above the first
-  piece let the node write each piece's subject and retention lines from the pictures that piece has; `video N: …`
-  and `audio N: …` do the same for the loader's videos and sounds (`<Video>` / `<Audio>` stand for the tag; a
-  retention line is written only from a `keep:` typed under one). `start: image 1, video 1, audio 2` says what the
-  first piece has; left off, everything loaded.
+  (`pin image 3 first`, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference) and `mix audio 4 -8` (laid under the finished take's own sound, never handed to H3). Music: `copy audio N` above the first piece is the whole take's sound with the picture drawn to fit (a music video: the lyrics typed into the pieces their times fall in, `fully_copy` retention, soundscape "<Audio N> only, copied exactly as the complete final audio track"; a soundtrack: the same with "her mouth stays closed"); `mix` when anyone talks; `roll` makes H3 cover the song, so not for music to be heard (STORYBOARD_GUIDE.md, Music). **Cards**, above the first
+  piece, name a thing once: `person zara: image 1, 2` (or `place`), with `is:` and `keep:` lines under it; `look night: <words>`;
+  `sound rain: audio 2`, `song main: audio 1`, `video walk: video 1`. A card's name on a shot's line (the marker's own
+  line, after the settings, commas between names; the words start on the next line) puts it on from that piece on, and
+  `-name` takes it off. The node hands each piece the pictures of the people and places that are on and writes their
+  subject and retention lines with the numbers worked out for that piece; `{zara}` in the words or the prompt is her
+  subject tag; a look's words go where `{look}` is or after the piece's own. `zara.soaked` is a variant: it takes
+  zara's place while it is on. A song's name copies it from that shot on. A sound's or a video's `is:` / `keep:` lines
+  are sent as typed, with its tag for `<Audio>` / `<Video>` (a retention line only from a typed `keep:`). Anything on
+  no card goes by number, and `start: image 1, video 1, audio 2` says which of those the first piece has; left off,
+  all of them. The numbered description lines of before (`image 1: <Subject 1> is ...`) still read; write cards.
+  `storyboard.py`'s docstring is the full reference.
 - **A storyboard as data** (a JSON list of pieces): a piece's `media` may name `picture_N`, `video`, `audio`,
   `audio_2`, and for the loader's `clip_N` (video N), `track_N` (video N's paired soundtrack, only with `clip_N`)
   and `sound_N` (the Nth sound on its own). Left out or `"all"`: everything.
@@ -302,7 +309,7 @@ bridge_color    true                       a bridge's colours are eased onto its
 ## What each piece is sent
 - `<Picture N>` typed by socket number is rewritten, per piece, to the number H3 knows that picture by in that piece.
   `<Video N>` and `<Audio N>` likewise, from the media loader's numbers (Part 1, "Pictures, videos and sounds").
-- Slots are filled, `{place}` becomes its picture's tag, and `image N:` descriptions add their lines.
+- Slots are filled, `{place}` becomes its picture's tag, and the cards that are on add their lines.
 - Any line with `{still}` in it is left out of shot 1's words (the still doesn't exist yet).
 - What each piece was actually sent is in `royale.json` under `arms[].takes[].pieces[].sent` (`words`, `pictures`,
   `loader_videos` and `loader_sounds` by the loader's numbers, `video`, `sounds`), and a plan-only run prints

@@ -50,8 +50,10 @@ Pictures, videos and sounds come from the media loader on one wire, `references`
 ```
 <Picture 3>  <Video 2>  <Audio 4>          typed as the loader numbers them; rewritten per shot to what H3 calls them there
 paired / alone / off                       a video's switch in the loader: its soundtrack with it, as a sound of its own, or none
-start: image 1, video 1, audio 2           in the storyboard: what the take starts with
-image 12   -video 1   audio 4              on a shot's line: hand over / stop, from that shot on
+person zara: image 1, 2                    in the storyboard, above the first shot: a card. Also place, look, sound, song, video
+zara   -zara                               on a shot's line: the card goes on / comes off, from that shot on
+start: image 1, video 1, audio 2           for what is on no card: what the take starts with
+image 12   -video 1   audio 4              on a shot's line, by number: hand over / stop, from that shot on
 ```
 
 What H3 does with a video or a sound is said in the prompt, in H3's own wording: `The target video is an edited version of <Video 1>`, `<Audio 2>: fully_copy`, `<Audio 3>: reference`. Nothing is fitted for you: a sound to be copied onto a shot should be as long as the shot.

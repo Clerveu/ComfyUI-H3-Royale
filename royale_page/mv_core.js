@@ -236,34 +236,37 @@
       "", "non_diegetic_music:", "N/A",
     ].join("\n");
 
-    // storyboard: the picture lines once, then the song from the first frame, then the pieces
-    const head = [];
-    for (const c of cast.filter((c) => !c.refmod)) {
-      const n = picsOf.get(c.id); if (!n.length) continue;
-      head.push(`image ${n.join(", ")}: ${tag(c.id)} is ${c.name}${c.desc ? ", " + c.desc : ""}, in <Picture>.`, `  keep: ${pron(c.id)} appearance and clothing in <Picture>`);
-    }
-    for (const s of sets) {
-      const n = picsOf.get(s.id); if (!n.length) continue;
-      head.push(`image ${n.join(", ")}: ${tag(s.id)} is ${s.desc || s.name}, in <Picture>.`, `  keep: the place in <Picture>, as it looks there`);
-    }
-    const imgs = (shot) => new Set([...(shot.cast || []), ...(shot.set ? [shot.set] : [])].flatMap((id) => picsOf.get(id) || []));
+    // storyboard: a card for each person and place with a picture (the storyboard's cards: named once, put on shots
+    // by name), then the song from the first frame, then the pieces. The subject numbers stay this page's own, so
+    // each card's lines are written whole.
+    const head = [], cardOf = new Map();
+    cast.filter((c) => !c.refmod).forEach((c, i) => {
+      const n = picsOf.get(c.id); if (!n.length) return;
+      cardOf.set(c.id, `c${i + 1}`);
+      head.push(`person c${i + 1}: image ${n.join(", ")}`, `  is: ${tag(c.id)} is ${c.name}${c.desc ? ", " + c.desc : ""}, in <Picture>.`,
+                `  keep: ${tag(c.id)} (throughout [Shot 1]): fully_preserved - ${pron(c.id)} appearance and clothing in <Picture>`);
+    });
+    sets.forEach((s, i) => {
+      const n = picsOf.get(s.id); if (!n.length) return;
+      cardOf.set(s.id, `s${i + 1}`);
+      head.push(`place s${i + 1}: image ${n.join(", ")}`, `  is: ${tag(s.id)} is ${s.desc || s.name}, in <Picture>.`,
+                `  keep: ${tag(s.id)} (throughout [Shot 1]): fully_preserved - the place in <Picture>, as it looks there`);
+    });
+    const imgs = (shot) => new Set([...(shot.cast || []), ...(shot.set ? [shot.set] : [])].map((id) => cardOf.get(id)).filter(Boolean));
     const sung = sungWords(P, lay);
     let have = null, castNow = [];
     const lines = lay.pieces.map((p, j) => {
       const o = p.owner, d = p.kind === "shot" ? o : (o.bridge || {});
-      const tok = [`${p.frames}f`];
+      const tok = [`${p.frames}f`], cards = [];
       if (p.kind === "shot") {
-        const want = imgs(o);
-        if (have === null) {
-          have = want;
-          if (want.size) head.push(`start: ${[...want].map((n) => "image " + n).join(", ")}`);
-          else if (pics.length) notes.push("Shot 1 has no one and no place picked, so it is handed every picture.");
+        let want = imgs(o);
+        if (have === null && !want.size && pics.length) {
+          want = new Set(cardOf.values());
+          notes.push("Shot 1 has no one and no place picked, so it is handed every picture.");
         }
-        else {
-          for (const n of want) if (!have.has(n)) tok.push(`image ${n}`);
-          for (const n of have) if (!want.has(n)) tok.push(`-image ${n}`);
-          have = want;
-        }
+        for (const n of want) if (!have || !have.has(n)) cards.push(n);
+        for (const n of have || []) if (!want.has(n)) cards.push("-" + n);
+        have = want;
         castNow = o.cast || [];
       } else if (p.hold === 22) tok.push("hold 22");
       if (d.take > 1) tok.push(`take ${d.take}`);
@@ -284,7 +287,8 @@
       } else act = "No one in the scene sings.";
       const text = tagNames((d.text || "").trim());
       if (!text) notes.push(`${p.kind === "shot" ? "Shot " + p.index : "The bridge after shot " + p.index} doesn't say what's on screen yet.`);
-      return `${p.kind === "shot" ? ">" : "~"} ${tok.join(" ")} ${text}${text && !/[.!?]$/.test(text) ? "." : ""} ${act}`.replace(/\s+/g, " ").trim();
+      return `${p.kind === "shot" ? ">" : "~"} ${tok.join(" ")}${cards.length ? " " + cards.join(", ") : ""}\n`
+             + `${text}${text && !/[.!?]$/.test(text) ? "." : ""} ${act}`.replace(/\s+/g, " ").trim();
     });
     // One flag, nothing moved: a cut that lands right on a line (a word on a piece's first frame gets missed) or just
     // after one has started (within 0.75 s), so its first word is sung in the piece before, or before the video starts.
@@ -304,7 +308,7 @@
                  : j === 0 ? `The video starts ${d.toFixed(2)} s into "${w}…", so its first word isn't in it.`
                  : `${name} starts ${d.toFixed(2)} s into "${w}…", so its first word is sung in the piece before.`);
     });
-    head.push("copy audio 1");
+    head.push("start:", "copy audio 1");   // start: with nothing = the song is copied, and not handed over as a reference as well
     const storyboard = head.join("\n") + "\n\n" + lines.join("\n\n");
     const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }));
     if (P.song.file) media.push({ kind: "audio", file: P.song.file, name: P.song.file.split("/").pop(), enabled: true,
