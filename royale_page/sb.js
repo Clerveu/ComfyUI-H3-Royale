@@ -116,7 +116,13 @@
   // "<Subject 1> (S1) says, <d>[English] Hi.</d>", the speakers numbered in the order they first speak in the block.
   const quietOn = (b) => P.quiet !== false && b.quiet !== false;
   const listed = (xs) => xs.reduce((t, x, i) => t + (i ? (i === xs.length - 1 ? " and " : ", ") : "") + x, "");
-  const mouths = (ppl) => (ppl.length === 1 ? `{${ppl[0].name}}'s mouth stays closed` : `${listed(ppl.map((p) => `{${p.name}}`))} keep their mouths closed`);
+  // The quiet wording is the owner's, from storyboards that rendered silent, and is used word for word:
+  //   one person, no line       Her mouth stays closed; no one speaks.
+  //   two people, no line       Neither of them speaks.
+  //   after a spoken line       She stops talking.
+  // Nothing else is added about speech: naming a thing H3 shouldn't do (a narrator, a voice) can bring it on.
+  const PRON = { she: ["She", "Her"], he: ["He", "His"], they: ["They", "Their"] };
+  const pron = (p) => PRON[p.pron] || PRON.she;
   // info, when given, is told which cards on the block its words never name: info.unnamed
   function sendable(b, cards, info) {
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
@@ -149,7 +155,8 @@
       out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${/[.!?]$/.test(q.inner) ? "" : "."}</d>`;
       if (!quiet) return;
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
-      const words = (q.who ? `{${q.who.name}}` : "The speaker") + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
+      if (!q.who) return;   // who stops isn't known
+      const words = q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
       const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
       if (!rest.trim() || /^\s+[A-Z"“{]/.test(rest)) { out += " " + words; at = q.z + dots; }
       else { const m = /[.!?](?=\s|$)/.exec(tail); if (m) stop = [q.z + m.index + 1, words]; }
@@ -161,11 +168,10 @@
     const places = unnamed.filter((c) => c.kind === "place");
     if (places.length) out = `The scene is set in ${listed(places.map((c) => `{${c.name}}`))}.` + (out ? " " + out : "");
     if (info) info.unnamed = unnamed;
-    if (quiet) {   // who keeps quiet: everyone in a block with no spoken line, the others in one with
-      const ppl = people(cards), any = qs.some((q) => q.speech), unsure = qs.some((q) => q.speech && !q.who);
-      const hush = !any ? (ppl.length ? mouths(ppl) + "; no one speaks." : "No one speaks.") + " No dialogue, narration or voice of any kind is heard."
-        : !unsure && ppl.some((p) => !spoke.has(p)) ? mouths(ppl.filter((p) => !spoke.has(p))) + "." : "";
-      if (hush) out += (out && !/[.!?>]$/.test(out) ? "." : "") + (out ? " " : "") + hush;
+    if (quiet && !qs.some((q) => q.speech)) {   // a block with no spoken line says so, in the owner's words
+      const ppl = people(cards);
+      const hush = ppl.length === 1 ? pron(ppl[0])[1] + " mouth stays closed; no one speaks." : ppl.length === 2 ? "Neither of them speaks." : "No one speaks.";
+      out += (out && !/[.!?>]$/.test(out) ? "." : "") + (out ? " " : "") + hush;
     }
     return out;
   }
@@ -557,7 +563,7 @@
         const any = quotes(b, cards).some((q) => q.speech), tick = el("input", { type: "checkbox" });
         tick.checked = b.quiet !== false; tick.onchange = () => edit(() => { b.quiet = tick.checked; });
         list.append(el("label", { class: "row sm dim", title: "Without this H3 tends to make people talk. The exact sentences are in “what this is sent”." }, tick,
-          el("span", { text: any ? "After each line H3 is told the speaker stops, and that the others stay quiet" : "No one speaks here, and H3 is told so" })));
+          el("span", { text: any ? "After each line H3 is told the speaker stops talking" : "No one speaks here, and H3 is told so" })));
       }
       for (const q of quotes(b, cards)) {
         if (!q.speech) { list.append(el("div", { class: "row sm" }, el("span", { class: "grow dim", text: `“${short(q.inner)}” is not spoken` }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
@@ -683,6 +689,11 @@
       box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] }),
         field(c, "is", "textarea", { style: "min-height:60px", placeholder: { person: "a woman of 34 in a red coat", place: "a wooden pier at dusk", thing: "a black electric guitar with white tribal graphics" }[c.kind] }));
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
+      if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
+        const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
+        pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
+        box.append(el("div", { class: "lab", text: "The page writes of them as" }), pr);
+      }
       if (c.kind === "person") {   // a voice: a sample, and anything to say about it. It goes along where they speak
         box.append(el("div", { class: "lab", text: c.of ? "Voice (none = the same voice)" : "Voice" }));
         if (c.voice) { const au = el("audio", { src: viewURL(c.voice), controls: true, style: "width:100%;height:32px" });
@@ -851,7 +862,7 @@
       el("div", { class: "lab", text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night." }),
       el("div", { class: "lab", text: "Spoken lines are in" }), one("language", { style: "width:160px" }),
       el("label", { class: "row", style: "margin-top:14px" }, quiet, el("span", { text: "Quiet unless someone speaks" })),
-      el("p", { class: "dim sm", style: "margin:4px 0 0 22px", text: "H3 makes people talk when nothing says they don't. With this on, a shot with no spoken line is told no one speaks, and after a spoken line the speaker is told to stop. Each shot can switch it off for itself." }),
+      el("p", { class: "dim sm", style: "margin:4px 0 0 22px", text: "H3 makes people talk when nothing says they don't. With this on, a shot with no spoken line ends “Her mouth stays closed; no one speaks.” and a spoken line is followed by “She stops talking.” Each shot can switch it off for itself." }),
       own, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
   }
   function textDialog() {
@@ -864,7 +875,7 @@
       el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("span", { class: "grow" }),
         el("button", { text: "Open this text", onclick: () => openText(ta.value) }), el("button", { text: "Close", onclick: closeDialog })));
   }
-  const OWN_WORDS = /\s*(?:(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
+  const OWN_WORDS = /\s*(?:(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
   const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
     .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
   async function openText(text) {
