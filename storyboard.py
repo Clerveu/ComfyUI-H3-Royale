@@ -1,7 +1,8 @@
 """The storyboard box: plain text in, a timeline for rolling_timeline out.
 
 Nothing typed means nothing added. Every layer below is optional, and a missing one never raises and never
-leaves a placeholder, an empty section or a half-built line in what H3 receives.
+leaves a placeholder, an empty section or a half-built line in what H3 receives. One of H3's own section
+headings (subject_definitions: ... non_diegetic_music:) that ends up with nothing under it is left out.
 
 1. Just a prompt (the prompt box). Sent as typed, with every loaded picture, to every piece.
 
@@ -513,6 +514,28 @@ def _insert_under(text, header, lines, before=None):
     return (made + "\n\n" + text) if text else made
 
 
+HEADINGS = ("subject_definitions:", "summary:", "retention_analysis:", "detailed_description:", "overall_soundscape:",
+            "non_diegetic_music:")
+
+
+def _no_blank_headings(text):
+    """One of H3's six section headings with nothing under it is left out of what a piece is sent. A bare heading
+    isn't nothing to H3: with "retention_analysis:" sent blank, takes that babbled had the word in the babble
+    (the owner, 12-14: a heading never goes out blank)."""
+    lines, out, i = text.split("\n"), [], 0
+    while i < len(lines):
+        if lines[i].strip().lower() in HEADINGS:
+            j = i + 1
+            while j < len(lines) and not lines[j].strip():
+                j += 1
+            if j == len(lines) or lines[j].strip().lower() in HEADINGS:
+                i = j
+                continue
+        out.append(lines[i])
+        i += 1
+    return re.sub(r"\n{3,}", "\n\n", "\n".join(out))
+
+
 def _tags(word, numbers):
     t = [f"<{word} {n}>" for n in numbers]
     return t[0] if len(t) == 1 else ", ".join(t[:-1]) + " and " + t[-1]
@@ -685,7 +708,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
                 text = _insert_under(text, header, [said[kind]])
             else:
                 text = text.rstrip() + f"\n\n{header}\n{said[kind]}"
-    return text.strip()
+    return _no_blank_headings(text).strip()
 
 
 MAX_LEN = 362  # the longest piece asked of H3 here: 15 seconds on its 17k+5 grid
