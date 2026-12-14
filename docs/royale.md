@@ -50,7 +50,7 @@ Pictures, videos and sounds come from the media loader on one wire, `references`
 ```
 <Picture 3>  <Video 2>  <Audio 4>          typed as the loader numbers them; rewritten per shot to what H3 calls them there
 paired / alone / off                       a video's switch in the loader: its soundtrack with it, as a sound of its own, or none
-person zara: image 1, 2                    in the storyboard, above the first shot: a card. Also place, look, sound, song, video
+person zara: image 1, 2                    in the storyboard, above the first shot: a card. Also place, thing, look, soundscape, music, sound, song, video
 zara   -zara                               on a shot's line: the card goes on / comes off, from that shot on
 start: image 1, video 1, audio 2           for what is on no card: what the take starts with
 image 12   -video 1   audio 4              on a shot's line, by number: hand over / stop, from that shot on

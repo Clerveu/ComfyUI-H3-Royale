@@ -108,7 +108,7 @@ Pictures stay in play from piece to piece until you say otherwise. By number, as
 - `roll audio 4` on a shot: sound 4 runs along the take from that shot on, and every piece is handed its own stretch of it as `<Audio 4>`, a plain reference. Above the first piece, on a line of its own: from the take's first frame. `-audio 4` stops it
 - `mix audio 4 -8` on a shot: sound 4 is laid under the finished take's own sound from that shot on, 8 dB below it (-8 when the number is left out). H3 never hears it. `mix audio 4 -4` on a later shot changes the level, gliding across the bridge before it; `-audio 4` stops it the same way. Above the first piece, on a line of its own: from the take's first frame
 
-## Cards: a person, a place or a look, described once
+## Cards: a person, a place, a thing, a look or a sound, described once
 Optional, above the first line of the storyboard. A card gives a thing a name and says what it is. Put the name on a shot and the node hands that piece the card's pictures and writes its lines into the prompt, with the subject and picture numbers worked out for you.
 
 ```
@@ -118,24 +118,32 @@ person zara: image 1, 2
 person zara.soaked: image 5
   is: zara, drenched, hair flat
 place pier: image 4
+thing guitar: image 6
+  is: a black electric guitar with white tribal graphics
 look night: cold blue light, wet boards, handheld
+soundscape harbour: gulls, wind, water against the posts
+music score: slow solo piano, sparse
 
-> 5s zara, pier, night
+> 5s zara, pier, night, harbour
 {zara} walks to the end of {pier}.
 ~ 3s
 > 7s zara.soaked, -night
 {zara} climbs out of the water.
 ```
-- `person` / `place` and a name, then the pictures it is made of, by the loader's numbers
+- `person` / `place` / `thing` and a name, then the pictures it is made of, by the loader's numbers. A thing is a prop, an animal, a creature; with no picture, its `is:` words are all it is, repeated the same in every piece it is on
 - `is:` what it is. The node writes `<Subject 1> is a woman of 34 in a red coat in <Picture 1> and <Picture 2>.` Write `<Picture>` in the sentence to say where the pictures are named (`is: the woman from the sheet <Picture>`)
 - `keep:` what H3 preserves from the pictures. Left off: as shown in them
 - `look` and a name, then words. They are added to every piece the look is on: where `{look}` is in the prompt, or after the piece's own words
+- `soundscape` and a name, then words: what the place sounds like, with no voices in it. They go where `{soundscape}` is in the prompt, or under `overall_soundscape:` (made at the end if the prompt has none)
+- `music` and a name, then words: a score laid over the scene. Where `{music}` is, or under `non_diegetic_music:`. `{music}` with no music on is `N/A`, H3's word for none
+- `voice: audio 3, hoarse` under a person: a sample of their voice from the loader, and anything to say about it. It goes along only in the pieces where they speak, which is where the words give them a speaker label ahead of a line: `{zara} (S1) says, <d>[English] Hi.</d>`. There the node hands the sample over, writes its definition and retention lines, and puts `<Subject 1>'s voice is the voice in <Audio 3>, hoarse.` ahead of the sentence she first speaks in
+- `{task}` in the prompt is the kind of job in H3's words, from what the piece is handed: `[reference generation]`, with `+ audio reference` where a voice goes along
 - On a shot: names go on the marker's own line, after the settings, with commas between them. The words start on the next line
 - A card stays on, through bridges too, until `-zara` takes it off
 - `{zara}` in the words or the prompt is her subject tag in that piece
 - `zara.soaked` is a variant: it takes zara's place while it is on, one variant at a time. `-zara.soaked`, or `zara` again, gives her back. It uses zara's pictures, description and keep line where it has none of its own
 - A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
-- The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots
+- The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, closes each line with "stops talking", and tells H3 no one speaks in a shot with no line (H3 makes people talk when nothing says they don't)
 
 ## Videos and sounds from the media loader
 The loader's videos and sounds work the way its pictures do: any number loaded, each shot handed the ones it needs, by the numbers the loader shows on its slots. Each is handed to H3 whole, and the prompt says what it is for.

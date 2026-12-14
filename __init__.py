@@ -47,8 +47,9 @@ Above the first piece, optional: cards. A thing named once, then put on shots by
   person zara: image 1, 2
     is: a woman of 34 in a red coat
     keep: her appearance and clothing
-  place pier: image 4
+  place pier: image 4          thing guitar: image 6   (a prop or creature; a picture is optional)
   look night: cold blue light, wet boards
+  soundscape harbour: gulls, wind       music score: slow solo piano
   sound rain: audio 2        song main: audio 1        video walk: video 1
   > 5s zara, pier, night     (names on the marker's own line, commas between; the words start on the next line)
   > 7s -night                (a card stays on until -name takes it off)

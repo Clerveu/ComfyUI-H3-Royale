@@ -272,7 +272,10 @@ cached and reviewed exactly as in Part 1; this part is what is added.
   soundtrack, and `-audio N` on a paired soundtrack drops only the sound), `take N`, `seed N`, `solo`, `hold 5` /
   `hold 22`, `hold 5 22` (the way in, then the way out) and `hold start` / `hold end` (hold one shot only, a hard cut on the other side) on a bridge, `keystone on` / `keystone off` on a shot after the first, and on a shot, pins
   (`pin image 3 first`, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference) and `mix audio 4 -8` (laid under the finished take's own sound, never handed to H3). Music: `copy audio N` above the first piece is the whole take's sound with the picture drawn to fit (a music video: the lyrics typed into the pieces their times fall in, `fully_copy` retention, soundscape "<Audio N> only, copied exactly as the complete final audio track"; a soundtrack: the same with "her mouth stays closed"); `mix` when anyone talks; `roll` makes H3 cover the song, so not for music to be heard (STORYBOARD_GUIDE.md, Music). **Cards**, above the first
-  piece, name a thing once: `person zara: image 1, 2` (or `place`), with `is:` and `keep:` lines under it; `look night: <words>`;
+  piece, name a thing once: `person zara: image 1, 2` (or `place`, or `thing` for a prop or creature, with or without a
+  picture), with `is:` and `keep:` lines under it and, for a person, `voice: audio 3, hoarse` (a sample handed over only
+  in the pieces where they speak: `{zara} (S1) ... <d>`); `look night: <words>`; `soundscape harbour: <words>` and
+  `music score: <words>` (for H3's own two sections, or where `{soundscape}` / `{music}` are; `{music}` with none on is `N/A`);
   `sound rain: audio 2`, `song main: audio 1`, `video walk: video 1`. A card's name on a shot's line (the marker's own
   line, after the settings, commas between names; the words start on the next line) puts it on from that piece on, and
   `-name` takes it off. The node hands each piece the pictures of the people and places that are on and writes their
