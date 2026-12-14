@@ -322,7 +322,7 @@ memory on a long upscale                                               bounded h
 5. **Order or time.** With no song or reference video on the timeline, blocks sit in order and deleting one closes the space. With one, blocks sit in time against it and a deleted block leaves its space, flagged to fill or close. Whenever something is filled in or moved by the page, it has to be plain on screen why.
 6. **Editing during a render is free.** A render works from what was queued; a block changed meanwhile is marked as needing rendering when it finishes. Nothing is asked.
 
-## 12. The buckets (proposed 12-14, for the owner to correct)
+## 12. The buckets (agreed 12-14 as a starting split; expected to shift with use)
 Every item of section 7 in one of four places.
 
 **H3's own: surfaced, not policed.** The page puts it in front of H3; what the words tell H3 to do with it is the user's.
