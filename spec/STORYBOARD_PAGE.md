@@ -19,7 +19,7 @@ The page is an abstraction layer. The person says what they want, over which str
 **Why share it.** As far as has been found, nothing else does what this engine does. The comparison below is from code and docs, not from impressions. The aim of publishing is that the ideas are usable by others, so the page and its docs are written to be understood rather than to impress.
 
 ### What exists (12-14 reading)
-- **comfyui-obvpm-timeline** (H3; its docs read, its code not yet). A strong editor around a narrow engine: one queue run makes one clip, continued from the previous clip's saved latents (extend, prepend, bridge, loop). One fixed set of references per run (four pictures, a video, a sound). Chains, so clips wear with length, and their own docs say to bridge onto a fresh generation to recover. Ahead of us on: loops; latents kept beside every clip for good; editing after the render (trim, split, reorder, gaps); a one-pass upscale of the whole sequence; a measured rating of each join; a live preview of the whole clip.
+- **comfyui-obvpm-timeline** (H3; GPL-3.0; read on 12-14 for section 10). A strong editor around a narrow engine: one queue run makes one clip, continued from the previous clip's saved latents (extend, prepend, bridge, loop). One fixed set of references per run (four pictures, a video, a sound). Chains, so clips wear with length, and their own docs say to bridge onto a fresh generation to recover. Ahead of us on: loops; latents kept beside every clip for good; editing after the render (trim, split, reorder, gaps); a one-pass upscale of the whole sequence; a measured rating of each join; a live preview of the whole clip.
 - **Geiru Context Suite** (code not read). Focused on chaining and on image quality along the chain; keystone and the anchoring method here come from it.
 - **This engine.** No chain: every shot is drawn fresh and joined by bridges made afterwards from the shots' own latents; nothing is ever made from a bridge, so there is no wear with length. References are any number, switched on and off piece by piece. Sounds copied, rolled, mixed or pinned across pieces. Places drawn by H3. Structure lock, masked edits, a reference video remade stretch by stretch. A cache that re-renders only what a change touches.
 
@@ -251,3 +251,64 @@ Not read: `royale_page/mv.js` (the music video page's screen code), the results 
 - The UI in detail: each card, variant, lane and chip, and the mapping from each intent to its mechanics. Questions parked for then: which ways of holding a place the place chip offers, and where a place switch falls relative to its bridge.
 - The backend: whether the text language stays the engine's input, how pieces as data should look, what moves into the engine (describe-once lines, carry-forward), and what becomes per stretch (LoRAs, lock, edit, sampling).
 - Then: parity items worth having (take history per piece kept for good, editing after the render, loops, a join rating).
+
+## 10. What another timeline had to answer (12-14)
+comfyui-obvpm-timeline, read for the questions a timeline over H3 runs into, not for its answers. It is GPL-3.0: none of its code, layout or wording comes across. Where an idea is distinctly its own and is wanted here, it is credited, as the keystone is. Each item: the question; what they decided and what it cost; whether this pack has the question; where this pack stands.
+
+Read: its README and change history (80 commits), `docs/h3.md`, all 93 issue titles and 15 issues with their replies, the function list of its timeline code (`web/h3_mctx_ui.js`, 11,400 lines) and the explanatory comments in eight parts of it. Not read: the bodies of most of that file, its player, its Python nodes, `docs/h3-nodes.md`. Nothing was run.
+
+### 10.1 What a block is
+1. **How is a block told apart from the others?** They began by position. Pins then pointed at the wrong part as soon as a clip was split, moved or deleted, and it was fixed by giving a part an id written on its own line, with rules for copying, splitting and deleting. Applies: yes, and it is this pack's finding 1 (a piece's seed and name go by position).
+2. **Where do a join's settings live?** On the line of the clip beside the join, never in a table of positions, "so they survive reorders". Applies: yes, for anything the page attaches to a piece or a join.
+3. **Is there a text form behind the screen?** Yes: the strip is a view over a plain sequence text that can be edited by hand. Applies: yes; this pack has the text already, and section 9 decides which of the two is the master.
+4. **What does a block remember about how it was made?** Everything: prompt, seed, settings, references and the whole workflow ride in each file, and "load settings" replays a chosen part as a list of changes to tick. Applies: yes. Here a run folder keeps the job and each piece's sent words; nothing is kept per block across runs.
+5. **What is a project?** Nothing: a folder and a copy of the workflow. Users ask how to start, reopen, reset and delete one (two issues), and deleting files by hand breaks the timeline. Applies: yes; the page needs a project that owns its blocks and can be reset.
+
+### 10.2 When rendering happens
+6. **Render one piece and judge it, or lay out everything and render?** One run is one take; it is shown joined to its neighbours and then added, deleted or dismissed. Composing never renders. Applies: yes, as a choice of how the page is worked. This pack renders a whole take and the cache makes the unchanged pieces free, and `solo` renders one; both ways of working are open.
+7. **Where do earlier takes of a piece live?** As files beside the take, for good; a join's menu lists every take made for it and swaps between them. Applies: yes. Here an earlier take is in the cache only until the cache fills.
+8. **What is shown while it renders?** The sampler's picture on the take's own timeline, with a player bar. Applies: yes, for the page.
+9. **The timeline was edited while a take rendered.** They ask: put the cut back, or keep yours. Before that it was reset without asking. Applies: yes, if the page can be edited during a render.
+10. **Can the whole timeline be made again with other references, another model or another size?** No; it is an open request, with others for unattended runs. Applies: no, this pack does it by nature (every piece is drawn from the take's settings).
+
+### 10.3 Time
+11. **Which lengths are possible, and how is that shown?** A snap switch, tick marks on the frames a cut may land on, and refusals that name the nearest frames that work. Applies: yes (17k+5 here too).
+12. **What does a length mean?** Their duration includes the frames carried over, so "10 seconds" gives 7.42 new; a user asked for it to mean new footage, and it cannot on their route. Applies: yes for bridges: a bridge's length here includes the frames it shares with its shots. A shot's length is what is shown.
+13. **Where will the next piece land?** A band on the ruler, and the length is fitted to the gap it lands in. Applies: yes; here a gap between two shots is a bridge and its length moves in steps of 17.
+14. **Does the scale follow the content?** It did (fit to width) and was replaced: the scale is the user's and holds still, zoom is continuous and anchored at the pointer, edge handles keep one size and are withdrawn when a block is too narrow to aim at. Applies: yes.
+15. **How are numbers shown?** Seconds to two decimals everywhere, so two readouts can be compared. Applies: yes.
+
+### 10.4 Changing the cut
+16. **Move in order, or move in time?** Two gestures, because the outcomes differ: plain drag changes which clip plays next, ctrl-drag only when this one plays. Applies: yes, and it costs more here: a moved piece renders again (its seed if it has none of its own, its stretch of a song or a reference video).
+17. **What happens to everything after a deleted block?** First it slid left; now the block leaves empty space of its own length and nothing moves. Applies: yes.
+18. **What happens to something that pointed at a deleted block?** It is cleared and the screen says so; it never jumps to another block. Applies: yes (pins, a sound that starts on a shot, a bar's end).
+19. **Can a finished clip be trimmed or split without rendering?** Yes: a clip is a file and a cut is a play range, so cutting off a bad ending and continuing from the good part is free. Applies: partly. Here a shorter shot is another shot. A bridge can already leave its shot early in steps of 17 frames (the re-made frames, data route only); nothing lets a shot be entered late.
+20. **Empty space.** A first-class thing: where a generation lands, and what a deleted clip leaves. Users asked for a way to generate between two clips without a trick. Applies: yes, and simpler here (a new shot between two shots).
+21. **Undo.** Comfy's undo does not see changes a widget makes, so every edit nudges it; what a result preview shows is kept out of undo and out of the workflow. Applies: only if the page lives inside Comfy's canvas.
+
+### 10.5 Joins
+22. **Is a join real, and is it good?** Two separate things in two places: colour on the strip says a join is derived from the clips' own records; a measured verdict (the motion step across the join against the clip's usual step) says how it looks. The verdict is distinctly theirs. Applies: yes. Here the log prints, for every join, how far the shared frames differ; nothing is shown on a screen.
+23. **Two renderings of one moment.** Their level lock and crossfade exist for joins where the same frames were drawn twice, and are off where the neighbour's own latents are held, having been measured to add flicker there. Applies: mostly no; a masked bridge here holds the shot's own latents, and bridge colour easing is this pack's answer to the brightness step.
+24. **The decoder's edge.** A file's last frames are decoded with nothing after them and do not quite match the same latents decoded mid-file; they moved the handover one latent step. Applies: yes in principle (a shot's shared frames and its bridge's are decoded apart); not measured here.
+25. **A click at a cut.** A 5 ms taper each side where no crossfade covers a join. Applies: yes; here a hard cut is a plain cut in the sound. Not listened to.
+26. **A loop.** The wrap is a join like any other and one word in the text. Applies: a want this pack does not serve.
+
+### 10.6 The second pass
+27. **Upscale piece by piece or all at once?** All at once, in overlapping windows, because pieces refined apart invent fine detail differently on each side of a join. Applies: yes, as a thing to look at. Here each piece is upscaled apart, a bridge holding its shots' upscaled frames. Whether detail carries across a join is a visual judgement and the owner's.
+28. **The upscaler along time.** It must work in chunks or it invents detail. Applies: already so here.
+
+### 10.7 What their users ask for
+Evidence of wants, each against this pack:
+```
+a frame of an earlier clip as a reference, grabbed from the timeline   three issues; here only {still} (shot 1's middle frame),
+                                                                       the keystone and places: any frame of any piece is not served
+who speaks each line                                                   words only here; a speaker picked per line is a page intent
+a full song locked to the timeline                                     served (copy audio)
+the same look and voice held along a long video                        served by design (no chain)
+make it all again with new references                                  served by design
+a seed per clip, several takes to choose from                          served (seed, take N, arms and seeds)
+show where a continuation reaches back to                              the frame labels show it; the page could
+a length that means new footage                                        item 12
+start, reopen, reset a project                                         item 5
+memory on a long upscale                                               bounded here (one piece at a time)
+```
