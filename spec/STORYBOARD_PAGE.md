@@ -313,3 +313,52 @@ a length that means new footage                                        item 12
 start, reopen, reset a project                                         item 5
 memory on a long upscale                                               bounded here (one piece at a time)
 ```
+
+## 11. How the page is worked (decided with the owner, 12-14)
+1. **Two ways to render.** "Render this block" and "Render what needs it". Every block shows its state: rendered, needs rendering, rendering. A block can be watched on its own. (A piece is a plain H3 render kept on disk as its raw result; a block already in the cache is shown by decoding it, with no rendering.)
+2. **A block keeps its takes for good,** inside the project, outside the cache's housekeeping. Flip between them on the block and pick one; picking another re-renders only the joins either side.
+3. **A block has its own seed from the moment it is made,** so its place in the order no longer decides its roll. A move then changes a block only for the reasons that are real, and the page says which before the drop: it moved under a song, a rolling sound, a reference video, a lock or an edit (another stretch of it); it moved into or out of first place (shot 1 has no lead-in); shot 1 changed under a keystone or a still; a bridge always follows its two shots.
+4. **A new length is a new shot.** Dragging an edge marks the block as needing rendering and keeps its current take in its list. No trimming of finished footage. This is how H3 works and is not worked around.
+5. **Order or time.** With no song or reference video on the timeline, blocks sit in order and deleting one closes the space. With one, blocks sit in time against it and a deleted block leaves its space, flagged to fill or close. Whenever something is filled in or moved by the page, it has to be plain on screen why.
+6. **Editing during a render is free.** A render works from what was queued; a block changed meanwhile is marked as needing rendering when it finishes. Nothing is asked.
+
+## 12. The buckets (proposed 12-14, for the owner to correct)
+Every item of section 7 in one of four places.
+
+**H3's own: surfaced, not policed.** The page puts it in front of H3; what the words tell H3 to do with it is the user's.
+```
+the words: the scene, each block's action, dialogue, lyrics, camera, look, weather, mood
+pictures, videos and sounds as references, and what each is for
+nine pictures, three videos, three sounds a block; lengths in steps, 15 s at most
+a picture locked on a frame, a clip locked on frames, a sound steered from a frame
+the model and its kind, LoRAs, steps, sampler, shifts, size
+RefMods; the upscale pass; a structure lock; an edit with a mask (other packs' and Comfy's own)
+```
+**Ours, on the simple surface.** What someone meets without asking.
+```
+a shot; a join that is a cut or a flow
+the scene written once, and an action per block
+a card for a person or a place, described once; a place from a picture or drawn by H3
+which cards are in which blocks
+takes per block; render this block; render what needs it; a block's state
+a song she sings (the recording copied, lyrics on the blocks); music under the scene (mixed)
+what a block will be sent, one click away
+a project
+```
+**Ours, only when asked for.** Behind a block's or a join's drawer, or a lane that appears when used.
+```
+how much a flow holds of each shot (5 or 22, per side); a flow that cuts on one side;
+  how a flow holds (the shots' own frames, or guides); colour easing
+the same opening on a shot (keystone); a frame of shot 1 as a picture (the still)
+a sound that rolls along as a reference; level changes and stops in a mix; a recording copied from a later shot
+one seed for a stretch; a block's seed
+the footage lane: a long video remade stretch by stretch, carrying on from a clip
+comparing settings side by side (arms, slots)
+lead-in; how hard a pin holds; frame labels; plan only; the file's volume
+```
+**Ours, never shown.** The page or the engine does it and says nothing.
+```
+tag numbers per block; where the action goes in the scene's words; the lines written from a card
+carrying a card from block to block; a seed per block; snapping lengths (shown as ticks);
+lengths too short for their joins (shown as a refusal on the block); the cache
+```
