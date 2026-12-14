@@ -89,7 +89,7 @@ leaves a placeholder, an empty section or a half-built line in what H3 receives.
    retention_analysis line, with the subject and picture numbers worked out for that piece. {zara} in the words
    is that person's subject tag. "is:" is what follows "<Subject N> is"; the pictures are named at its end, or
    where it says <Picture> ("is: the woman from the sheet <Picture>"). "keep:" is what is preserved; left off =
-   as shown in the pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
+   a person's appearance and clothing, a thing's appearance, a place as shown in its pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
    A variant (zara.soaked) takes zara's place while it is on, one variant at a time; -zara.soaked gives her
    back, and so does naming zara again. It uses zara's pictures, words, keep and voice where it gives none.
    A look is words: they go where {look} is in the prompt, or after the piece's own text. A soundscape's words
@@ -586,7 +586,10 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             card_keeps += [x if x[-1] in ".!?" else x + "." for x in whole(kept)[:-1]]
             line = whole(kept)[-1]
         elif shown or kept:
-            what = (kept.replace("<Picture>", shown) if "<Picture>" in kept else kept + (f" from {shown}" if shown else "")) if kept else f"as shown in {shown}"
+            # nothing typed: a person keeps their appearance and clothing and a thing its appearance, not everything
+            # in the picture (the room a person was photographed in would come along); a place is the whole picture
+            unsaid = {"person": f"appearance and clothing from {shown}", "thing": f"appearance from {shown}"}.get(c["kind"], f"as shown in {shown}")
+            what = (kept.replace("<Picture>", shown) if "<Picture>" in kept else kept + (f" from {shown}" if shown else "")) if kept else unsaid
             line = f"<Subject {k}> (throughout [Shot 1]): fully_preserved - {what}"
         else:
             line = ""

@@ -132,7 +132,7 @@ music score: slow solo piano, sparse
 ```
 - `person` / `place` / `thing` and a name, then the pictures it is made of, by the loader's numbers. A thing is a prop, an animal, a creature; with no picture, its `is:` words are all it is, repeated the same in every piece it is on
 - `is:` what it is. The node writes `<Subject 1> is a woman of 34 in a red coat in <Picture 1> and <Picture 2>.` Write `<Picture>` in the sentence to say where the pictures are named (`is: the woman from the sheet <Picture>`)
-- `keep:` what H3 preserves from the pictures. Left off: as shown in them
+- `keep:` what H3 preserves from the pictures. Left off: a person's appearance and clothing, a thing's appearance, a place as shown (so the room a person was photographed in doesn't come along with them)
 - `look` and a name, then words. They are added to every piece the look is on: where `{look}` is in the prompt, or after the piece's own words
 - `soundscape` and a name, then words: what the place sounds like, with no voices in it. They go where `{soundscape}` is in the prompt, or under `overall_soundscape:` (made at the end if the prompt has none)
 - `music` and a name, then words: a score laid over the scene. Where `{music}` is, or under `non_diegetic_music:`. `{music}` with no music on is `N/A`, H3's word for none

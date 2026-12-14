@@ -117,10 +117,11 @@
   const quietOn = (b) => P.quiet !== false && b.quiet !== false;
   const listed = (xs) => xs.reduce((t, x, i) => t + (i ? (i === xs.length - 1 ? " and " : ", ") : "") + x, "");
   const mouths = (ppl) => (ppl.length === 1 ? `{${ppl[0].name}}'s mouth stays closed` : `${listed(ppl.map((p) => `{${p.name}}`))} keep their mouths closed`);
-  function sendable(b, cards) {
-    const text = b.text || "", rx = nameRx(cards), order = [];
+  // info, when given, is told which cards on the block its words never name: info.unnamed
+  function sendable(b, cards, info) {
+    const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=${rx.source})`, "gi");   // "the guitar" is sent as the tag alone
-    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => `{${n.toLowerCase()}}`) : t);
+    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
     const qs = quotes(b, cards), quiet = quietOn(b), spoke = new Set();
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
     const seg = (from, to) => {
@@ -133,7 +134,7 @@
       at = q.z;
       if (!q.speech) { out += lead + text.slice(q.a, q.z); return; }
       if (q.who) {
-        spoke.add(q.who);
+        spoke.add(q.who); seen.add(q.who.name);
         if (!order.includes(q.who)) order.push(q.who);
         const me = `{${q.who.name}}`, sk = ` (S${order.indexOf(q.who) + 1})`;
         const cut = Math.max(...[".", "!", "?", "\n"].map((ch) => lead.lastIndexOf(ch))) + 1;
@@ -154,6 +155,12 @@
       else { const m = /[.!?](?=\s|$)/.exec(tail); if (m) stop = [q.z + m.index + 1, words]; }
     });
     out = (out + seg(at, text.length)).trim();
+    // a card that is on the block and never named in its words: H3 is handed it and told nothing about it. A place
+    // can only mean one thing, so the block is told it is set there; a person or a thing is flagged under the box
+    const unnamed = [...new Set(cards.filter((c) => !isWords(c)).map(baseOf))].filter((c) => !seen.has(c.name));
+    const places = unnamed.filter((c) => c.kind === "place");
+    if (places.length) out = `The scene is set in ${listed(places.map((c) => `{${c.name}}`))}.` + (out ? " " + out : "");
+    if (info) info.unnamed = unnamed;
     if (quiet) {   // who keeps quiet: everyone in a block with no spoken line, the others in one with
       const ppl = people(cards), any = qs.some((q) => q.speech), unsure = qs.some((q) => q.speech && !q.who);
       const hush = !any ? (ppl.length ? mouths(ppl) + "; no one speaks." : "No one speaks.") + " No dialogue, narration or voice of any kind is heard."
@@ -541,7 +548,11 @@
     const paint = () => {
       back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
       list.textContent = "";
-      const ppl = people(cards);
+      const ppl = people(cards), info = {};
+      sendable(b, cards, info);
+      const lost = info.unnamed.filter((c) => c.kind !== "place"), set = info.unnamed.filter((c) => c.kind === "place");
+      if (lost.length) list.append(el("div", { class: "sm warn", text: `${listed(lost.map((c) => c.name))} ${lost.length > 1 ? "are" : "is"} on this ${b.kind ? "join" : "shot"} but your words don't say ${lost.length > 1 ? "their names" : "the name"}, so H3 isn't told which part ${lost.length > 1 ? "they play" : "it plays"}. Write ${lost.map((c) => "“" + c.name + "”").join(", ")} where you mean ${lost.length > 1 ? "them" : "it"}.` }));
+      if (set.length) list.append(el("div", { class: "sm dim", text: `${listed(set.map((c) => c.name))} isn't named in your words, so H3 is told the scene is set there.` }));
       if (P.quiet !== false) {   // what the page adds so nobody talks who shouldn't; said here, switched off here
         const any = quotes(b, cards).some((q) => q.speech), tick = el("input", { type: "checkbox" });
         tick.checked = b.quiet !== false; tick.onchange = () => edit(() => { b.quiet = tick.checked; });
