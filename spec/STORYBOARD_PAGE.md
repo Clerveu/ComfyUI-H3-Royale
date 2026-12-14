@@ -474,5 +474,32 @@ What his first shots turned up, decided with him and built the same day.
 - **A heading never goes out blank (the owner, 12-14).** One of H3's six section headings with nothing under it is left out of what a piece is sent (in the language layer, so it holds for hand-written prompts too). Seen in the quiet tests: with `retention_analysis:` sent bare, the babble had the word "retention" in it; with the heading removed or filled it did not. Removing it did not stop the talking.
 - **The quiet tests (12-14, the owner's thumbs; runs named "Quiet test N" and "Quiet fix A/B/C").** Idle or soundless action talks; an action that makes its own sound was quiet 12 of 12; on the couch (person and room from pictures) any plain rewrite that says she is silent in the shot's own words was quiet 15 of 15, and "She does not speak." talked 3 of 3; in the office (a man in words only, no pictures) the same rewrites were quiet 2 of 15. Vague soundscapes did nothing. Two scenes, not a rule. The page's mouth-closed sentence alone did not hold in any of them.
 - **After the quiet tests (the owner, 12-14).** The mouth-closed sentence is off by default (a film can switch it on in Whole film); "She stops talking." after a spoken line stays, always. A summary that would hold only the job label is left out, heading and all ("a dead header"). His three prompts that stayed quiet had neither the lone summary nor the mouth-closed sentence, and said it in the shot's own words ("sits quietly", "sits silently"). No ages on people in examples or test prompts: that was an instruction for the implementer's adaptation work, not for this pack.
+- **The result (the owner's thumbs, 12-14, "Quiet fix E"):** the office lines that had talked were quiet on 11 of 12 once the lone summary heading and the mouth-closed sentence were gone. His words: fewer words and no extra header sections.
 - **Still open:** a card on a join by itself (someone who arrives during a flow); a spoken line by someone not on the shot; whether a line fits its shot's length.
 - Not rendered by the reviewer: any of the above. The owner's couch shot is the test of the quiet sentences.
+
+## 18. To do: outside the current window (started 12-14)
+Things the page will need that are not being worked on now. Added to as they come up; nothing here is decided beyond the line it sits on.
+
+**Sound files and videos have no surface yet** (the owner, 12-14). The language has all of it; the page has only a voice on a person.
+- A place in the bin for sound files and for videos: add, hear or watch, name.
+- The three ways of using a sound, each as its own obvious thing: the recording is the take's sound and the picture is drawn to it (copy, as the music videos do); laid under the scene's own sound (mix); handed to H3 as a reference (today only a person's voice does this).
+- A video as a reference: a motion reference ("move like this"), a character swap on a video that is handed in. Possibly as ready-made templates; how these are categorised is to be discussed with the owner.
+- The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15.
+
+**From section 15's second wave, not started**
+- Places H3 draws, and the two ways of using any place (that exact framing, or somewhere to stage shots in).
+- Pictures locked on frames (pins) as markers on a shot.
+- Comparing settings side by side from the page.
+- The music video page rebuilt around this one.
+
+**Found in use, not built**
+- A card on a join by itself (someone who arrives during a flow).
+- A spoken line by someone who is not on the shot (an offscreen voice).
+- Whether a spoken line fits its shot's length.
+- A move saying what it will change before the drop (11.3); order or time once a song is on the timeline (11.5).
+- Rendering a flow join, "render this block" with the keystone on, picking an older take and Stop have not been tried on a real film by the reviewer.
+
+**Small**
+- Three older lines in the guides still put an age on a person ("the 30 year old woman in <Picture 1>").
+- The box's tooltip shows the last example edits after the next Comfy restart.
