@@ -3,8 +3,8 @@
 The working document for a visual front end to the storyboard engine: what it is for, the shape agreed so far, and what has to be established before anything is built. Started 12-14-2026.
 
 ## 0. Status
-- **Stage:** broad shape agreed with the owner (sections 2 to 5); the engine audited (sections 6 to 8). Nothing built.
-- **Next step:** section 9, with the owner. Section 7 is the inventory to build against; 7.12 lists what was found and not changed.
+- **Stage:** everything needed for the first build is decided (sections 11 to 15). Nothing built.
+- **Next step:** the first build, section 15. Section 7 is the inventory to build against; 7.12 lists what was found and not changed. Section 9 is the older outline and is replaced by 11 to 15.
 - **No backward compatibility.** Nothing here has been deployed or finished; everything so far is development. The storyboard text language, the node's fields, the piece and its data form, the cache, the music video page: any of it may change or go. No translators, no old forms kept working.
 - **Rearchitecting is open.** If the text language is not the right thing for the engine to be driven by, it changes.
 - **What a refactor means here (the owner, 12-14).** Not the engine: how shots are drawn, joined and cached stays. What is open is the scripting language: what is tracked as a variable, how a thing is defined once and swapped in and out, how modular it is.
@@ -392,4 +392,37 @@ She climbs out of the water.
 4. **Looks.** Named words, on over a stretch and off again.
 5. **Carrying.** What is on stays on until a line takes it off.
 6. **Page and text are the same film.** The page writes this text and opens it. What has no written form (a block's earlier takes) lives in the project only.
-7. **The numbered description lines go.** To be brought in line when this is built: `STORYBOARD_GUIDE.md`, `STORYBOARD_EXAMPLE.md`, the cheat sheet, `AGENTS.md`, `docs/`, the box's tooltip, the music video page (it writes the old form), the owner's two saved templates (a copy kept first), and the storyboard parts of the implementer's skills (h3, musicvideo), which are edited only on the owner's word.
+7. **The numbered description lines go.** To be brought in line when this is built: `STORYBOARD_GUIDE.md`, `STORYBOARD_EXAMPLE.md`, the cheat sheet, `AGENTS.md`, `docs/`, the box's tooltip, the music video page (it writes the old form), the owner's two saved templates (a copy kept first), and the storyboard parts of the implementer's skills (h3, musicvideo: five files), which the owner has said to bring in line in the same go (12-14).
+
+## 14. The first screen (decided with the owner, 12-14)
+- **Its own site on the user's Comfy,** not something in the canvas. Someone whose agent installed it could use it without knowing Comfy exists. **Everything a person needs to do is done through the page;** it need not all be in front of them.
+- **Tactile.** Things are objects with a place: dragged, dropped, stretched, and shown where they act and over what. The owner asked for this by name.
+- **The owner judges by using, not by reading.** After the first build the screen is settled by him using it and reporting friction.
+1. **Layout:** the bin on the left (cards: people, places, sounds, looks), the viewer in the centre, a panel on the right for whatever is selected (a shot, a join, a card), the timeline along the bottom. A blank project is an empty bin with its four add buttons, an empty timeline with "+ shot", and nothing else.
+2. **A basic shot** shows its length and a box for what happens. Everything else is behind "more".
+3. **The scene's words** are hidden until wanted. With none, a shot's words are the whole prompt; with some, each shot's words slot into them. The page writes only the lines cards require; the rest of the prompt's structure is the user's, and a scene can start from a saved text.
+4. **This film's settings** (model, size, steps, LoRAs and the rest of the box's panel): one set per film, on a sub-page of this site, complete: every setting can be changed there and a set can be saved and loaded as a template there. A new project starts from a saved template or from the last run. Nobody is sent to the node to do any of it (the music video page did that, and it was half-baked).
+5. **The second shot** joins with a flow by default. A chip on the join switches cut and flow; its drawer holds the rest.
+6. **Timeline handling:** nothing moves on its own; ticks show where an edge can land; click selects, shift-click selects several, drag moves, Delete, Ctrl+Z, wheel zooms, Space plays; the zoom stays where it is put and never refits.
+7. **A card goes onto shots by dragging it** from the bin onto a shot. It shows as a bar in a lane under the timeline; the bar's ends drag to stretch it over more shots. A lane exists once a card of its kind does.
+8. **The viewer** plays the selected block's picked take; "Play film" plays everything rendered so far in order; a block not yet rendered shows its words and its cards' pictures.
+
+## 15. The first build
+In one go:
+```
+the language of section 13 (cards by name, variants, looks, carrying), in the language layer in front of the engine
+the page of section 14 with: shots, joins, scene words, people and places from the user's own pictures,
+  both render buttons, a state on every block, takes per block kept for good, "what this block is sent", projects,
+  the settings sub-page with templates
+every document, template and skill of section 13 item 7 brought in line
+the music video page changed only enough to write the new language
+```
+After the owner has used that: sounds and the two song recipes, looks on the timeline, places H3 draws (two sources, two ways of use), pictures locked on frames, the footage lane, comparing settings, the music video page folded in.
+
+Plumbing calls already made (not the owner's to decide):
+- The engine (how shots are drawn, joined and cached) is not touched. The language layer in front of it is what changes.
+- The project is the master and is stored as data; the page writes the storyboard text from it and can read text back in.
+- Every block has an id and its own seed from creation; every hidden thing is a stored value, never implied, so a control can be surfaced later without changing how anything works.
+- Take-wide settings are kept in one place and not shown as per block until the engine takes them per block (7.10 lists which are cheap).
+- Needed around the engine, small: a block's takes held outside the cache's housekeeping; a block shown on its own (a solo run of cached pieces decodes without rendering); every piece's sent words handed back by a plan-only run (finding 6).
+- The settings sub-page is drawn from the same field list the box's panel is (Comfy's own description of the box carries it).
