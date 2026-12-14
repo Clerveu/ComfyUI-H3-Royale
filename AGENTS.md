@@ -354,6 +354,8 @@ that exact seed.
 - `royale_fields.py` is the one list of the node's settings: the panel, the defaults and the API all come from it.
 - After changing the node's inputs, `python workflows/make.py <comfy>` writes the shipped workflow again from what
   Comfy says about the node.
-- `spec/STORYBOARD_PAGE.md` is the working document for a visual storyboard page that is not built yet: what it is
-  for, and (sections 6 to 8) an inventory of every mechanic in the engine with its scope, how it is set today and
-  what was found. Development notes, not a guide to using the pack.
+- The storyboard page is `/h3royale/storyboard` (`royale_page/storyboard.html`, `sb.js`; its routes are the
+  `/h3royale/sb/...` ones in `royale_server.py`): a film as shots, joins and cards on a timeline, written out as
+  storyboard text for the Royale node. `spec/STORYBOARD_PAGE.md` is its working document: what was decided, an
+  inventory of every mechanic in the engine (sections 6 to 8), and how the first build works (section 16).
+  Development notes, not a guide to using the pack.

@@ -3,8 +3,8 @@
 The working document for a visual front end to the storyboard engine: what it is for, the shape agreed so far, and what has to be established before anything is built. Started 12-14-2026.
 
 ## 0. Status
-- **Stage:** everything needed for the first build is decided (sections 11 to 15). Nothing built.
-- **Next step:** the first build, section 15. Section 7 is the inventory to build against; 7.12 lists what was found and not changed. Section 9 is the older outline and is replaced by 11 to 15.
+- **Stage:** the first build is in (12-14, section 16): the card language, the page at `/h3royale/storyboard`, the documents, templates and skills in line.
+- **Next step:** the owner uses it and reports friction; the second wave of section 15 follows from that. Section 7 is the inventory; 7.12 lists what was found and not changed. Section 9 is the older outline and is replaced by 11 to 15.
 - **No backward compatibility.** Nothing here has been deployed or finished; everything so far is development. The storyboard text language, the node's fields, the piece and its data form, the cache, the music video page: any of it may change or go. No translators, no old forms kept working.
 - **Rearchitecting is open.** If the text language is not the right thing for the engine to be driven by, it changes.
 - **What a refactor means here (the owner, 12-14).** Not the engine: how shots are drawn, joined and cached stays. What is open is the scripting language: what is tracked as a variable, how a thing is defined once and swapped in and out, how modular it is.
@@ -426,3 +426,35 @@ Plumbing calls already made (not the owner's to decide):
 - Take-wide settings are kept in one place and not shown as per block until the engine takes them per block (7.10 lists which are cheap).
 - Needed around the engine, small: a block's takes held outside the cache's housekeeping; a block shown on its own (a solo run of cached pieces decodes without rendering); every piece's sent words handed back by a plan-only run (finding 6).
 - The settings sub-page is drawn from the same field list the box's panel is (Comfy's own description of the box carries it).
+
+## 16. The first build, as built (12-14)
+What is there, and where a call was made while building. `storyboard.py`'s docstring (4) is the language's reference; `royale_server.py`'s header lists the page's routes.
+
+**The language**
+```
+person / place NAME: image N, M     is: ...   keep: ...   voice: audio N (person)
+look NAME: words                     where {look} is in the prompt, or after the piece's own words
+sound / song / video NAME: audio N / video N      is: and keep: are its own lines, <Audio> / <Video> for its tag
+> 5s zara, pier, night               names on the marker's own line, commas between; the words start on the next line
+{zara}                               her subject tag in that piece
+zara.soaked                          a variant: one at a time; -zara.soaked or zara again gives her back
+start:                               with nothing after it: none of the numbered media to begin with
+```
+- A card's pictures and sounds are handed over only where the card is on. Anything on no card goes by number as before.
+- "is:" is what follows "<Subject N> is"; a line that begins with its own `<Subject ...>` is sent as typed, once per picture (how the music video page and the implementer's 20-picture film keep fixed subject numbers).
+- The numbered description lines still read (old run folders are re-queued from the results page); nothing writes them any more.
+- Checked as numbers: the classroom example (19 pieces), the owner's saved music video film (23 pieces), the implementer's example builder (38 pieces) and the two saved templates (3 pieces each) come out piece for piece identical in the card form.
+
+**The page**
+- The project is one file in Comfy's user folder (`h3_storyboard/<id>.json`): cards, card bars (a card, from shot, to shot), shots each with the join to the next shot, takes and picks per block, the film's settings, the scene's words.
+- The page writes the text (`compile` in `sb.js`), asks the pack what each piece would be sent (`/h3royale/sb/plan`, nothing rendered) after every change, and names each block's state from that: a block is rendered when its picked take was made from exactly what it would be sent now (words, pictures, length, seed, the settings that change a piece; a join also from its two shots; a shot after the first also from shot 1 when the keystone or a still is in play).
+- A person's or place's name typed in a block's words becomes its tag (`zara` -> `{zara}`) when the card is on that block.
+- Render this block is a solo run; with the keystone or a still in play it is a short storyboard of shot 1 and the block instead, because a solo run leaves those out (7.12, 3). Render what needs it is the whole film; the cache does the rest.
+- After a run, each piece's stretch of the take is cut out and kept as the block's take (`<Comfy>/user/h3_royale_storyboard/<project>/`), the film too, and the pieces' cache names are added to `held.txt` in the piece cache, which housekeeping skips. A take remembers the seed, length and words it was made from; picking it puts those back.
+- New take gives a block a new seed and keeps the takes it has.
+- The settings page is drawn from the box's own field list; the page sets name, seed, arms, seeds per arm, mode and shots itself, and leaves off what every block says for itself (shot and bridge seconds, bridge hold, same seed). Pins, the source video, the lock and places are plain boxes there until their lanes exist.
+- Text: shown, copied, and opened back in (`/h3royale/sb/read`); pictures stay with cards of the same name.
+
+**Not in this build** (section 15's second wave, unchanged): sounds and songs in the bin, looks' own controls, places H3 draws and the two ways of using a place, pictures locked on frames, the footage lane, comparing settings, the music video page folded in. Order-or-time (11.5) has no song lane to act on yet. A move does not yet say before the drop what it will change (11.3); the block's state says it after.
+
+**Tested / not tested.** Headless on the owner's Comfy: blank film, shots, cards and variants, bars and stretching, multi-select drop, cut and flow, what a shot is sent, text out and back in, length by the edge, move, delete, undo, settings change, saved settings save / load / delete. Two short renders (1.6 s shots of the test subject): render this shot, then render what needs it (shot 1 back from the cache, takes and film kept and served). Not rendered: a flow join, the keystone path of render this block, picking an older take, Stop.
