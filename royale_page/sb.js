@@ -10,6 +10,8 @@
   const KINDS = [["person", "People"], ["place", "Places"], ["look", "Looks"]];
   // settings the page sets itself on every run, so they aren't on its settings page
   const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
+  // not on the settings page: the page's own, and what every block says for itself (length, hold, seed)
+  const HIDE = new Set([...OWN, "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed"]);
   // settings that change no piece (so a block rendered before stays rendered)
   const FREE = new Set([...OWN, "sound", "volume", "frame_labels", "bridge_color"]);
 
@@ -517,6 +519,12 @@
     box.append(el("h3", { text: c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
     if (sel.type === "use") box.append(el("div", { class: "row", style: "margin:6px 0" }, el("button", { text: "Take it off these shots", onclick: removeSelected })));
     const nm = field(c, "name", "input", { type: "text", live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
+    nm.onblur = () => {
+      const taken = (n) => !n || n.length < 2 || P.cards.some((x) => x !== c && x.name === n && (x.of || null) === (c.of || null));
+      if (!taken(c.name)) return;
+      let k = 2, base = c.name.length < 2 ? c.kind : c.name; while (taken(base + k)) k++;
+      c.name = base + k; changed(); draw();
+    };
     box.append(el("div", { class: "lab", text: "Name (one word; write it in a shot's words to mean " + (c.kind === "look" ? "nothing: a look is just on or off)" : "this " + c.kind + ")") }), nm);
     if (c.kind === "look") {
       box.append(el("div", { class: "lab", text: "The words it adds to every shot it is on" }), field(c, "is", "textarea", { placeholder: "cold blue light, wet boards, handheld" }));
@@ -583,7 +591,7 @@
       else opt.solo = ref;
     }
     const C = compile(opt);
-    const S = Object.assign({}, P.settings, { name: P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: "", mode: "run", shots: 1 });
+    const S = Object.assign({}, P.settings, { name: P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: "", mode: "run", shots: 1, same_seed: false });
     const words = { prompt: C.prompt, storyboard: C.storyboard };
     const G = {
       "10": { class_type: "H3RoyaleWords", inputs: { words } },
@@ -796,7 +804,7 @@
       t.onchange = () => { if (f.t === "arms") return set(f.key, t.value); try { set(f.key, JSON.parse(t.value || "null") ?? f.default); t.classList.remove("bad"); } catch (e) { t.classList.add("bad"); say("That isn't valid: " + e.message, true); } }; return t; };
     const shown = (f) => Object.entries(f.when || {}).every(([k, v]) => S[k] === v) && !Object.entries(f.unless || {}).some(([k, v]) => S[k] === v);
     for (const [g, title] of pn.groups) {
-      const fs = pn.fields.filter((f) => f.group === g && !OWN.has(f.key) && shown(f));
+      const fs = pn.fields.filter((f) => f.group === g && !HIDE.has(f.key) && shown(f));
       if (!fs.length) continue;
       const box = el("div", { class: "sgrp" }, el("h4", { text: title }));
       for (const f of fs) {
