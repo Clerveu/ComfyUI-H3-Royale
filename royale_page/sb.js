@@ -158,7 +158,8 @@
       if (!q.who) return;   // who stops isn't known
       const words = q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
       const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
-      if (!rest.trim() || /^\s+[A-Z"“{]/.test(rest)) { out += " " + words; at = q.z + dots; }
+      const fresh = /^\s+[A-Z"“{]/.test(rest) || (rx && new RegExp(`^\\s+(?:${rx.source})`, "i").test(rest));   // a new sentence, or a card's name opening one
+      if (!rest.trim() || fresh) { out += " " + words; at = q.z + dots; }
       else { const m = /[.!?](?=\s|$)/.exec(tail); if (m) stop = [q.z + m.index + 1, words]; }
     });
     out = (out + seg(at, text.length)).trim();
