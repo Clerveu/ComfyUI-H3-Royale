@@ -97,7 +97,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    go where {soundscape} is, or under overall_soundscape: (made at the end if the prompt has none); music's go
    where {music} is, or under non_diegetic_music:. {music} with no music on is "N/A", H3's word for none.
    {task} in the prompt is the kind of job from what the piece is handed: [reference generation], with
-   "+ audio reference" where a voice goes along; nothing where the piece is handed nothing.
+   "+ audio reference" where a voice goes along; nothing where the piece is handed nothing, and nothing where
+   {task} is all its line has (the label alone says nothing to H3).
    A person's voice is a loader sound that goes along in the pieces where that person speaks: where the words
    give them a speaker label ahead of a line ({zara} (S1) says, <d>[English] Hi.</d>). There the node hands the
    sample over, writes its definition and retention lines, and puts "<Subject 1>'s voice is the voice in
@@ -570,7 +571,9 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     spoken = [c for c in cards if c.get("speaks") and refs and c["voice"] in refs["audio"]]   # their voices go along
     if "{task}" in text:   # the kind of job, in H3's own words, from what this piece is handed
         task = ["reference generation"] * bool(have) + ["audio reference"] * bool(spoken)
-        text = _fill_beat(text, f"[{' + '.join(task)}]" if task else "", "{task}")
+        # the label alone says nothing (the owner, 12-14: a dead heading): it is written only ahead of other words
+        alone = re.search(r"(?m)^[ \t]*\{task\}[ \t]*$", text)
+        text = _fill_beat(text, f"[{' + '.join(task)}]" if task and not alone else "", "{task}")
     if "{soundscape}" in text:
         text = _fill_beat(text, said["soundscape"], "{soundscape}")
         said["soundscape"] = ""
