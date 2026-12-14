@@ -78,7 +78,9 @@
   // they stand as a sentence of their own; not when a writing word does (writes "EXIT" on the door). What the page
   // decided is tinted in the box as it is typed, and a block's own say-so (b.said, by the quoted words) overrules it.
   const SAY = /\b(says?|said|asks?|asked|repl(?:y|ies|ied)|answers?|shouts?|yells?|whispers?|mutters?|murmurs?|mumbles?|calls(?: out)?|cries|screams?|sings?|adds?|continues?|announces?|declares?|exclaims?|tells?|states?|repeats?|snaps?|growls?|stammers?|begs?|pleads?|greets?|responds?|speaks?|laughs?|sighs?|groans?|chants?|recites?)\b/i;
-  const NOT = /\b(writes?|written|wrote|writing|reads?|sign|signs|label(?:led|ed|s)?|titled?|called|named|spell(?:s|ed)?|letters?|lettering|text|caption|banner|poster|printed|engraved|painted|carved|tattoo(?:ed)?|logo|headline|nickname(?:d)?)\b/i;
+  const NOT = /\b(writes?|written|wrote|writing|reads?|label(?:led|ed)|titled|called|named|spell(?:s|ed)?|printed|engraved|painted|carved|tattooed|nicknamed)\b/i;
+  // a thing that carries words: what it "says" is writing, unless someone is named between it and the quote
+  const THING = /\b(signs?|labels?|title|letters?|lettering|text|caption|banner|poster|placard|note|card|screen|tattoo|logo|headline|nickname|subtitle|graffiti)\b/i;
   const lastOf = (rx, t) => { let i = -1, x; const r = new RegExp(rx.source, "gi"); while ((x = r.exec(t))) i = x.index; return i; };
   const baseOf = (c) => (c.of ? cardOf(c.of) || c : c);
   function people(cards) { const out = []; for (const c of cards) if (c.kind === "person" && !out.includes(baseOf(c))) out.push(baseOf(c)); return out; }
@@ -89,7 +91,9 @@
       const inner = (m[1] || m[2]).trim(), a = m.index, z = a + m[0].length, before = text.slice(prev, a);
       const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
       const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
-      const say = lastOf(SAY, lead), not = lastOf(NOT, lead), o = (b.said || {})[inner] || {};
+      const say = lastOf(SAY, lead), thing = lastOf(THING, lead), o = (b.said || {})[inner] || {};
+      const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + p.name).join("")})\\b`, "i");
+      const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) ? lead.length : -1);
       const speech = o.speech != null ? o.speech : say > not || (say < 0 && not < 0 && (!lead.trim() || SAY.test(after)));
       let who = null;
       if (o.who) who = ppl.find((p) => p.id === o.who) || null;
@@ -497,7 +501,7 @@
   }
   function wordsBox(b, cards, attrs) {
     const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" });
-    const short = (t) => (t.length > 34 ? t.slice(0, 32) + "…" : t);
+    const short = (t) => (t.length > 20 ? t.slice(0, 18) + "…" : t);
     const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
     const paint = () => {
       back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
