@@ -347,3 +347,6 @@ that exact seed.
 - `royale_fields.py` is the one list of the node's settings: the panel, the defaults and the API all come from it.
 - After changing the node's inputs, `python workflows/make.py <comfy>` writes the shipped workflow again from what
   Comfy says about the node.
+- `spec/STORYBOARD_PAGE.md` is the working document for a visual storyboard page that is not built yet: what it is
+  for, and (sections 6 to 8) an inventory of every mechanic in the engine with its scope, how it is set today and
+  what was found. Development notes, not a guide to using the pack.

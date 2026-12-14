@@ -1,0 +1,250 @@
+# The storyboard page: development
+
+The working document for a visual front end to the storyboard engine: what it is for, the shape agreed so far, and what has to be established before anything is built. Started 12-14-2026.
+
+## 0. Status
+- **Stage:** broad shape agreed with the owner (sections 2 to 5); the engine audited (sections 6 to 8). Nothing built.
+- **Next step:** section 9, with the owner. Section 7 is the inventory to build against; 7.12 lists what was found and not changed.
+- **No backward compatibility.** Nothing here has been deployed or finished; everything so far is development. The storyboard text language, the node's fields, the piece and its data form, the cache, the music video page: any of it may change or go. No translators, no old forms kept working.
+- **Rearchitecting is open.** If the text language is not the right thing for the engine to be driven by, it changes.
+
+## 1. Why
+The engine's strength is a large number of small mechanics, each added for a case that needed it: which pictures a piece is handed, how a bridge holds its shots, how a place is kept, what a sound is for. Driven by text (a prompt with `{beat}`, a storyboard of `>` and `~` lines with settings and tags), it works very well when an LLM writes it, and asks too much of a person: keeping track of which of fifty tags is in play at piece 7, and which prompting strategy a scene needs.
+
+The page is an abstraction layer. The person says what they want, over which stretch, and the page picks the mechanics and writes the words. Ideally they never learn that `{beat}` exists.
+
+**Why share it.** As far as has been found, nothing else does what this engine does. The comparison below is from code and docs, not from impressions. The aim of publishing is that the ideas are usable by others, so the page and its docs are written to be understood rather than to impress.
+
+### What exists (12-14 reading)
+- **comfyui-obvpm-timeline** (H3; its docs read, its code not yet). A strong editor around a narrow engine: one queue run makes one clip, continued from the previous clip's saved latents (extend, prepend, bridge, loop). One fixed set of references per run (four pictures, a video, a sound). Chains, so clips wear with length, and their own docs say to bridge onto a fresh generation to recover. Ahead of us on: loops; latents kept beside every clip for good; editing after the render (trim, split, reorder, gaps); a one-pass upscale of the whole sequence; a measured rating of each join; a live preview of the whole clip.
+- **Geiru Context Suite** (code not read). Focused on chaining and on image quality along the chain; keystone and the anchoring method here come from it.
+- **This engine.** No chain: every shot is drawn fresh and joined by bridges made afterwards from the shots' own latents; nothing is ever made from a bridge, so there is no wear with length. References are any number, switched on and off piece by piece. Sounds copied, rolled, mixed or pinned across pieces. Places drawn by H3. Structure lock, masked edits, a reference video remade stretch by stretch. A cache that re-renders only what a change touches.
+
+## 2. The principle: intent, not mechanism
+- People choose between intents ("same room, H3 may reframe it", "this exact view, the camera holds it"). They cannot reasonably choose between mechanics (`{still 2}`, keystone, a pin). Each intent brings its mechanics and the wording that goes with them, so the prompting strategy lives in the page, not in the person's head.
+- **Cards with variants.** A person, a place, a sound, a look is a card defined once. A card has variants: a person with "native look", "costume in words", "costume from a picture"; a place with its ways of being held.
+- **Bars on lanes.** A bar puts a card (in one of its variants) over a stretch of pieces. Several lanes run under the timeline at once. Changing something partway through is ending one bar and starting another.
+- **Moments are markers,** not bars: a picture locked onto a frame, a sound anchored at a frame, a cut, a lyric line.
+- **Escape hatches.** Every piece has an advanced drawer with its raw settings; what H3 is sent for each piece is always one click away; a storyboard written as text can be opened into the page.
+
+## 3. The flow
+1. **Cast and places.** Load the people and places as cards: a picture or drawn by H3, a name, what to keep.
+2. **Sound.** Is there a song, and what is it doing: sung on screen, score with nobody talking, playing in the room, none. Each answer is a whole recipe.
+3. **Lay out the pieces.** Blocks on a timeline. Each join is a chip: cut, flow, flow keeping the motion, cut in then flow, flow then cut.
+4. **Fill each piece.** Its action, its dialogue or lyrics. Camera and style are written once for the scene.
+5. **Check.** Per piece, what H3 gets (words and pictures), and warnings on the piece they are about.
+6. **Render, then re-roll pieces.** Each block keeps its takes; pick one.
+
+The music video page (unfinished: its notes list resizing and auto-fill as broken, and no full render through it has been watched) becomes a mode of this page: the song lane on, lyrics placed on the pieces.
+
+## 4. Lanes
+- **Cast:** a bar per person over the pieces they are in, in a variant.
+- **Place:** a bar per place, with how it is held.
+- **Sound:** a bar per sound, with what it is for.
+- **Look:** light, weather, grade, camera behaviour: words over a stretch.
+- **Footage,** shown only when used: a reference video, a source to continue or edit, a structure lock.
+- **Model,** when the engine supports it: LoRAs and sampling over a stretch.
+
+## 5. What people may want to set over a stretch
+✓ the engine already varies it piece by piece. W words only: the page writes them into each piece of the stretch. E one setting for the whole take today; per stretch needs engine work. Confirmed by the audit (12-14); 7.10 says which E items are cheap.
+
+```
+The world
+  place, and how it is held                                  ✓
+  time of day, light                                         W, or ✓ as a lighting picture
+  weather, atmosphere                                        W
+  era, production design                                     W
+  props in play                                              ✓ as pictures, or W
+  extras, crowd                                              W
+
+The people
+  who is in the stretch                                      ✓
+  each person's look: native / costume in words / picture    ✓ / W
+  state: wet, injured, aged, makeup                          W, or ✓ as a picture
+  voice: H3's own / imitate this voice / copied recording    ✓
+  performance, mood                                          W
+  RefMod cast looks and weights                              E (every piece is handed every RefMod)
+  a person's LoRA                                            E
+
+Camera and look
+  camera behaviour, framing, lens                            W
+  grade, film stock, style words                             W
+  a style or detail LoRA                                     E
+  motion or structure guide (pose, edges)                    E (each piece already gets its own stretch of the control video)
+  sampling, pin hold strengths                               E
+  upscale                                                    E
+
+Sound
+  a number she sings (copied, lyrics per piece)              ✓
+  score over picture, nobody talks                           ✓
+  song in the room or under dialogue, level changes          ✓
+  sound steered by a reference stretch (roll)                ✓
+  dialogue lines                                             W
+  ambience, room tone                                        W
+
+Joins and continuity
+  montage (cuts) or flowing (bridges)                        ✓
+  keep the motion going (hold 22)                            ✓
+  same opening every shot (keystone)                         ✓
+  one seed for a stretch                                     ✓
+
+Footage
+  remake this stretch of a video                             ✓ loader videos; the long reference video is per take
+  edit this stretch with a mask                              E
+  carry on from a source video                               ✓ at the start only
+
+Moments (markers)
+  picture locked onto a frame, sound anchored at a frame, a cut, a lyric line, a place switch
+
+For finding your way (no engine meaning)
+  scenes and acts, song sections, notes
+```
+
+## 6. Engine facts that shape the page (confirmed by the audit, 12-14)
+- **Two ways in.** The storyboard box is read as text (`>` and `~` lines, `storyboard.build`) or, when it starts with `[` or `{`, as a list of pieces (`rolling_timeline.parse_timeline`). Both end as the same list of pieces; they do not offer the same things (7.9).
+- **Where a piece sits decides what it is.** A piece's seed goes by how many shots come before it. Its stretch of the long reference video, of a copied or rolled sound, of the control video and of an edit goes by its start frame. So a block that is inserted, removed or moved changes every piece after it unless each piece carries its own seed (7.11, finding 1).
+- **Shot 1 is special.** It has no lead-in, the still is cut from it, the keystone is its first frame, and "continue" pins onto it. A change to shot 1 re-renders every piece that uses the still or the keystone.
+- **Nothing is made from a bridge.** A bridge is drawn after its two shots, from their latents. A change to one shot re-renders that shot and the bridges touching it.
+- **A model per piece** is already built when a structure lock is on (a patched copy with that piece's stretch of the control video). Sampling (steps, sampler, shifts) and the cache's shared part are worked out once per take.
+- **Free after the render:** sound on or off, volume, a mixed sound and its levels, bridge colour easing, frame labels, an edit's paste. None of them is in a piece's cache name, so changing one re-renders nothing.
+- **The cache** names each piece by everything that went into it: the model as patched, the text encoder and both VAEs by their weights, size, sampler and steps, its words as sent, length, seed, each picture, video and sound it is handed, pins, lock stretch, edit stretch; a bridge adds how it holds and both neighbours' names.
+
+## 7. Inventory of the mechanics (the audit, 12-14)
+Each item: what it is; **scope** (moment, piece, stretch = carried from piece to piece, take, run); how it is **set** today (node = the Royale box's panel, arm = an arms line, text = a storyboard line, data = a piece in a storyboard given as data); what it works **with**; any **gap**. Code names are in backticks at the end of each item. Files: `storyboard.py` (sb), `rolling_timeline.py` (tl), `rolling_royale.py` (ry), `royale_fields.py` (rf), `rolling_core.py` (core), `royale_loader.py` (ld), `rolling_refmods.py` (rm).
+
+### 7.1 Words
+- **The scene's words and the action slot.** The prompt is sent to every piece; a piece's own text goes where `{beat}` is, on the end if there is no `{beat}`, or is the whole prompt if the prompt box is empty. With no text, `{beat}` and the line it leaves empty are taken out. Scope: take (prompt), piece (text). Set: Words box; text after the marker; data `beat`. Gap: on the data route a prompt with `{beat}` and a piece with no beat is refused instead. `sb._fill_beat`, `tl.parse_timeline`
+- **A whole prompt for one piece.** Scope: piece. Set: data `prompt` only. Gap: no text form.
+- **Describe once.** `image 1: ...` / `video 1:` / `audio 2:` with an optional `keep:` above the first piece. For each piece the engine writes one line under `subject_definitions:` per described thing that piece is handed, and one under `retention_analysis:` (pictures: needs a `<Subject N>` in the description; videos and sounds: only when `keep:` is typed). `<Picture>`, `<Video>`, `<Audio>` without a number are filled in. The sections are made if the prompt has none. Scope: take, applied per piece. Set: text only. Gap: not on the data route; the retention line's wording ("(throughout [Shot 1]): fully_preserved") is fixed in code. `sb.compose`
+- **Tag renumbering.** Typed tags use the media loader's numbers; H3 counts only what a piece is handed. Pictures: `<Picture N>` rewritten per piece; a tag for a picture the piece lacks is left as typed with a note (text) or refused (data). Videos: the loader's first, then the long reference video. Sounds: paired soundtracks in the order of their videos, then sounds on their own (loader's, then the node's), then RefMod voices. RefMod looks come after the pictures or videos a piece has. Scope: piece. Set: automatic. `sb.compose`, `tl.renumber_pictures`, `tl.video_words`, `tl.all_sound_words`, `tl.sound_words`, `tl.look_words`
+- **Slots.** `{a}` or `{a: baseline words}` in the prompt, storyboard or place words; an arm fills it (`a = ...`). Scope: take (per arm). Set: Words box and arms. `ry.slots_in`, `ry.fill_slots`
+- **Dialogue, lyrics, camera, look, weather, mood.** Words only; the engine has no mechanic for them. (The music video page writes `<d>[English] ...</d>` and "keeps her mouth closed" lines itself.)
+
+### 7.2 Pieces
+- **Shot, bridge, hard cut.** `>` a shot, `~` a bridge; a shot straight after a shot is a hard cut in picture and sound. A bridge must sit between two shots; a take must end on a shot. Scope: piece. Set: text, data `kind`. Gap: so a take cannot end on a bridge back to its first shot (no loop).
+- **Length.** 17k+5 frames, at least 22. `7s` snaps to the nearest, `158f` is rounded up. Defaults: `shot_seconds`, `bridge_seconds` (node, arm; 0.9 to 15 s). A bridge's length includes the frames it shares. Scope: piece. Set: text, data `frames` / `seconds`, node. Gap: a length typed on a line has no ceiling (`40s` asks H3 for 957 frames); the node's own boxes stop at 15 s. `sb.nearest_length`, `core.align`
+- **Minimum lengths.** A bridge needs its held frames + re-made frames + 5; a shot needs what its bridges take of it. Refused before rendering with the length it needs. `tl.run_timeline`
+- **No pieces typed.** `shots` on the node: that many shots with a bridge between each pair. `shots = 0` with a long reference video (or an edit's source): as many as fill it, the last cut to fit. Scope: take. Set: node. Gap: text route only. `sb.fill_shots`, `tl.fill_of`
+- **Seed.** Shot N: seed + N-1; bridge N: seed + 50000 + shots before it - 1; the upscale stage +100000; an arm's take k: +1000 x k. `seed 5001` on a line is that exact seed. `take 2` is the piece's seed + 7919. `same_seed`: every piece on the take's seed. Scope: piece (`seed`, `take`), take (`same_seed`). Set: text, data `seed` (no `take`), node, arm. `tl.seeds`, `sb.TAKE_STEP`
+- **Solo.** Render only this piece (a bridge brings its two shots); it keeps its place in the whole take. Scope: one piece per take. Set: text only. Gap: finding 3. `tl.run_timeline`
+- **Lead-in.** Every shot after the first renders 17 hidden frames first. Scope: take. Set: node, arm. The engine takes any multiple of 17. `runup`
+
+### 7.3 Joins
+- **Hold.** How many frames a bridge shares with each neighbour: 5, or 22 (which also re-makes the last 17 of the shot before). `hold 5 22` differs per side. Scope: bridge; default per take (`bridge_hold`). Set: text, data `hold` [in, re-made, out], node, arm. The engine takes 5, 22, 39 ... and any multiple of 17 re-made; text and node offer 5 and 22. With: a pin on frames a bridge re-makes is refused. `tl.set_holds`, `tl.layout`
+- **One-sided bridge.** `hold start`: holds the shot before, hard cut to the next. `hold end`: the other way. Scope: bridge. Set: text, data `ends`.
+- **Bridge method.** mask: the shots' own frames written in and locked (plain cuts). keyframe: guides, a 5-frame crossfade, always holds 5. Scope: take (node, arm); bridge (data `pin` only). Gap: no text form per bridge. `tl.held`, `tl.pins`
+- **Bridge colour easing.** After decoding, a bridge's free frames are eased onto its shots' colours; an end that shows a different picture is left alone. Scope: take. Set: node, arm. Free after the render. `tl.colorfix`
+
+### 7.4 What a piece is handed
+- **Pictures.** Any number in the media loader; 9 a piece. `start:` names what the take starts with (default: all). `image 3` / `-image 2` from that piece on, on a shot or a bridge line. Scope: stretch. Set: text; data `media` (counts loaded pictures, not loader numbers). `sb.build`, `tl.pick_media`
+- **Loader videos and sounds.** Any number; 3 videos and 3 sounds on their own a piece. `video 2`, `-video 2`, `audio 4`, `-audio 4`. A video brings its paired soundtrack. Each is handed whole; the words say what it is for. A video the lock uses is handed over only where named. Scope: stretch. Set: text; data `clip_N`, `track_N`, `sound_N`. `tl.pick_refs`, `ld.media`
+- **The long reference video.** A file picked on the node, with start and end. Every piece gets the stretch that falls where it sits (lead-in included), looping if short; `its sound` = source hands each piece the matching stretch of sound. Scope: take. Set: node. Gap: on the text route every piece gets it; only data `media` can leave it out of a piece. `core.VideoFile`, `p["vstart"]`
+- **RefMods.** A stack wired in; look and voice weights. Every piece is handed every RefMod. Scope: take. Set: the stack; arm (`refmod 1 look = 0.6`); `refmod_pictures`. Gap: cannot be dropped or weighted per piece on either route (encoding is already per piece). `rm`, `tl.encode`
+- **Places drawn by H3.** With the place switch on, each place is one 73-frame clip from its words with the baseline's settings and the scene's pictures and RefMods; its middle frame goes into the next free picture slot. `{place}`, `{place 2}` are those pictures' tags; from there a place is a picture like any other (`image 4` / `-image 4`). Kept by fingerprint. Scope: run (drawn once, for every arm); stretch (handed over). Set: node (`place`, `place_prompt`, `place_seed`, more places); `mode = places only` draws four candidates. `ry.draw_place`, `tl.place_frame`
+- **The still.** `{still}`: the middle frame of shot 1 (always from the first stage) is an extra picture for every later piece whose words say `{still}`; lines that say it are dropped from shot 1. `{still 2}`: picture 2 stands in for it in shot 1 and is not handed to later pieces. Scope: take (one still, one stand-in). Set: words. With: not in a solo run, not with model kind image. Gap: `{still N}` is text route only; the frame is fixed. `tl.with_still`, `sb.build`
+- **Keystone.** Shot 1's first frame locked into the hidden first frame of a later shot. Scope: shot (`keystone on` / `off`); default per take. Set: node, arm, text, data. With: left off under an edit and in a solo run without shot 1; with lead-in off it is in view and a pin on that frame is refused. Gap: always shot 1's first frame. `tl.set_keystone`, `tl.keyed`
+- **Picture size.** max, or matched to the take. Scope: take. Set: node, arm.
+
+### 7.5 Locked moments (pins)
+- **A picture on a frame.** `pin image 3 first | last | frame 48` (negative counts from the end). One picture per frame. The pinned picture is also a reference unless `"ref": false`. Scope: moment on a shot. Set: text; data `pins`; node Pins (land on shot 1, or the last shot for "last", or `"shot": N` in JSON). Gaps: `"ref": false` and `"shot"` are JSON only; the node's Pins list offers pictures 1 to 9. `tl.plan_pins`, `sb.read_pins`
+- **A clip of the source video.** `pin source first | last | frame 48`; a stretch is `{"what": "source", "start": 10, "frames": 22, "where": 48}`, cut to 1 or 17k+5 frames. Its sound rides with it when the source's sound is on source. Scope: moment. Gap: in text it is the whole source video from its first frame, so it must fit the shot; a stretch is JSON only.
+- **A sound from a frame.** `pin audio 4 frame 48`: loader sound 4 from its start, steered from that frame of the shot on. One sound per frame. Scope: moment.
+- **How hard a pin holds.** `pin_hold` (pictures, 0.999 is H3's), `pin_hold_sound` (1). One number covers pins, keyframe bridges and every reference; masked frames are not touched. Scope: take. Set: node, arm. Gap: applied per piece already, so per stretch is cheap. `tl.read_holds`
+- **Image-to-video model.** `model_kind = image`: a picture pinned on a piece's very first or last rendered frame goes in as that frame; other pins as usual; no references at all (pictures, reference video, voices, RefMods, `{still}` left out, a reference tag refused). Scope: take. Set: node, arm. `tl.set_kind`
+
+### 7.6 Sound
+- **H3 makes it.** The default. Each piece has its own sound; joins are short fades, hard cuts are cuts.
+- **A voice or sound to refer to.** `audio 4` hands loader sound 4 over whole as `<Audio 4>`. Scope: stretch.
+- **Copy.** `copy audio 4` on a shot: the recording itself is that shot's sound from its first frame, written in and locked, the picture drawn to fit; it runs on through later pieces, bridges included, until it ends (H3 makes the rest) or `-audio 4`. Above the first piece: from the take's first frame. Scope: stretch from a shot. Set: text; data `copy`. With: one held sound a piece (refused beside `its sound = copy` or an edit holding the source's sound); done again in the upscale stage. Gap: finding 2. `tl.sounded`, `tl.fitted`
+- **Roll.** `roll audio 4`: from this shot on, every piece is handed its own stretch of the sound as `<Audio 4>`, a plain reference. `-audio 4` stops it; refused when it runs out. A sound on its own only. Scope: stretch from a shot. Set: text; data `roll`. `p["rolled"]`
+- **Mix.** `mix audio 4 -8`: laid under the finished take's sound from this shot on, 8 dB under it (measured over the whole take, no ducking). A later `mix audio 4 -4` changes the level and `-audio 4` stops it, each gliding across the bridge before that shot. H3 never hears it. Scope: stretch from a shot; free after the render. Set: text; data `mix`. Gaps: starts, level changes and stops only at shot starts; the glide is the whole bridge; finding 4. `tl.mix_under`
+- **The reference video's own sound** (`its sound`: source, copy, reference, generate) and **the source video's** (source, off, reference, copy). Scope: take. Set: node, arm. At most one copy and one source.
+- **The file.** `sound` on or off; `volume` off, level (ridden to one level, then -14), match (one gain to -14). With a mix and level: the scene is ridden first, the song goes in after. Scope: take; free after the render. `core.volume_filter`, `core.ride_sound`
+
+### 7.7 Footage
+- **Carry on from a source video.** Its last 5, 22, 39 or 56 frames pinned from shot 1's first frame. Scope: take start only. Set: node (`source = continue 22`), arm.
+- **Edit.** Video to video: each piece starts from its own stretch of the source; the mask's white is made again (grow, feather, invert), the rest put back from the source after decoding (no paste turns that off). The clip and mask marked in the media loader are used; the take's size follows the source. Scope: take. Set: node, arm, the loader's mask window. With: keystone off; tiled upscale refused; the mask must mark something in every piece; the source must reach the take's end. Gap: not per stretch. `tl.based`, `tl.pasted`, `tl.check_edit`, `ld.edit`
+- **Structure lock.** A control video steers every piece by its own stretch: a loader video (`lock = video 3`) or one drawn from the source video (the tracked person blanked out of an edge drawing; track, grow, people). strength, start, end. A drawn lock writes a preview before rendering. Scope: take. Set: node, arm. Gap: not per stretch, though the patched model is already built per piece. `tl.read_lock`, `tl.model_of`, `core._build_control`
+
+### 7.8 Running
+- **Arms and seeds.** The node is the baseline; each arms line changes settings for one more arm; `|` sweeps, `cross:` combinations, `control` = cache off; `seeds_per_arm`. Scope: run. `ry.parse_arms`, `ry.apply_change`
+- **Plan only.** Lists arms, counts takes, estimates time, checks every refusal, draws a lock preview, shows the words shot 1 is sent. Gap: finding 6.
+- **The cache.** Section 6. Sizes in `h3_royale.json`.
+- **Upscale.** Per piece: latent upscale then polish steps (3d, 2d, tiled). Scope: take. Set: node, arm; the results page can upscale a finished take later, reusing its pieces. Each piece's second stage is cached on its own.
+- **Model and sampling.** Model, LoRAs (strength, picture / sound / words share, blocks), text encoder, VAEs, steps, sampler, scheduler, shift, audio shift, eta, s noise, attention, sparse attention, size. Scope: take. Set: node, arm.
+- **Frame labels, run name, keep_words.** Review and housekeeping; no piece changes.
+
+### 7.9 What only one route can do
+```
+text only    describe-once lines; media carried forward; start:; take N; solo; shots = 0 fill;
+             {still N}; a mixed sound kept from H3; notes instead of refusals
+data only    a whole prompt per piece; mask or keyframe per bridge; hold beyond 5 / 22;
+             leaving the long reference video or the node's own sounds out of one piece;
+             a defaults block (lengths, prompt, beat, media)
+both         length, seed, pins, hold, one-sided bridge, keystone, copy, roll, mix
+node only    everything in 7.8, places, lock, edit, continue, the long videos and what their sound is for,
+             lead-in, colour easing, pin hold, a pinned stretch of the source video, "ref": false
+```
+The data route's `copy`, `roll` and `mix` are the engine's inner forms (sound indexes and piece indexes), not something a person would write. Slots are filled into the data as text, so slot words with a `"` in them break it.
+
+### 7.10 Not exposed yet
+Fixed in code today:
+```
+the place's clip length (73 frames) and which frame is taken (the middle)
+which frame of shot 1 is the still (the middle); which frame is the keystone (shot 1's first)
+lead-in length (17; the engine takes 34, 51 ...)
+mix: -8 dB default, glide = the bridge before, no ducking
+colour easing: 3 frames compared at each end, left alone above 6 levels of difference
+keyframe bridge: 5-frame crossfade
+drawn lock: edge thresholds, tracking window, detection threshold, how blank the silhouette is
+upscale: the 2D and tiled passes' own numbers
+```
+Per take today, per stretch with little engine work (the engine already does it piece by piece inside):
+```
+pin hold strengths; lock strength, start, end, on or off; bridge method (data has it);
+colour easing; lead-in; RefMods and their weights; the long reference video on or off
+```
+Per take today, per stretch with real engine work:
+```
+LoRAs (weights re-patched per piece: costs time at every change); steps, sampler, scheduler, shifts
+(worked out once per take, and in the cache's shared part); an edit over part of a take
+```
+Per take for good: size, VAEs, upscale (pieces share frames at joins).
+
+### 7.11 What a person would want, against the engine
+Served today: a new person or place from shot N; a costume as another picture; a voice to imitate per stretch; a recorded line or song as a shot's sound; a song under dialogue with level changes; a cut on a given picture (pin first / last); end on a given frame; carry on from a clip; remake a video stretch by stretch; replace a person in a clip; hold a framing (keystone, pins, lock); re-roll one piece; extend a take at its end with everything before it from the cache.
+
+Not served:
+```
+a loop (the take ending where it began)
+inserting, removing or moving a block without changing the pieces after it (finding 1)
+a stretch of a loader video rolling along like roll audio (loader videos are handed whole)
+an edit, a lock or a LoRA over part of a take
+continuing from a source video anywhere but shot 1 (a pinned clip can stand in, by JSON)
+a sound starting mid-shot as the shot's own sound (copy starts at a shot's first frame; a pin steers, it does not copy)
+a mix that starts, changes or stops mid-shot, or ducks under dialogue
+trimming or reordering after the render without re-rendering (lengths move in 17-frame steps)
+seeing what every piece will be sent before rendering (finding 6)
+keeping a piece's earlier takes to pick from (the cache holds them only until it fills)
+```
+
+### 7.12 Found while reading
+Sized as: changes what a take renders / a user would notice / nobody would hit it. Nothing here was changed.
+1. **Changes what a take renders.** Seeds go by position. Insert, remove or reorder a shot and every later piece that has no seed of its own gets a new seed and renders again as a different piece. The page should write a seed on every block.
+2. **Changes what a take renders.** With `copy audio N` alone, every piece is also handed the whole recording as `<Audio N>`, not its own stretch; `copy audio N` with `roll audio N` hands each piece its stretch. What H3 does with a long whole recording as a reference was not measured. The music video page writes copy alone.
+3. **A user would notice.** A solo of a later shot leaves out the keystone and the still (the plan says so), so it is not the piece the full take renders, and the full take renders it again.
+4. **A user would notice.** `roll audio N` and `mix audio N` on the same sound: the roll is dropped with no note (H3 is not handed the sound at all). `copy audio N` with `mix audio N`: both happen, so the recording is in the file twice.
+5. **A user would notice.** A typed length has no ceiling (7.2).
+6. **A user would notice.** Before rendering, only shot 1's words are shown. Every other piece's words and media are worked out at the same moment and not handed back until the take has rendered (the results page's per-piece view). Step 5 of the flow needs them in a plan-only run.
+7. **A user would notice.** The node's Pins list offers pictures 1 to 9 and calls the sounds "ref_audio" and "ref_audio_2"; with sounds in the media loader the number is the loader's.
+8. **Nobody would hit it.** `take 2` with same seed on counts from seed + position, not from the take's seed. `158f` rounds up where `7s` goes to the nearest.
+
+## 8. The audit (done 12-14)
+Read in full: `storyboard.py`, `royale_fields.py`, `rolling_royale.py`, `rolling_timeline.py`, `rolling_core.py`, `rolling_refmods.py`, `royale_loader.py`, `royale_jobs.py`, `royale_config.py`, `__init__.py`, `web/h3_royale_node.js`, `web/h3_royale_loader.js`, `royale_page/mv_core.js`; `royale_server.py` where it starts runs. Five small storyboards were run through `storyboard.build` to confirm findings 2, 4 and 5 and how media carries.
+
+Not read: `royale_page/mv.js` (the music video page's screen code), the results page (`index.html`, `core.js`), the rest of `royale_server.py`, `royale_proxy.py`, the small `web/` files. Comfy's own H3 nodes and the other packs were not opened, so nothing here says what H3 does with what it is handed. Nothing was rendered.
+
+## 9. After the audit
+- The UI in detail: each card, variant, lane and chip, and the mapping from each intent to its mechanics. Questions parked for then: which ways of holding a place the place chip offers, and where a place switch falls relative to its bridge.
+- The backend: whether the text language stays the engine's input, how pieces as data should look, what moves into the engine (describe-once lines, carry-forward), and what becomes per stretch (LoRAs, lock, edit, sampling).
+- Then: parity items worth having (take history per piece kept for good, editing after the render, loops, a join rating).
