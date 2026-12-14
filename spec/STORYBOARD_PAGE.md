@@ -468,5 +468,7 @@ What his first shots turned up, decided with him and built the same day.
 - **Things**: a fourth picture kind, for props, animals and creatures, with or without a picture.
 - **A voice** is a property of a person: a sample and a note. It goes along only where they speak. The accent or manner is the note; LoRAs, RefMods and dubbing with a finished recording stay where they are.
 - A join shows its words and the pictures it is handed before it is rendered, like a shot.
+- **A card's name in the words is the new `<Subject N>`** (the owner's first film described "a clown woman" and never named the card, so H3 was handed her and the room and told nothing about either). A person or thing on a block that the words never name is flagged under the box; an unnamed place gets "The scene is set in ..." written for it. With no keep typed, a person keeps appearance and clothing and a thing its appearance, not the whole picture (her bedroom came along); a place stays as shown.
+- **The line to hold (the owner):** hand-holding is for what this pack controls or added (which card the words mean, what is handed over, the sentences the page writes). How H3 reads a well-formed prompt is H3's.
 - **Still open:** a card on a join by itself (someone who arrives during a flow); a spoken line by someone not on the shot; whether a line fits its shot's length.
 - Not rendered by the reviewer: any of the above. The owner's couch shot is the test of the quiet sentences.
