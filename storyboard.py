@@ -88,7 +88,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    A card that is on stays on, bridges included, until -name takes it off. A piece is handed the pictures of the
    people and places that are on, and for each the node writes one subject_definitions line and one
    retention_analysis line, with the subject and picture numbers worked out for that piece. {zara} in the words
-   is that person's subject tag. "is:" is what follows "<Subject N> is"; the pictures are named at its end, or
+   is that person's subject tag. "is:" is what follows "<Subject N> is" (with pictures, an opening "a" or "an"
+   is sent as "the": the woman in <Picture 1>); the pictures are named at its end, or
    where it says <Picture> ("is: the woman from the sheet <Picture>"). "keep:" is what is preserved; left off =
    a person's appearance and clothing, a thing's appearance, a place as shown in its pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
    A variant (zara.soaked) takes zara's place while it is on, one variant at a time; -zara.soaked gives her
@@ -599,6 +600,9 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             line = line.replace("<Subject>", f"<Subject {k}>")
             return [line.replace("<Picture>", f"<Picture {n}>") for n in pics] if "<Picture>" in line and pics else [line]
 
+        if pics and "<Subject" not in desc:
+            # something in a picture is "the woman in <Picture 1>", not "a woman": it points at the one shown there
+            desc = re.sub(r"^(?:an?|the)\s+", "the ", desc, flags=re.I)
         if "<Subject" in desc:
             card_defs += [x if x[-1] in ".!?" else x + "." for x in whole(desc)[:-1]]
             line = whole(desc)[-1]
