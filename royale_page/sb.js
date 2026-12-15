@@ -551,7 +551,7 @@
     else if (sel.type === "join") edit(() => { for (const r of sel.ids) blockOf(r).kind = "cut"; });
     else if (sel.type === "card") {
       const c = cardOf(sel.ids[0]);
-      if (c && confirm(`Remove ${c.name} from this film?`)) edit(() => { P.cards = P.cards.filter((x) => x.id !== c.id && x.of !== c.id); sel = { type: null, ids: [] }; });
+      if (c) ask(`Remove ${c.name} from this film?`, { yes: "Remove" }).then((yes) => { if (yes) edit(() => { P.cards = P.cards.filter((x) => x.id !== c.id && x.of !== c.id); sel = { type: null, ids: [] }; }); });
     }
   }
 
@@ -849,6 +849,22 @@
   }
 
   // ---------------------------------------------------------------- dialogs
+  // A question asked in the page itself. The browser's own pop-ups (confirm, prompt, alert) can be switched off by the
+  // person, for the page, after a few of them: from then on they answer "no" without showing, and a button that asks
+  // first does nothing. -> true / false; with opts.value, the text typed or null; opts.only: just an OK
+  let askEnd = null;
+  function ask(text, opts = {}) {
+    return new Promise((done) => {
+      const v = $("#veil2"), d = $("#dlg2"); d.textContent = "";
+      const inp = opts.value != null ? el("input", { type: "text", style: "width:100%" }) : null;
+      const end = (r) => { askEnd = null; v.classList.remove("open"); done(r); };
+      askEnd = () => end(inp ? null : false);
+      d.append(el("p", { text, style: "margin:0 0 12px;white-space:pre-wrap" }), inp, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }),
+        opts.only ? null : el("button", { text: opts.no || "Cancel", onclick: () => end(inp ? null : false) }), el("button", { class: "go", text: opts.yes || "OK", onclick: () => end(inp ? inp.value : true) })));
+      v.classList.add("open");
+      if (inp) { inp.value = opts.value; inp.focus(); inp.select(); inp.onkeydown = (e) => { if (e.key === "Enter") end(inp.value); }; } else d.querySelector("button.go").focus();
+    });
+  }
   function dialog(...kids) { const d = $("#dlg"); d.textContent = ""; d.append(...kids); $("#veil").classList.add("open"); return d; }
   const closeDialog = () => $("#veil").classList.remove("open");
   $("#veil").onpointerdown = (e) => { if (e.target.id === "veil") closeDialog(); };
@@ -862,7 +878,7 @@
     const ta = el("textarea", { style: "min-height:260px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
     ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
     const pick = el("select", {}, el("option", { value: "", text: "Start from a saved prompt…" }), ...names.map((n) => el("option", { value: n, text: n })));
-    pick.onchange = () => { if (pick.value && (!ta.value.trim() || confirm("Replace the layout with the saved one?"))) { snap(); ta.value = P.scene = tpl[pick.value].prompt; changed(); } pick.value = ""; };
+    pick.onchange = async () => { const n = pick.value; pick.value = ""; if (n && (!ta.value.trim() || await ask("Replace the layout with the saved one?", { yes: "Replace" }))) { snap(); ta.value = P.scene = tpl[n].prompt; changed(); } };
     const own = el("details", {}, el("summary", { text: "Write the layout yourself" }),
       el("p", { class: "dim sm", text: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." }),
       ta, el("div", { class: "row", style: "margin-top:8px" }, el("button", { text: "Start from the page's layout", onclick: () => { snap(); ta.value = P.scene = layoutText(); changed(); } }), names.length ? pick : null,
@@ -890,9 +906,9 @@
   async function openText(text) {
     let r;
     try { r = await post("/h3royale/sb/read", { text }); } catch (e) { r = { error: e.message }; }
-    if (r.error) { alert(r.error); return; }
+    if (r.error) { await ask(r.error, { only: true }); return; }
     const pieces = r.pieces || [];
-    if (!pieces.length) { alert("There is no shot in that text. A shot starts with > on a line."); return; }
+    if (!pieces.length) { await ask("There is no shot in that text. A shot starts with > on a line.", { only: true }); return; }
     edit(() => {
       const old = new Map(P.cards.map((c) => [cardName(c), c])), cards = [], byName = new Map();
       for (const [name, c] of Object.entries(r.cards || {})) {
@@ -953,7 +969,7 @@
     let S = null;
     if (fromTemplate) S = (await templates())[fromTemplate];
     P = blank(Object.assign({}, def, S ? S.settings : await lastSettings()));
-    if (S && (S.prompt || "").trim() && confirm("Use that template's prompt as this film's scene words too?")) P.scene = S.prompt;
+    if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
     undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null;
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan(); save();
@@ -968,10 +984,16 @@
     const rows = el("div", { class: "plist" });
     for (const p of list) rows.append(el("div", { class: "it" },
       el("div", { class: "grow", onclick: async () => { await openProject(p.id); closeDialog(); } }, el("b", { text: p.name }), el("span", { class: "dim sm", text: `  ${p.shots} shot${p.shots === 1 ? "" : "s"} · ${new Date(p.edited).toLocaleString()}` + (p.id === P.id ? " · open" : "") })),
-      el("button", { text: "Delete", disabled: p.id === P.id, onclick: async () => {
-        if (!confirm(`Delete “${p.name}” and the takes kept for it?`)) return;
-        await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}`, { method: "DELETE" });
-        await post("/h3royale/sb/drop", { project: p.id, all: true }).catch(() => {});
+      el("button", { text: "Delete", onclick: async () => {
+        if (!await ask(`Delete “${p.name}” and the takes kept for it?`, { yes: "Delete" })) return;
+        const open = p.id === P.id;
+        if (open) { clearTimeout(saveTimer); P = null; }   // or the film would be saved straight back
+        try {
+          const r = await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}`, { method: "DELETE" });
+          if (!r.ok && r.status !== 404) throw new Error(r.status);
+          await post("/h3royale/sb/drop", { project: p.id, all: true }).catch(() => {});
+        } catch (e) { say("Couldn't delete that film: " + e.message, true); }
+        if (open) { const rest = (await listProjects().catch(() => [])).filter((x) => x.id !== p.id); if (!(rest.length && await openProject(rest[0].id))) await newProject(""); }
         projectsDialog();
       } })));
     dialog(el("h2", { text: "Films" }), rows,
@@ -1009,16 +1031,17 @@
           c.append(sel_(o.file, ["", ...(f.opts || [])], (x) => set(f.key, Object.assign(o, { file: x }))), "from", num(o.start, { step: 0.1, min: 0 }, (x) => set(f.key, Object.assign(o, { start: +x || 0 }))), "to", num(o.end, { step: 0.1, min: 0 }, (x) => set(f.key, Object.assign(o, { end: +x || 0 }))), "s"); }
         else if (f.t === "loras") {
           const list = Array.isArray(v) ? v : [];
+          const now = () => JSON.parse(JSON.stringify(Array.isArray(S[f.key]) ? S[f.key] : []));   // a second change in a row must not undo the first
           list.forEach((l, k) => {
-            const up = (key, x) => { const next = JSON.parse(JSON.stringify(list)); next[k][key] = x; set(f.key, next); };
+            const up = (key, x) => { const next = now(); if (next[k]) { next[k][key] = x; set(f.key, next); } };
             const on = el("input", { type: "checkbox", title: "on" }); on.checked = !!l.on; on.onchange = () => up("on", on.checked);
             const blocks = el("input", { type: "text", placeholder: "blocks (all)", style: "width:120px" }); blocks.value = l.blocks || ""; blocks.onchange = () => up("blocks", blocks.value);
             c.append(el("div", { class: "lora", style: "width:100%" },
-              el("div", { class: "row" }, on, el("div", { class: "grow" }, Object.assign(sel_(l.file, pn.loras, (x) => up("file", x)), { style: "width:100%" })), el("button", { text: "✕", onclick: () => set(f.key, list.filter((_, n) => n !== k), true) })),
+              el("div", { class: "row" }, on, el("div", { class: "grow" }, Object.assign(sel_(l.file, pn.loras, (x) => up("file", x)), { style: "width:100%" })), el("button", { text: "✕", onclick: () => set(f.key, now().filter((_, n) => n !== k), true) })),
               el("div", { class: "row sm dim" }, "strength", num(l.strength, { step: 0.05 }, (x) => up("strength", +x)), "picture", num(l.picture, { step: 0.05 }, (x) => up("picture", +x)),
                 "sound", num(l.sound, { step: 0.05 }, (x) => up("sound", +x)), "words", num(l.words, { step: 0.05 }, (x) => up("words", +x)), blocks)));
           });
-          c.append(el("button", { text: "+ LoRA", onclick: () => set(f.key, [...list, JSON.parse(JSON.stringify(pn.lora_row))], true) }));
+          c.append(el("button", { text: "+ LoRA", onclick: () => set(f.key, [...now(), JSON.parse(JSON.stringify(pn.lora_row))], true) }));
         }
         else c.append(jsonBox(f));
         box.append(el("div", { class: "f", title: f.tip || "" }, el("label", { text: f.lab || f.key }), c));
@@ -1037,14 +1060,14 @@
     snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); drawSettings(); say(`Loaded “${$("#tplSel").value}”.`);
   };
   $("#tplSave").onclick = async () => {
-    const name = (prompt("Save these settings as:", $("#tplSel").value || P.name) || "").trim(); if (!name) return;
+    const name = ((await ask("Save these settings as:", { value: $("#tplSel").value || P.name, yes: "Save" })) || "").trim(); if (!name) return;
     const all = await templates();
-    if (all[name] && !confirm(`Replace the saved settings called “${name}”?`)) return;
+    if (all[name] && !await ask(`Replace the saved settings called “${name}”?`, { yes: "Replace" })) return;
     all[name] = { settings: Object.assign({}, P.settings), prompt: P.scene || "", storyboard: compile().storyboard };
     try { await writeTemplates(all); await drawSettings(); $("#tplSel").value = name; say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
   };
   $("#tplDel").onclick = async () => {
-    const name = $("#tplSel").value, all = await templates(); if (!all[name] || !confirm(`Delete the saved settings called “${name}”?`)) return;
+    const name = $("#tplSel").value, all = await templates(); if (!all[name] || !await ask(`Delete the saved settings called “${name}”?`, { yes: "Delete" })) return;
     delete all[name];
     try { await writeTemplates(all); drawSettings(); } catch (e) { say("Couldn't delete: " + e.message, true); }
   };
@@ -1070,8 +1093,8 @@
   }, { passive: false });
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-    if (e.key === "Escape") { closeDialog(); if (typing) document.activeElement.blur(); return; }
-    if (typing || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
+    if (e.key === "Escape") { if (askEnd) { askEnd(); return; } closeDialog(); if (typing) document.activeElement.blur(); return; }
+    if (typing || askEnd || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
     else if (e.key === " ") { e.preventDefault(); const v = $("#view video"); if (v) v.paused ? v.play() : v.pause(); }
