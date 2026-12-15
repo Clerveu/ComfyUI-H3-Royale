@@ -503,12 +503,13 @@ Things the page will need that are not being worked on now. Added to as they com
 - A spoken line by someone who is not on the shot (an offscreen voice).
 - Whether a spoken line fits its shot's length.
 - A move saying what it will change before the drop (11.3); order or time once a song is on the timeline (11.5).
-- Rendering a flow join, "render this block" with the keystone on, picking an older take and Stop have not been tried on a real film by the reviewer.
+- (12-15, the owner, from a day of use: renders, re-renders and keystones from the page are good across the board.)
 
 **Idea pile** (the owner's, not weighed yet)
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused.
 - A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
 - Libraries: with the two above, people build and share collections of camera movements and looks.
+- The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, and able to go past 22. (Today a flow holds 5 or 22 of each neighbour, chosen per side in its drawer; the language reads only those two, so more than 22 is a change to the engine's holds, not only to the page.)
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
 
 **Small**
