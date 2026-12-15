@@ -505,6 +505,17 @@ Things the page will need that are not being worked on now. Added to as they com
 - A move saying what it will change before the drop (11.3); order or time once a song is on the timeline (11.5).
 - (12-15, the owner, from a day of use: renders, re-renders and keystones from the page are good across the board.)
 
+**What a long-time Comfy user would reach for and not find** (the reviewer's, 12-15, asked for by the owner; not weighed with him yet)
+- Several takes of a block in one go: "roll 4" and pick, where today each new take is a click and a wait.
+- A LoRA that belongs to a card: a character or style LoRA that rides with its person or look, on only the shots they are on. (LoRAs are per film today; per shot is engine work, section 7.10.)
+- Per-shot overrides of the film's settings: steps, sampler, shifts, LoRA strengths, for the one shot that needs them.
+- A picture as a shot's first or last frame, straight from the shot's panel. (Pins exist in the engine; the page has no way to set one.)
+- Pictures already on the machine: choose from Comfy's input and output folders, not only upload; send a finished frame of one shot to a card or to the next shot's first frame.
+- Draft then finish: work small and fast, then one button to run the upscale pass over the takes that were picked.
+- Getting the film out: save or download the finished file under the film's name, and each block's take as its own clip.
+- The way back into the graph: open a shot or the film as a workflow in Comfy, for anyone who wants to wire something the page doesn't offer.
+- The queue: see what is waiting in Comfy, and cancel only this film's job.
+
 **Idea pile** (the owner's, not weighed yet)
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused.
 - A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
