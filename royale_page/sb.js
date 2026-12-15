@@ -62,7 +62,7 @@
 
   function blank(settings) {
     return { v: 1, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
-             takes: {}, picks: {}, film: null, zoom: 40, language: "English", about: "", hush: false };
+             takes: {}, picks: {}, film: null, zoom: 40, language: "English", about: "" };
   }
 
   // ---------------------------------------------------------------- the film as storyboard text
@@ -114,17 +114,10 @@
   }
   // A block's words as they are sent: a person's or place's name becomes its tag, and speech becomes H3's own form,
   // "<Subject 1> (S1) says, <d>[English] Hi.</d>", the speakers numbered in the order they first speak in the block.
-  // The mouth-closed sentence on a block with no spoken line: off unless the film asks for it (P.hush), and a block
-  // can still opt out (b.quiet === false). The owner's tests of 12-14: it was on every silent shot that talked, and
-  // absent from his that didn't; staying quiet is the shot's own words' job ("sits quietly", "in silence").
-  // "She stops talking." after a spoken line is always written.
-  const hushOn = (b) => P.hush === true && b.quiet !== false;
+  // "Her mouth stays closed; no one speaks." is not written by the page: it is for a copied recording with singing in it,
+  // on a shot where no one should sing along, and comes back with that object (spec, section 18).
   const listed = (xs) => xs.reduce((t, x, i) => t + (i ? (i === xs.length - 1 ? " and " : ", ") : "") + x, "");
-  // The quiet wording is the owner's, from storyboards that rendered silent, and is used word for word:
-  //   one person, no line       Her mouth stays closed; no one speaks.
-  //   two people, no line       Neither of them speaks.
-  //   after a spoken line       She stops talking.
-  // Nothing else is added about speech: naming a thing H3 shouldn't do (a narrator, a voice) can bring it on.
+  // After a spoken line the page writes "She stops talking.", the owner's wording from dialogue shots that worked.
   const PRON = { she: ["She", "Her"], he: ["He", "His"], they: ["They", "Their"] };
   const pron = (p) => PRON[p.pron] || PRON.she;
   // info, when given, is told which cards on the block its words never name: info.unnamed
@@ -172,11 +165,6 @@
     const places = unnamed.filter((c) => c.kind === "place");
     if (places.length) out = `The scene is set in ${listed(places.map((c) => `{${c.name}}`))}.` + (out ? " " + out : "");
     if (info) info.unnamed = unnamed;
-    if (hushOn(b) && !qs.some((q) => q.speech)) {   // a block with no spoken line says so, in the owner's words
-      const ppl = people(cards);
-      const hush = ppl.length === 1 ? pron(ppl[0])[1] + " mouth stays closed; no one speaks." : ppl.length === 2 ? "Neither of them speaks." : "No one speaks.";
-      out += (out && !/[.!?>]$/.test(out) ? "." : "") + (out ? " " : "") + hush;
-    }
     return out;
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
@@ -563,11 +551,6 @@
       const lost = info.unnamed.filter((c) => c.kind !== "place"), set = info.unnamed.filter((c) => c.kind === "place");
       if (lost.length) list.append(el("div", { class: "sm warn", text: `${listed(lost.map((c) => c.name))} ${lost.length > 1 ? "are" : "is"} on this ${b.kind ? "join" : "shot"} but your words don't say ${lost.length > 1 ? "their names" : "the name"}, so H3 isn't told which part ${lost.length > 1 ? "they play" : "it plays"}. Write ${lost.map((c) => "“" + c.name + "”").join(", ")} where you mean ${lost.length > 1 ? "them" : "it"}.` }));
       if (set.length) list.append(el("div", { class: "sm dim", text: `${listed(set.map((c) => c.name))} isn't named in your words, so H3 is told the scene is set there.` }));
-      if (P.hush === true && !quotes(b, cards).some((q) => q.speech)) {   // the film asks for the mouth-closed sentence: said here, switched off here
-        const tick = el("input", { type: "checkbox" });
-        tick.checked = b.quiet !== false; tick.onchange = () => edit(() => { b.quiet = tick.checked; });
-        list.append(el("label", { class: "row sm dim", title: "The exact sentence is in “what this is sent”." }, tick, el("span", { text: "H3 is told no one speaks here" })));
-      }
       for (const q of quotes(b, cards)) {
         if (!q.speech) { list.append(el("div", { class: "row sm" }, el("span", { class: "grow dim", text: `“${short(q.inner)}” is not spoken` }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
         const who = el("select", { title: "Who says it" }, ...ppl.map((p) => el("option", { value: p.id, text: p.name })), el("option", { value: "none", text: ppl.length ? "no one on this shot" : "no one named" }));
@@ -851,7 +834,6 @@
   async function sceneDialog() {
     const tpl = await templates(), names = Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim());
     const one = (key, attrs) => { const i = el("input", Object.assign({ type: "text" }, attrs)); i.value = P[key] || ""; i.onfocus = () => snap(); i.oninput = () => { P[key] = i.value; changed(); }; return i; };
-    const quiet = el("input", { type: "checkbox" }); quiet.checked = P.hush === true; quiet.onchange = () => { snap(); P.hush = quiet.checked; changed(); draw(); };
     const ta = el("textarea", { style: "min-height:260px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
     ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
     const pick = el("select", {}, el("option", { value: "", text: "Start from a saved prompt…" }), ...names.map((n) => el("option", { value: n, text: n })));
@@ -864,8 +846,7 @@
     dialog(el("h2", { text: "The whole film" }),
       el("div", { class: "lab", text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night." }),
       el("div", { class: "lab", text: "Spoken lines are in" }), one("language", { style: "width:160px" }),
-      el("label", { class: "row", style: "margin-top:14px" }, quiet, el("span", { text: "Add “Her mouth stays closed; no one speaks.” to shots with no spoken line" })),
-      el("p", { class: "dim sm", style: "margin:4px 0 0 22px", text: "Off unless you want it. H3 tends to make an idle person talk; what has worked is saying so in the shot's own words (“sits quietly”, “in silence”) or giving them something to do that makes a sound. Avoid “does not speak”. After a spoken line the page always adds “She stops talking.”" }),
+      el("p", { class: "dim sm", style: "margin-top:10px", text: "After a spoken line the page adds “She stops talking.” If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
       own, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
   }
   function textDialog() {
