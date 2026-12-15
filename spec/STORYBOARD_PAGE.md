@@ -481,6 +481,11 @@ What his first shots turned up, decided with him and built the same day.
 ## 18. To do: outside the current window (started 12-14)
 Things the page will need that are not being worked on now. Added to as they come up; nothing here is decided beyond the line it sits on.
 
+**An inventory of the objects people make** (the owner, 12-14): before more kinds are added, go through every kind of thing a person creates and stretches over shots, and decide which merge and which split. To discuss with him, not decided:
+- The summary as a bar of its own: what this stretch of the film is, in a sentence, overlaid like a look. (Retention needs no object: it is written from the cards.)
+- Sound: a sound effect, a song, a score, a voice. Kept as one kind or split, and by what: what it is, or how it is used (copied, mixed under, handed over as a reference).
+- **Where "Her mouth stays closed; no one speaks." belongs** (the owner, 12-14): it was only ever for a recording copied into the take that has singing in it, on a shot where the person on screen should not sing along (a break in a music video, a cutaway, a soundtrack done by copying). A soundtrack is now mixed under the finished take, which H3 never hears, so it needs no such line. It is not a tool for silent shots in general, and the film-wide switch for it in the Whole film window is in the wrong place: it should come back as part of the copied-song object, on the shots where no one sings.
+
 **Sound files and videos have no surface yet** (the owner, 12-14). The language has all of it; the page has only a voice on a person.
 - A place in the bin for sound files and for videos: add, hear or watch, name.
 - The three ways of using a sound, each as its own obvious thing: the recording is the take's sound and the picture is drawn to it (copy, as the music videos do); laid under the scene's own sound (mix); handed to H3 as a reference (today only a person's voice does this).
