@@ -71,10 +71,14 @@
     for (const c of P.cards) if (!c.of) { out.push(c); for (const v of P.cards) if (v.of === c.id) out.push(v); }
     return out;
   }
-  function onAt(i) {   // the cards on shot i, as the storyboard names them, in the order they are written
-    const idx = new Map(P.shots.map((s, k) => [s.id, k]));
-    return orderedCards().filter((c) => P.uses.some((u) => u.card === c.id && idx.get(u.a) <= i && i <= idx.get(u.b)));
+  // A card's stretch runs from one block to another, joins included: u.a and u.b are block refs ("s:id" a shot,
+  // "j:id" the join after that shot). Blocks in film order: shot, its join, the next shot ...
+  function posMap() { const m = new Map(); P.shots.forEach((s, k) => { m.set(sref(s), 2 * k); if (k < P.shots.length - 1) m.set(jref(s), 2 * k + 1); }); return m; }
+  function onAtRef(ref) {   // the cards on a block, as the storyboard names them, in the order they are written
+    const pos = posMap(), at = pos.get(ref);
+    return at == null ? [] : orderedCards().filter((c) => P.uses.some((u) => u.card === c.id && pos.get(u.a) <= at && at <= pos.get(u.b)));
   }
+  const onAt = (i) => (P.shots[i] ? onAtRef(sref(P.shots[i])) : []);
   // ---- speech. Words in quotation marks are spoken when a speaking word leads into them (or follows them), or when
   // they stand as a sentence of their own; not when a writing word does (writes "EXIT" on the door). What the page
   // decided is tinted in the box as it is typed, and a block's own say-so (b.said, by the quoted words) overrules it.
@@ -197,6 +201,13 @@
     }
     const lines = [], refs = [];
     let on = [], prev = -1;
+    const step = (ref) => {   // the cards on a block, and what its line says to get there from the block before
+      // one variant of a person or place at a time: of two on the same block, the one written last
+      const all = onAtRef(ref), cards = all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), want = cards.map(cardName), names = [];
+      for (const o of [...on]) if (!want.includes(o) && on.includes(o)) { names.push("-" + o); on = on.filter((x) => x !== o && !x.startsWith(o + ".")); }
+      for (const w of want) if (!on.includes(w)) { names.push(w); on = on.filter((x) => !x.startsWith(w.split(".")[0] + ".")); on.push(w); }
+      return [cards, names.length ? " " + names.join(", ") : ""];
+    };
     P.shots.forEach((sh, i) => {
       if (opt.only && !opt.only.has(i)) return;
       if (prev >= 0 && prev === i - 1) {
@@ -205,18 +216,16 @@
           const tok = [`${j.frames}f`, `seed ${j.seed}`, `hold ${j.hin} ${j.hout}`];
           if (j.ends !== "both") tok.push(`hold ${j.ends}`);
           if (opt.solo === jref(before)) tok.push("solo");
-          lines.push(`~ ${tok.join(" ")}\n${sendable(j, onAt(prev))}`.trim());
+          const [jcards, jnames] = step(jref(before));
+          lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(j, jcards)}`.trim());
           refs.push(jref(before));
         }
       }
-      // one variant of a person or place at a time: of two on the same shot, the one written last
-      const all = onAt(i), cards = all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), want = cards.map(cardName), names = [];
-      for (const o of [...on]) if (!want.includes(o) && on.includes(o)) { names.push("-" + o); on = on.filter((x) => x !== o && !x.startsWith(o + ".")); }
-      for (const w of want) if (!on.includes(w)) { names.push(w); on = on.filter((x) => !x.startsWith(w.split(".")[0] + ".")); on.push(w); }
+      const [cards, names] = step(sref(sh));
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
       if (opt.solo === sref(sh)) tok.push("solo");
-      lines.push(`> ${tok.join(" ")}${names.length ? " " + names.join(", ") : ""}\n${sendable(sh, cards)}`.trim());
+      lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
       refs.push(sref(sh));
       prev = i;
     });
@@ -285,18 +294,24 @@
     sel = { type: null, ids: [] };
     changed(); draw();
   }
-  function tidy() {   // card bars follow the shots they sit on
-    const idx = new Map(P.shots.map((s, k) => [s.id, k]));
-    P.uses = P.uses.filter((u) => cardOf(u.card) && idx.has(u.a) && idx.has(u.b));
-    for (const u of P.uses) if (idx.get(u.a) > idx.get(u.b)) [u.a, u.b] = [u.b, u.a];
+  function tidy() {   // card bars follow the blocks they sit on
+    P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); });
+    const pos = posMap(), has = (id) => pos.has("s:" + id);
+    for (const u of P.uses) {
+      // a film from before joins could hold cards: a bar that ended on a shot also covered the flow after it
+      if (!String(u.a).includes(":")) u.a = "s:" + u.a;
+      if (!String(u.b).includes(":")) { const sh = P.shots.find((x) => x.id === u.b); u.b = sh && pos.has(jref(sh)) && sh.join.kind === "flow" ? jref(sh) : "s:" + u.b; }
+      for (const k of ["a", "b"]) if (!pos.has(u[k]) && u[k][0] === "j" && has(u[k].slice(2))) u[k] = "s:" + u[k].slice(2);   // the last shot has no join after it
+    }
+    P.uses = P.uses.filter((u) => cardOf(u.card) && pos.has(u.a) && pos.has(u.b));
+    for (const u of P.uses) if (pos.get(u.a) > pos.get(u.b)) [u.a, u.b] = [u.b, u.a];
     for (const c of P.cards) {   // two bars of one card that touch are one bar
-      const mine = P.uses.filter((u) => u.card === c.id).sort((x, y) => idx.get(x.a) - idx.get(y.a));
+      const mine = P.uses.filter((u) => u.card === c.id).sort((x, y) => pos.get(x.a) - pos.get(y.a));
       for (let k = 1; k < mine.length; k++) {
         const a = mine[k - 1], b = mine[k];
-        if (idx.get(b.a) <= idx.get(a.b) + 1) { if (idx.get(b.b) > idx.get(a.b)) a.b = b.b; P.uses.splice(P.uses.indexOf(b), 1); mine.splice(k--, 1); }
+        if (pos.get(b.a) <= pos.get(a.b) + 1) { if (pos.get(b.b) > pos.get(a.b)) a.b = b.b; P.uses.splice(P.uses.indexOf(b), 1); mine.splice(k--, 1); }
       }
     }
-    P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); });
     P.cards = P.cards.filter((c) => !c.of || cardOf(c.of));
   }
   function say(text, bad) { const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
@@ -356,15 +371,17 @@
     });
     const nm = $("#insp input[data-k=name]"); if (nm) { nm.focus(); nm.select(); }
   }
-  function addUse(cardId, shotIds) {
+  function addUse(cardId, shotIds) {   // onto shots: each unbroken run is one bar, and it runs on over the flow after its last shot
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
     if (!ks.length) return;
+    const end = (k) => (k < P.shots.length - 1 && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
     edit(() => {
-      let a = ks[0];   // each unbroken run of shots is one bar
-      for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: P.shots[a].id, b: P.shots[ks[k]].id }); a = ks[k + 1]; }
+      let a = ks[0];
+      for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]) }); a = ks[k + 1]; }
     });
   }
+  const addUseAt = (cardId, ref) => edit(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref }); });   // onto one join
 
   // ---- the timeline
   function layout() {
@@ -403,13 +420,18 @@
           el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(j.frames)}` : "~" }),
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
+        if (j.kind === "flow") {   // a card can go on a flow by itself: someone who arrives or leaves during it
+          b.ondragover = (e) => { if (dragCard) { e.preventDefault(); b.classList.add("over"); } };
+          b.ondragleave = () => b.classList.remove("over");
+          b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over"); const id = e.dataTransfer.getData("text/h3card") || dragCard; if (id) addUseAt(id, it.ref); };
+        }
       }
       track.append(b);
     }
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
     // lanes: one per kind of card in use; a bar per stretch of shots a card is on
-    const at = new Map(L.items.filter((i) => i.kind === "shot").map((i) => [i.sh.id, i]));
+    const at = new Map(L.items.map((i) => [i.ref, i]));
     for (const [kind, title] of KINDS) {
       const cards = orderedCards().filter((c) => c.kind === kind);
       if (!cards.length) continue;
@@ -420,7 +442,7 @@
         const row = el("div", { class: "rowl" });
         for (const u of mine) {
           const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
-          const bar = el("div", { class: `bar ${kind}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: "Drag an end to stretch it over more shots" },
+          const bar = el("div", { class: `bar ${kind}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: "Drag an end to stretch it over more shots and joins" },
             el("div", { class: "h l" }), cardName(c), el("div", { class: "h r" }));
           bar.onclick = () => select("use", u.id);
           barPointer(bar, u, L);
@@ -432,9 +454,9 @@
     }
     drawStates();
   }
-  function shotAtX(L, x) {   // the shot under a point of the timeline (the nearest one)
-    const shots = L.items.filter((i) => i.kind === "shot"); let best = shots[0];
-    for (const s of shots) if (x >= s.x) best = s;
+  function blockAtX(L, x) {   // the shot or flow under a point of the timeline (the nearest one): where a bar's end can land
+    const items = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"); let best = items[0];
+    for (const it of items) if (x >= it.x) best = it;
     return best;
   }
   function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
@@ -479,10 +501,10 @@
       e.stopPropagation(); h.setPointerCapture(e.pointerId);
       const left = h.classList.contains("l"), was = JSON.stringify(P.uses); let did = false;
       h.onpointermove = (m) => {
-        const s = shotAtX(L, tlX(m)); if (!s) return;
-        const a = L.items.find((i) => i.kind === "shot" && i.sh.id === (left ? s.sh.id : u.a)), z = L.items.find((i) => i.kind === "shot" && i.sh.id === (left ? u.b : s.sh.id));
-        if (!a || !z || a.i > z.i) return;
-        if (left) u.a = s.sh.id; else u.b = s.sh.id;
+        const s = blockAtX(L, tlX(m)); if (!s) return;
+        const a = L.items.find((i) => i.ref === (left ? s.ref : u.a)), z = L.items.find((i) => i.ref === (left ? u.b : s.ref));
+        if (!a || !z || a.x > z.x) return;
+        if (left) u.a = s.ref; else u.b = s.ref;
         did = true; bar.style.left = a.x + "px"; bar.style.width = z.x + z.w - a.x - 2 + "px";
       };
       h.onpointerup = () => {
@@ -498,7 +520,7 @@
       if (last) sh.frames = last.frames;
       P.shots.push(sh);
       // a card that was on the last shot is on the new one too
-      if (last) for (const u of P.uses) if (u.b === last.id) u.b = sh.id;
+      if (last) for (const u of P.uses) if (u.b === sref(last)) u.b = sref(sh);
       sel = { type: "shot", ids: [sref(sh)] }; mode = "block";
     });
     const t = $("#insp textarea"); if (t) t.focus();
@@ -515,12 +537,14 @@
     if (sel.type === "shot") {
       const ids = sel.ids.map((r) => r.slice(2));
       edit(() => {
-        const idx = new Map(P.shots.map((s, k) => [s.id, k])), left = P.shots.filter((s) => !ids.includes(s.id));
-        for (const u of P.uses) {   // a bar that ended on a removed shot ends on the nearest one left inside it
-          const a = idx.get(u.a), b = idx.get(u.b), inside = left.filter((s) => idx.get(s.id) >= a && idx.get(s.id) <= b);
-          if (inside.length) { u.a = inside[0].id; u.b = inside[inside.length - 1].id; } else u.card = null;
+        const was = posMap(), left = P.shots.filter((s) => !ids.includes(s.id)), uses = P.uses;
+        P.shots = left;
+        const now = [...posMap()].sort((x, y) => x[1] - y[1]).map(([r]) => r);
+        for (const u of uses) {   // a bar that ended on a removed block ends on the nearest one left inside it
+          const a = was.get(u.a), b = was.get(u.b), inside = now.filter((r) => was.has(r) && was.get(r) >= a && was.get(r) <= b);
+          if (inside.length) { u.a = inside[0]; u.b = inside[inside.length - 1]; } else u.card = null;
         }
-        P.shots = left; sel = { type: null, ids: [] };
+        sel = { type: null, ids: [] };
       });
     } else if (sel.type === "use") edit(() => { P.uses = P.uses.filter((u) => u.id !== sel.ids[0]); sel = { type: null, ids: [] }; });
     else if (sel.type === "join") edit(() => { for (const r of sel.ids) blockOf(r).kind = "cut"; });
@@ -620,14 +644,14 @@
       box.append(el("div", { class: "row", style: "margin:6px 0" }, el("span", { class: "state " + c, text: w }), el("span", { class: "grow" }),
         el("button", { class: "go", text: isShot ? "Render this shot" : "Render this join", disabled: !!job, onclick: () => render(ref) })));
       box.append(el("div", { class: "lab", text: "Length" }), lenRow(b, isShot ? 0 : 1));
-      const cardsHere = onAt(isShot ? n - 1 : n - 1);
+      const cardsHere = onAtRef(ref);
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
         ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { if (isShot) { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } } }));
       box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line. If no one should talk, say so here: “sits quietly”, “in silence”." }));
       {
-        const cards = onAt(n - 1);
-        box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join (what is on the shot before it)" }),
-          el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : isShot ? "No cards. Drag one here from the left." : "No cards." }));
+        const cards = cardsHere;
+        box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
+          el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left, or stretch a bar over it." }));
       }
       box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
       const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
@@ -721,8 +745,8 @@
     v.textContent = "";
     const g = el("div", { id: "ghost" });
     if (one && sel.type === "join" && blockOf(one).kind === "cut") g.append(el("div", { text: "A cut: the next shot simply starts." }));
-    else if (one) {   // a join is handed what is on the shot before it
-      const sh = shotOf(one), b = blockOf(one), cards = onAt(P.shots.indexOf(sh));
+    else if (one) {
+      const b = blockOf(one), cards = onAtRef(one);
       g.append(el("div", { text: "Not rendered yet" }), el("div", { class: "words", text: b.text || (sel.type === "shot" ? "(no words yet)" : "(no words: it carries one shot into the next)") }),
         el("div", { class: "pics" }, ...cards.flatMap((c) => (c.pics && c.pics.length ? c.pics : (c.of && cardOf(c.of).pics) || []).slice(0, 2).map((f) => el("img", { src: viewURL(f) })))));
     } else if (!P.shots.length) g.append(el("div", { text: "An empty film. Add a shot on the timeline below." }));
@@ -888,14 +912,15 @@
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
           const sh = Object.assign(newShot(), { frames, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film" });
-          for (const [name, put] of p.cards || []) {
-            if (put) { on = on.filter((o) => o === name || !o.startsWith(name.split(".")[0] + ".")); if (!on.includes(name)) on.push(name); }
-            else on = on.filter((o) => o !== name && !o.startsWith(name + "."));
-          }
-          for (const [name, u] of [...runs]) if (!on.includes(name)) runs.delete(name);
-          for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name)) runs.get(name).b = sh.id; else { const u = { id: uid(), card: c.id, a: sh.id, b: sh.id }; uses.push(u); runs.set(name, u); } }
           shots.push(sh);
         }
+        const here = p.kind === "bridge" ? jref(shots[shots.length - 1]) : sref(shots[shots.length - 1]);
+        for (const [name, put] of p.cards || []) {
+          if (put) { on = on.filter((o) => o === name || !o.startsWith(name.split(".")[0] + ".")); if (!on.includes(name)) on.push(name); }
+          else on = on.filter((o) => o !== name && !o.startsWith(name + "."));
+        }
+        for (const [name] of [...runs]) if (!on.includes(name)) runs.delete(name);
+        for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here }; uses.push(u); runs.set(name, u); } }
       }
       shots.forEach((s) => delete s.flowed);
       P.cards = cards; P.shots = shots; P.uses = uses; sel = { type: null, ids: [] };
