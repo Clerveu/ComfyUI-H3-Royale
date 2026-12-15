@@ -505,6 +505,9 @@ Things the page will need that are not being worked on now. Added to as they com
 - A move saying what it will change before the drop (11.3); order or time once a song is on the timeline (11.5).
 - Rendering a flow join, "render this block" with the keystone on, picking an older take and Stop have not been tried on a real film by the reviewer.
 
+**Idea pile** (the owner's, not weighed yet)
+- Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
+
 **Small**
 - Three older lines in the guides still put an age on a person ("the 30 year old woman in <Picture 1>").
 - The box's tooltip shows the last example edits after the next Comfy restart.
