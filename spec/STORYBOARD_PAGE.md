@@ -549,6 +549,8 @@ Things the page will need that are not being worked on now. Added to as they com
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Today the engine refuses a storyboard that ends on a flow. Open: the sound across the seam.
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
 
+- A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
+
 **Small**
 - Three older lines in the guides still put an age on a person ("the 30 year old woman in <Picture 1>").
 - The box's tooltip shows the last example edits after the next Comfy restart.
