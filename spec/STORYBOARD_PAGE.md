@@ -4,7 +4,7 @@ The working document for a visual front end to the storyboard engine: what it is
 
 ## 0. Status
 - **Stage:** the first build is in (12-14, section 16): the card language, the page at `/h3royale/storyboard`, the documents, templates and skills in line.
-- **Next step:** the owner uses it and reports friction; the second wave of section 15 follows from that. Section 7 is the inventory; 7.12 lists what was found and not changed. Section 9 is the older outline and is replaced by 11 to 15.
+- **Next step:** the order of work in section 18 (the owner, 12-16). The owner keeps using it and reporting friction. Section 7 is the inventory; 7.12 lists what was found and not changed. Section 9 is the older outline and is replaced by 11 to 15.
 - **No backward compatibility.** Nothing here has been deployed or finished; everything so far is development. The storyboard text language, the node's fields, the piece and its data form, the cache, the music video page: any of it may change or go. No translators, no old forms kept working.
 - **Rearchitecting is open.** If the text language is not the right thing for the engine to be driven by, it changes.
 - **What a refactor means here (the owner, 12-14).** Not the engine: how shots are drawn, joined and cached stays. What is open is the scripting language: what is tracked as a variable, how a thing is defined once and swapped in and out, how modular it is.
@@ -234,12 +234,12 @@ keeping a piece's earlier takes to pick from (the cache holds them only until it
 
 ### 7.12 Found while reading
 Sized as: changes what a take renders / a user would notice / nobody would hit it. Nothing here was changed.
-1. **Changes what a take renders.** Seeds go by position. Insert, remove or reorder a shot and every later piece that has no seed of its own gets a new seed and renders again as a different piece. The page should write a seed on every block.
+1. **Changes what a take renders.** (The page writes a seed on every block, so it does not hit this; hand-written storyboards still do.) Seeds go by position. Insert, remove or reorder a shot and every later piece that has no seed of its own gets a new seed and renders again as a different piece. The page should write a seed on every block.
 2. **Changes what a take renders.** With `copy audio N` alone, every piece is also handed the whole recording as `<Audio N>`, not its own stretch; `copy audio N` with `roll audio N` hands each piece its stretch. What H3 does with a long whole recording as a reference was not measured. The music video page writes copy alone.
 3. **A user would notice.** A solo of a later shot leaves out the keystone and the still (the plan says so), so it is not the piece the full take renders, and the full take renders it again.
 4. **A user would notice.** `roll audio N` and `mix audio N` on the same sound: the roll is dropped with no note (H3 is not handed the sound at all). `copy audio N` with `mix audio N`: both happen, so the recording is in the file twice.
 5. **A user would notice.** A typed length has no ceiling (7.2).
-6. **A user would notice.** Before rendering, only shot 1's words are shown. Every other piece's words and media are worked out at the same moment and not handed back until the take has rendered (the results page's per-piece view). Step 5 of the flow needs them in a plan-only run.
+6. **A user would notice.** (The page asks what every block is sent before rendering, so it does not hit this; the node still shows only shot 1.) Before rendering, only shot 1's words are shown. Every other piece's words and media are worked out at the same moment and not handed back until the take has rendered (the results page's per-piece view). Step 5 of the flow needs them in a plan-only run.
 7. **A user would notice.** The node's Pins list offers pictures 1 to 9 and calls the sounds "ref_audio" and "ref_audio_2"; with sounds in the media loader the number is the loader's.
 8. **Nobody would hit it.** `take 2` with same seed on counts from seed + position, not from the take's seed. `158f` rounds up where `7s` goes to the nearest.
 
@@ -500,6 +500,20 @@ Picture                   a picture with the person's own two lines (a palette, 
 ## 18. To do: outside the current window (started 12-14)
 Things the page will need that are not being worked on now. Added to as they come up; nothing here is decided beyond the line it sits on.
 
+**The order of work (the owner, 12-16).** What changes the words a block is sent is settled before the audit of them; what doesn't waits until after.
+```
+1  what the audit needs     a seed on every block (in), what every block is sent before rendering (in), Roll 4 (built 12-16)
+2  the audit                scenes across the cards, how strictly kept, speech and silence, sounds and videos by what they are for;
+                            what each piece is sent checked by the reviewer, the renders judged by the owner
+3  what adds words          an offscreen voice; places H3 draws; pins as markers on a shot; then the music video page
+                            rebuilt around this one (its copied-song wording waits on the audit)
+4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
+                            a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
+                            the footage lane, a film that loops, trimming a finished shot.
+                            The page only: the queue, getting the film out, pictures from Comfy's folders, the way back into
+                            the graph, saved cards and libraries, comparing settings from the page. In order of friction
+```
+
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15.
@@ -517,7 +531,7 @@ Things the page will need that are not being worked on now. Added to as they com
 - (12-15, the owner, from a day of use: renders, re-renders and keystones from the page are good across the board.)
 
 **What a long-time Comfy user would reach for and not find** (the reviewer's, 12-15, asked for by the owner; not weighed with him yet)
-- Several takes of a block in one go: "roll 4" and pick, where today each new take is a click and a wait.
+- Several takes of a block in one go: "roll 4" and pick. Built 12-16: Roll 4 beside New take.
 - A LoRA that belongs to a card: a character or style LoRA that rides with its person or look, on only the shots they are on. (LoRAs are per film today; per shot is engine work, section 7.10.)
 - Per-shot overrides of the film's settings: steps, sampler, shifts, LoRA strengths, for the one shot that needs them.
 - A picture as a shot's first or last frame, straight from the shot's panel. (Pins exist in the engine; the page has no way to set one.)

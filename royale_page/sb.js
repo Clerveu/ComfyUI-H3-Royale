@@ -57,6 +57,7 @@
   let plan = { pieces: [], refs: [], notes: [], error: null };
   let sigs = new Map();               // block ref -> what it would be rendered from, as one short name
   let job = null;                     // the render in the queue
+  let roll = null;                    // several takes of one block, one run after another: { ref, n, k }
   let undo = [];
   let mode = "block";                 // the viewer: the selected block, or the film
   let panel = null;                   // the Royale box's own list of settings
@@ -515,7 +516,7 @@
     }
     P.cards = P.cards.filter((c) => !c.of || cardOf(c.of));
   }
-  function say(text, bad) { const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
+  function say(text, bad) { if (roll && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
 
   // ---------------------------------------------------------------- drawing
   function draw() { drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; }
@@ -809,6 +810,7 @@
     ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
       onclick: () => edit(() => { P.picks[ref] = t.id; const b = blockOf(ref); if (t.snap) Object.assign(b, b.kind ? { hin: 5, hout: 5, ends: "both" } : {}, t.snap); }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
+    row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Four new takes of this block, rendered one after another. Every take is kept: pick one by its number. Stop ends the roll", onclick: () => rollTakes(ref, 4) }));
     if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
     return row;
   }
@@ -1200,6 +1202,23 @@
     drawTimeline(); drawInspector();
     poll();
   }
+  // n new takes of one block: a new seed and a render each, one after another. A block whose words, length or
+  // settings have no take yet starts on the seed it has
+  async function rollTakes(ref, n) {
+    if (job || roll) return;
+    roll = { ref, n, k: 0 };
+    nextTake(false);
+  }
+  async function nextTake(bad) {
+    if (!roll) return;
+    const b = blockOf(roll.ref);
+    if (bad || !b || roll.k >= roll.n) { roll = null; draw(); return; }
+    await replanNow();
+    if (roll.k > 0 || takesOf(roll.ref).some((t) => t.sig === sigs.get(roll.ref))) { snap(); b.seed = newSeed(); tidy(); save(); }
+    roll.k++;
+    await render(roll.ref);
+    if (!job) { roll = null; draw(); }
+  }
   async function poll() {
     if (!job) return;
     const j = job;
@@ -1227,7 +1246,7 @@
     setTimeout(poll, 1500);
   }
   async function finish(j, error, text) {
-    const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); };
+    const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); if (roll) nextTake(bad || msg === "Stopped."); };
     if (error) return done(error.split("\n")[0].slice(0, 400), true);
     const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || "");
     if (!m) return done(st(text) || "The run ended without a result.", true);
@@ -1395,7 +1414,7 @@
     await saveNow();
     let p;
     try { p = await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`); } catch (e) { return false; }
-    P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null; tidy();
+    P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null; roll = null; tidy();
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan();
     return true;
@@ -1409,7 +1428,7 @@
     P = blank(Object.assign({}, def, S ? S.settings : await lastSettings()));
     if (hold) P.flowHold = hold;
     if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
-    undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null;
+    undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null; roll = null;
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan(); save();
   }
@@ -1527,7 +1546,7 @@
   $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
   $("#bAll").onclick = () => render(null);
   $("#bFilm").onclick = () => { mode = "film"; drawViewer(); const v = $("#view video"); if (v) { v.currentTime = 0; v.play(); } };
-  $("#bStop").onclick = () => fetch("/interrupt", { method: "POST" });
+  $("#bStop").onclick = () => { roll = null; fetch("/interrupt", { method: "POST" }); };
   $("#pname").onfocus = () => snap();
   $("#pname").oninput = (e) => { P.name = e.target.value; save(); };
   $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); } };
