@@ -28,6 +28,7 @@ from .rolling_core import FPS, FrameSink, _mark, _stream_path, _T, align, read_v
 from .storyboard import nearest_length, ref_sounds   # ref_sounds: the loader's sounds in its own numbering
 
 PIN = 5       # frames a bridge shares with the shot on each side (one 1-frame latent + one 4-frame latent)
+GRID_CONTEXT = 8   # audio latents of sound either side of a held stretch that are encoded with it (see on_grid)
 MIN_LEN = 22  # shortest piece: 17 + 5
 
 
@@ -1815,6 +1816,33 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             wf = torch.nn.functional.pad(wf, (0, hop - wf.shape[-1] % hop))
         return {"waveform": wf, "sample_rate": rate}
 
+    heard = {}  # a latent's sound, decoded once: (its data, shape) -> (latent, waveform)
+
+    def on_grid(sound_lat, t0, steps):
+        """`steps` audio latents of a placed piece's sound (sound_lat, its audio latent) from t0 seconds into it, made
+        again on another piece's grid: decoded, cut at the exact sample and encoded. An audio latent is 1/40 s and a
+        frame 1/24 s, so latents copied across land up to a third of a latent (8 ms) off wherever the stretch
+        doesn't start on a multiple of 3 frames; cut from the sound itself it lands where it belongs. A few latents
+        of sound on either side go into the encode with it and are dropped, so its edges encode as they do in the
+        shot. Decoded without vae_decode_audio's loudness scaling, so the level is the shot's own. None: no sound there."""
+        hop = int(getattr(audio_vae, "downscale_ratio", 800))
+        key = (sound_lat.data_ptr(), tuple(sound_lat.shape))  # unbind hands out a new view each time; this is its data
+        if key not in heard:
+            if len(heard) > 3:
+                heard.pop(next(iter(heard)))
+            heard[key] = (sound_lat, audio_vae.decode(sound_lat).movedim(-1, 1).float().cpu())
+        wf = heard[key][1]
+        s0 = round(t0 * int(getattr(audio_vae, "audio_sample_rate", 32000)))
+        if steps <= 0 or not 0 <= s0 < wf.shape[-1]:
+            return None
+        pre = min(GRID_CONTEXT, s0 // hop)
+        a, b = s0 - pre * hop, s0 + (steps + GRID_CONTEXT) * hop
+        seg = wf[..., a:b]
+        if seg.shape[-1] < b - a:
+            seg = torch.nn.functional.pad(seg, (0, b - a - seg.shape[-1]))
+        z = audio_vae.encode(seg.movedim(1, -1))
+        return z[..., pre:pre + steps]
+
     def mask_part(p):
         """The stretch of the edit's mask that goes with this piece: [frames, H, W]."""
         m = source_mask.reshape(-1, source_mask.shape[-2], source_mask.shape[-1]).float()
@@ -2360,8 +2388,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             e = av.shape[2] - d
             v[:, :, :n] = av[:, :, e - n:e].to(v)
             mv[:, :, :n] = 0
-            a0 = round((a_len - drop - hold) * FRAME_RESCALE)
-            src = aa[..., a0:a0 + nh]
+            src = on_grid(aa, (a_len - drop - hold) / FPS, nh)   # the bridge's frame 0 is that frame of the left shot
+            if src is None or src.shape[:-1] != a.shape[:-1]:
+                a0 = round((a_len - drop - hold) * FRAME_RESCALE)
+                src = aa[..., a0:a0 + nh]
             k0 = min(src.shape[-1], a.shape[-1])
             a[..., :k0] = src[..., :k0].to(a)
             ma[..., :k0] = 0
@@ -2369,11 +2399,18 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             o = lead // 17 * 5  # latents in the right shot's run-up
             v[:, :, t - n2:] = bv[:, :, o:o + n2].to(v)
             mv[:, :, t - n2:] = 0
-            b0 = round(FRAME_RESCALE * (bl - hold_out))
-            ao = round(lead * FRAME_RESCALE)
-            k1 = max(0, min(nh2, a.shape[-1] - b0, ba.shape[-1] - ao))
+            # the bridge's frame bl - hold_out is the right shot's frame `lead`; the held sound starts at the first
+            # whole latent from there, cut from the right shot's sound at that same moment
+            b0 = math.ceil(FRAME_RESCALE * (bl - hold_out) - 1e-6)
+            k1 = max(0, min(nh2, a.shape[-1] - b0))
+            src = on_grid(ba, lead / FPS + b0 / (FPS * FRAME_RESCALE) - (bl - hold_out) / FPS, k1)
+            if src is None or src.shape[:-1] != a.shape[:-1]:
+                b0, ao = round(FRAME_RESCALE * (bl - hold_out)), round(lead * FRAME_RESCALE)
+                k1 = max(0, min(nh2, a.shape[-1] - b0, ba.shape[-1] - ao))
+                src = ba[..., ao:ao + k1]
+            k1 = min(k1, src.shape[-1])
             if k1:
-                a[..., b0:b0 + k1] = ba[..., ao:ao + k1].to(a)
+                a[..., b0:b0 + k1] = src[..., :k1].to(a)
                 ma[..., b0:b0 + k1] = 0
         return NT((v, a)), NT((mv, ma))
 
@@ -2393,17 +2430,25 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         av, aa = a_lat.unbind()[:2]
         bv, ba = b_lat.unbind()[:2]
         n = video_latent_t(PIN)
-        a0 = round((a_len - PIN) * FRAME_RESCALE)
         kfs = list(cond[0][1].get("minimax_keyframes", []))
+
+        def snd(lat, f, k):
+            """k audio latents of a shot's sound from its frame f. H3 places a keyframe's sound at the keyframe's own
+            moment, not on whole latents, so it is cut from the sound at that exact moment (see on_grid)."""
+            z = on_grid(lat, f / FPS, k)
+            if z is None or z.shape[:-1] != lat.shape[:-1]:
+                f0 = round(f * FRAME_RESCALE)
+                z = lat[..., f0:f0 + k]
+            return z.to(lat).clone()
+
         if ends[0]:
-            kfs.append({"resolved_frame_index": 0, "latent": av[:, :, -n:].clone(),
-                        "audio_latent": aa[..., a0:a0 + na].clone()})
+            kfs.append({"resolved_frame_index": 0, "latent": av[:, :, -n:].clone(), "audio_latent": snd(aa, a_len - PIN, na)})
         if ends[1]:
-            o, ao = lead // 17 * 5, round(lead * FRAME_RESCALE)
+            o = lead // 17 * 5
             end = {"resolved_frame_index": bl - PIN, "latent": bv[:, :, o:o + n].clone()}
             room = math.floor(bridge_audio_t - FRAME_RESCALE * (bl - PIN))
             if room > 0:
-                end["audio_latent"] = ba[..., ao:ao + min(na, room)].clone()
+                end["audio_latent"] = snd(ba, lead, min(na, room))
             kfs.append(end)
         return node_helpers.conditioning_set_values(cond, {"minimax_keyframes": kfs})
 
