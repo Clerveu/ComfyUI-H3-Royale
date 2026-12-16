@@ -547,6 +547,7 @@ Things the page will need that are not being worked on now. Added to as they com
 - Libraries: with the two above, people build and share collections of camera movements and looks.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, and able to go past 22. (Today a flow holds 5 or 22 of each neighbour, chosen per side in its drawer; the language reads only those two, so more than 22 is a change to the engine's holds, not only to the page.)
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Today the engine refuses a storyboard that ends on a flow. Open: the sound across the seam.
+- Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
