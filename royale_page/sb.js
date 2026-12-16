@@ -68,7 +68,22 @@
   const picked = (ref) => takesOf(ref).find((t) => t.id === P.picks[ref]) || null;
   const cardOf = (id) => P.cards.find((c) => c.id === id);
   const cardName = (c) => { const b = c.of && cardOf(c.of); return b ? `${b.name}.${c.name}` : c.name; };
-  const newJoin = () => { const h = (P && P.flowHold) || 5; return { kind: "flow", frames: 73, text: "", seed: newSeed(), hin: h, hout: h, ends: "both" }; };   // P.flowHold: the film's own 5 or 22
+  const newJoin = () => { const h = (P && P.flowHold) || 5, j = { kind: "flow", frames: 73, text: "", seed: newSeed(), hin: 5, hout: 5, ends: "both" }; setHold(j, { hin: h, hout: h }); return j; };   // P.flowHold: the film's own 5 or 22
+  // A flow's length, to the person, is what it adds between its two shots. What H3 renders (j.frames, what the text says)
+  // is that and the frames it shares with them; 5 to 22 on both sides is 51 more, three of H3's steps, so nothing moves.
+  const shared = (j) => (j.ends === "end" ? 0 : j.hin + (j.hin === 22 ? 17 : 0)) + (j.ends === "start" ? 0 : j.hout);
+  const adds = (j) => Math.max(0, j.frames - shared(j));
+  const room = (j) => GRID.filter((g) => g > shared(j));   // the lengths that show something
+  function setHold(j, patch) {   // what it adds stays; what is rendered grows or shrinks around it
+    const keep = adds(j); Object.assign(j, patch);
+    const want = keep + shared(j);
+    j.frames = room(j).reduce((a, g) => (Math.abs(g - want) < Math.abs(a - want) ? g : a));
+    return adds(j) < keep - 5;   // true: it had to be shortened
+  }
+  function holdAll(js, patch) {
+    let cut = 0; edit(() => { for (const j of js) cut += setHold(j, patch); });
+    if (cut) say(`${cut} flow${cut > 1 ? "s were" : " was"} shortened to the longest H3 can make.`);
+  }
   const flows = () => P.shots.slice(0, -1).filter((s) => s.join.kind === "flow");
   const ENDS = [["both", "both shots"], ["start", "only the shot before (then a cut)"], ["end", "only the shot after (a cut in)"]];
   const HOLDS = [[5, "5 frames"], [22, "22 frames (carries pace)"]];
@@ -77,11 +92,11 @@
     P.shots.forEach((s, i) => {
       const into = i && P.shots[i - 1].join.kind === "flow" ? P.shots[i - 1].join : null, on = i < P.shots.length - 1 && s.join.kind === "flow" ? s.join : null;
       if (s.frames <= (into ? into.hout : 0) + (on ? on.hin + (on.hin === 22 ? 17 : 0) : 0)) out.push(`shot ${i + 1}`);
-      if (on && on.frames <= on.hin + on.hout) out.push(`the flow after shot ${i + 1}`);
+      if (on && !adds(on)) out.push(`the flow after shot ${i + 1}`);
     });
     return out;
   }
-  const shortNote = () => { const t = tooShort(); return t.length ? el("div", { class: "sm warn", style: "margin-top:6px", text: `Too short for what the flows hold: ${listed(t)}. With 22 frames, make shots and flows 3 seconds or longer.` }) : null; };
+  const shortNote = () => { const t = tooShort(); return t.length ? el("div", { class: "sm warn", style: "margin-top:6px", text: `Too short for what the flows hold: ${listed(t)}. Make them 3 seconds or longer, or hold 5.` }) : null; };
   const newShot = () => ({ id: uid(), frames: 124, text: "", seed: newSeed(), keystone: "film", join: newJoin() });
 
   function blank(settings) {
@@ -440,7 +455,7 @@
   }
   function startsAt() {   // the frame each block starts on
     const m = new Map(); let f = 0;
-    P.shots.forEach((s) => { m.set(sref(s), f); f += s.frames; m.set(jref(s), f); const j = s.join; if (j.kind === "flow") f += Math.max(0, j.frames - j.hin - j.hout - (j.hin === 22 ? 17 : 0)); });
+    P.shots.forEach((s) => { m.set(sref(s), f); f += s.frames; m.set(jref(s), f); const j = s.join; if (j.kind === "flow") f += adds(j); });
     return m;
   }
   function stateOf(ref) {
@@ -521,7 +536,7 @@
     $("#bStop").style.display = job ? "" : "none";
     const tot = plan.pieces.length ? null : 0;
     let frames = 0;
-    P.shots.forEach((s, i) => { frames += s.frames; const j = s.join; if (i < P.shots.length - 1 && j.kind === "flow") frames += Math.max(0, j.frames - j.hin - j.hout - (j.hin === 22 ? 17 : 0)); });
+    P.shots.forEach((s, i) => { frames += s.frames; const j = s.join; if (i < P.shots.length - 1 && j.kind === "flow") frames += adds(j); });
     $("#tlinfo").textContent = P.shots.length ? `${P.shots.length} shot${P.shots.length > 1 ? "s" : ""} · about ${secs(frames)}` + (plan.error ? "" : plan.notes.length ? ` · ${plan.notes.length} note${plan.notes.length > 1 ? "s" : ""}` : "") : "";
     $("#tlinfo").title = plan.notes.join("\n");
     if (plan.error && !job) say(plan.error, true); else if (!job && $("#status").classList.contains("bad") && !plan.error) say("");
@@ -576,7 +591,7 @@
       const w = Math.max(46, sh.frames / FPS * z);
       items.push({ ref: sref(sh), kind: "shot", x, w, sh, i, at: f }); x += w; f += sh.frames;
       if (i < P.shots.length - 1) {
-        const j = sh.join, add = j.kind === "flow" ? Math.max(0, j.frames - j.hin - j.hout - (j.hin === 22 ? 17 : 0)) : 0;
+        const j = sh.join, add = j.kind === "flow" ? adds(j) : 0;
         const jw = j.kind === "flow" ? Math.max(34, add / FPS * z) : 18;
         items.push({ ref: jref(sh), kind: "join", x, w: jw, sh, i }); x += jw; f += add;
       }
@@ -603,7 +618,7 @@
       } else {
         const j = it.sh.join;
         b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A flow from one shot into the next. Click to change it" },
-          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(j.frames)}` : "~" }),
+          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(adds(j))}` : "~" }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
@@ -784,14 +799,15 @@
     return [el("div", { class: "hl" }, back, ta), list];
   }
   function lenRow(b, lo) {
-    const out = el("span", { text: `${secs(b.frames)} · ${b.frames} frames` });
-    const step = (d) => edit(() => { const k = GRID.indexOf(nearestLen(b.frames)) + d; b.frames = GRID[Math.max(lo, Math.min(GRID.length - 1, k))]; });
+    const n = b.kind ? adds(b) : b.frames, G = b.kind ? room(b) : GRID.slice(lo);   // b.kind: a flow
+    const out = el("span", { text: `${secs(n)} · ${n} frames` });
+    const step = (d) => edit(() => { const k = G.indexOf(nearestLen(b.frames)) + d; b.frames = G[Math.max(0, Math.min(G.length - 1, k))]; });
     return el("div", { class: "len" }, el("button", { text: "−", onclick: () => step(-1) }), out, el("button", { text: "+", onclick: () => step(1) }));
   }
   function takesRow(ref) {
     const ts = takesOf(ref), row = el("div", { class: "takes" });
     ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
-      onclick: () => edit(() => { P.picks[ref] = t.id; const b = blockOf(ref); if (t.snap) Object.assign(b, t.snap); }) })));
+      onclick: () => edit(() => { P.picks[ref] = t.id; const b = blockOf(ref); if (t.snap) Object.assign(b, b.kind ? { hin: 5, hout: 5, ends: "both" } : {}, t.snap); }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
     if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
     return row;
@@ -835,7 +851,7 @@
       const js = sel.ids.map(blockOf).filter(Boolean), fl = js.filter((j) => j.kind === "flow");
       const all = (key, opts, label) => {
         const vs = new Set(fl.map((j) => j[key])), x = el("select", {}, vs.size > 1 ? el("option", { value: "", text: "(different)" }) : null, ...opts.map(([v, t]) => el("option", { value: v, text: t })));
-        x.value = vs.size > 1 ? "" : [...vs][0]; x.onchange = () => { if (x.value !== "") edit(() => { for (const j of fl) j[key] = key === "ends" ? x.value : +x.value; }); };
+        x.value = vs.size > 1 ? "" : [...vs][0]; x.onchange = () => { if (x.value !== "") holdAll(fl, { [key]: key === "ends" ? x.value : +x.value }); };
         box.append(el("div", { class: "lab", text: label }), x);
       };
       box.append(el("h3", { text: `${js.length} joins` }), el("div", { class: "seg", style: "margin:6px 0" },
@@ -880,9 +896,9 @@
         more.append(el("div", { class: "lab", text: "Same opening as shot 1 (keystone)" }), k);
       }
       if (!isShot) {
-        const hold = (key, label) => { const s = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); s.value = b[key]; s.onchange = () => edit(() => { b[key] = +s.value; }); return [el("div", { class: "lab", text: label }), s]; };
+        const hold = (key, label) => { const s = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); s.value = b[key]; s.onchange = () => holdAll([b], { [key]: +s.value }); return [el("div", { class: "lab", text: label }), s]; };
         const ends = el("select", {}, ...ENDS.map(([v, t]) => el("option", { value: v, text: t })));
-        ends.value = b.ends; ends.onchange = () => edit(() => { b.ends = ends.value; });
+        ends.value = b.ends; ends.onchange = () => holdAll([b], { ends: ends.value });
         more.append(...hold("hin", "How much of the shot before it holds"), ...hold("hout", "How much of the shot after it holds"), el("div", { class: "lab", text: "It holds on to" }), ends, shortNote() || "");
       }
       box.append(more);
@@ -1179,7 +1195,7 @@
     const want = ref ? (ref[0] === "j" ? [C.refs[C.refs.indexOf(ref) - 1], ref, C.refs[C.refs.indexOf(ref) + 1]] : [ref]) : C.refs;
     job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, film: filmSig(),
             busy: new Set(want.filter((r) => r && (r === ref || stateOf(r) !== "ok"))),
-            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { seed: b.seed, frames: b.frames, text: b.text }]; })) };
+            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { seed: b.seed, frames: b.frames, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, ends: b.ends } : {}) }]; })) };
     say("In Comfy's queue…");
     drawTimeline(); drawInspector();
     poll();
@@ -1474,7 +1490,7 @@
         x.onchange = () => { snap(); P.flowHold = +x.value; changed(); drawSettings(); };
         const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h).length;
         box.append(el("div", { class: "f", title: "How much of the shot on each side a flow holds. Every new flow starts with this; each flow can still have its own, under More." }, el("label", { text: "flows hold" }),
-          el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { edit(() => { for (const s of flows()) s.join.hin = s.join.hout = h; }); drawSettings(); } }))));
+          el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), { hin: h, hout: h }); drawSettings(); } }))));
         const w = shortNote(); if (w) box.append(w);
       }
       body.append(box);

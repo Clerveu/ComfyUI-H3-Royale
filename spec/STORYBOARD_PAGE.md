@@ -495,6 +495,7 @@ Picture                   a picture with the person's own two lines (a palette, 
 - **Voice only** is a choice on a character's bar: no subject, no pictures, their description ahead of the speaker label. Someone on screen can have a line as a voiceover ("their lips remain completely closed").
 - **The mouth-closed sentence** is back where it belongs: a copied recording, on shots where no one sings or speaks a line.
 - A card's name works inside looks, cameras, soundscapes, music and summaries.
+- **A flow's length is what it adds between its two shots** (the owner, 12-16), everywhere on the page. What it shares with them is rendered on top, so changing what it holds moves nothing. The text and the engine still say the rendered length.
 
 ## 18. To do: outside the current window (started 12-14)
 Things the page will need that are not being worked on now. Added to as they come up; nothing here is decided beyond the line it sits on.
