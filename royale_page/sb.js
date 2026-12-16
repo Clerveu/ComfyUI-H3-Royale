@@ -248,12 +248,15 @@
         if (q.vo || q.sing) {   // H3's own phrase for a voiceover; the music videos' for a sung line
           const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : SAY, rest);
           const pre = (v >= 0 ? rest.slice(0, v) : rest).replace(/,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, "").replace(/[,:\s]+$/, "");
-          sent = sent.slice(0, e) + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
+          const at0 = e - (me + sk).length, head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(/\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?\s*/i, "");
+          sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
         }
         lead = lead.slice(0, cut) + sent;
       }
       lead = lead.replace(/\s+$/, "");
-      out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${/[.!?]$/.test(q.inner) ? "" : "."}</d>`;
+      const ends = /[.!?]$/.test(q.inner) ? "" : /[.!?]/.test(text[q.z] || "") ? text[q.z] : ".";
+      if (ends && ends === text[q.z]) at = q.z + 1;
+      out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${ends}</d>`;
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
       const words = q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
@@ -1001,6 +1004,11 @@
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "sm " + (warn ? "warn" : "dim"), style: "margin-top:6px", text });
     const job = () => pick([["", "nothing"], ...JOBS.map((j) => [j, j]), ["video editing + audio reuse", "video editing + audio reuse"]], u.job || "", (v) => { u.job = v; });
+    if (c.kind === "sound" && timed(u) && P.uses.includes(u)) {
+      const begins = startsAt(), bl = (r) => (r[0] === "s" ? shotOf(r).frames : shotOf(r).join.kind === "flow" ? adds(shotOf(r).join) : 0);
+      const bar = (begins.get(u.b) + bl(u.b) - begins.get(u.a)) / FPS, len = (+c.t1 || c.dur || 0) - (+c.t0 || 0);
+      if (len && len < bar - 0.05) out.push(note(`The recording runs out ${(bar - len).toFixed(1)} s before this bar ends: it is ${len.toFixed(1)} s, the bar ${bar.toFixed(1)} s. Shorten the bar or widen the card's from / to.`, true));
+    }
     if (u.use === "copy") {
       out.push(lab("Who sings it (no one ticked = a soundtrack no one on screen sings)"), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
         tick("Where no one sings or speaks a line, say their mouths stay closed", u.quiet !== false, (v) => { u.quiet = v; }),
