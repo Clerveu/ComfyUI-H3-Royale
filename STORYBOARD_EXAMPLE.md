@@ -203,8 +203,8 @@ summary:
 [reference generation] A woman gives a lecture at the front of a home lecture hall.
 
 retention_analysis:
-<Subject 1> (throughout [Shot 1]): fully_preserved - her appearance and clothing from <Picture 1>.
-<Subject 2> (throughout [Shot 1]): fully_preserved - the room in <Picture 2>.
+<Subject 1> (appears in [Shot 1]): fully_preserved - her appearance and clothing from <Picture 1>.
+<Subject 2> (appears in [Shot 1]): fully_preserved - the room in <Picture 2>.
 
 detailed_description:
 Photorealistic live-action footage, filmed by a static camera.

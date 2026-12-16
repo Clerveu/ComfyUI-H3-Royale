@@ -68,6 +68,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
        is: a woman in a red coat
        keep: her appearance and clothing
        voice: audio 3, hoarse       (a sample of her voice, and anything to say about it)
+       heard: female narrator voice (what she is called where she is only heard; without it, her is: line)
      person zara.soaked: image 5
        is: zara, drenched, hair flat
      place pier: image 4
@@ -118,7 +119,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    A person, place or thing can come from a loader video, beside pictures or instead: person data: video 1. A keep
    line may open with another of H3's levels: keep: partially_preserved - only his boots.
    voice zara on a line: she is heard from there on and not seen. No subject and no pictures; {zara} (S1) in the
-   words is sent as her description. zara again: she is seen.
+   words is sent as her heard: line, or her description without one. zara again: she is seen.
    Under a sound, song, video or picture card, is: and keep: may be written more than once, {names} in them are the
    cards' tags, and: job: audio reuse (what {task} adds for it), summary: (a sentence after {task}), soundscape: (in
    place of the soundscape while it is on). "is: +zara Her movement comes from <Video>." goes on the end of zara's
@@ -179,6 +180,7 @@ KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
+HEARD_LINE = re.compile(r"(?i)^\s*heard\s*:\s*(.*)$")                        # under a person: what they are while only heard
 SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
 WORDS = ("look", "camera", "summary", "soundscape", "music")       # cards that are words
 FILES = ("sound", "song", "video", "picture")  # cards that are a file, with their own lines for H3
@@ -235,7 +237,7 @@ def parse(text):
                                  if name.split(".")[0] in RESERVED else "a name is two letters or more"))
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
-            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "audio": None, "video": None,
+            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
                                  "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None}
             last = "desc"
             if kind in WORDS:
@@ -278,6 +280,10 @@ def parse(text):
         m = VOICE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "person":
             cur["voice"], cur["voice_note"] = int(m.group(1)), (m.group(2) or "").strip()
+            continue
+        m = HEARD_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "person":
+            cur["heard"] = m.group(1).strip()
             continue
         m = IMAGE_LINE.match(line)
         if m:
@@ -608,7 +614,7 @@ def active_cards(cards, on):
         if base:
             own = c["images"] or c["clips"]
             c = dict(c, images=c["images"] if own else base["images"], clips=c["clips"] if own else base["clips"], desc=c["desc"] or base["desc"], keep=c["keep"] if c["keep"] is not None else base["keep"],
-                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"])
+                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"], heard=c.get("heard") or base.get("heard", ""))
         out.append(c)
     return out
 
@@ -786,7 +792,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             # nothing typed: a person keeps their appearance and clothing and a thing its appearance, not everything
             # in the picture (the room a person was photographed in would come along); a place is the whole picture
             unsaid = {"person": f"appearance and clothing from {shown}", "thing": f"appearance from {shown}"}.get(c["kind"], f"as shown in {shown}")
-            line = f"<Subject {k}> (throughout [Shot 1]): " + _level(kept, unsaid if shown else "", shown)
+            line = f"<Subject {k}> (appears in [Shot 1]): " + _level(kept, unsaid if shown else "", shown)
         else:
             line = ""
         if line:
@@ -796,10 +802,10 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
 
     # someone heard and not seen: "A calm, deep-voiced narrator (S1) says ...", and "The calm ..." from then on
     def phrase(c, first, opens):
-        d = (c["desc"] or "").strip().rstrip(".")
+        d = (c.get("heard") or c["desc"] or "").strip().rstrip(".")
         if not d or "<" in d:
             return c["name"].split(".")[0]
-        d = d if first else re.sub(r"^(?:an?)\s+", "the ", d, flags=re.I)
+        d = d if first else re.sub(r"^(?:an?)\s+", "the ", d, flags=re.I) if not c.get("heard") or re.match(r"(?i)(an?|the)\s", d) else "the " + d
         return (d[0].upper() if opens else d[0].lower() if re.match(r"(?i)(an?|the)\s", d) else d[0]) + d[1:]
 
     for name, c in unseen.items():
@@ -852,7 +858,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         if kept.startswith("<"):  # a whole retention line typed by hand
             line = kept
         elif subject:
-            line = f"{subject.group(0)} (throughout [Shot 1]): fully_preserved - {kept or 'as shown in ' + tag}"
+            line = f"{subject.group(0)} (appears in [Shot 1]): fully_preserved - {kept or 'as shown in ' + tag}"
         else:
             if kept:
                 notes.append(f"{where}: image {slot} has a keep line and no <Subject N> in its description to hang "

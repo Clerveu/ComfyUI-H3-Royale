@@ -155,9 +155,10 @@
       if (u.use === "ref") return { is: [], keep: of ? [`reference - ${of}`] : [], job: of ? "audio reference" : "", sum: "", amb: "" };
       return { is: [], keep: [], job: "", sum: "", amb: "" };   // mixed under the film: H3 never hears it
     }
-    if (u.use === "motion") return { job: "reference generation", sum: "", amb: "",
+    if (u.use === "motion") return { job: "reference generation", sum: me && of ? `The target video is a video in which the movements of ${of} from ${V} are copied onto ${me}.` : "", amb: "",
       is: [me && of ? `+${who[0].name} ${his} movement and its timing come from ${of} in ${V}.` : "", of ? `${V} is the motion reference: ${of}.` : `${V} is the motion reference.`].filter(Boolean),
-      keep: [`(motion and timing): attribute_transfer - only ${of ? of + "'s" : "the"} body movement and timing are used` + (of ? `; its setting, camera, and ${of} itself do not appear.` : ".")] };
+      keep: [me && of ? `(motion and timing): attribute_transfer - only the body movement and timing of ${of} are used, mapped onto ${me}; its setting, camera, and ${of} itself do not appear.`
+        : `(motion and timing): attribute_transfer - only ${of ? of + "'s" : "the"} body movement and timing are used` + (of ? `; its setting, camera, and ${of} itself do not appear.` : ".")] };
     if (u.use === "swap") { const r = of || "the original performer", snd = keepsSound(u);
       return { job: "video editing" + (snd ? " + audio reuse" : ""),
         is: me ? [`+${who[0].name} ${his} position and movements copy ${r} in ${V} exactly frame for frame.`] : [],
@@ -361,6 +362,8 @@
       if (keep || level) head.push(`  keep: ${level ? level + (keep ? " - " + keep : "") : keep}`);
       const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
       if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
+      // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
+      if (c.kind === "person" && !c.of && P.uses.some((u) => u.voice && baseOf(cardOf(u.card) || {}) === c)) head.push(`  heard: ${{ she: "female narrator voice", he: "male narrator voice" }[c.pron || "she"] || "narrator voice"}`);
     }
     for (const e of entries) {
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
@@ -666,7 +669,7 @@
   const USES = { sound: [["copy", "the recording is the sound", "is the sound"], ["under", "music under the scene", "under"], ["ref", "something to sound like, or heard in the scene", "reference"], ["own", "my own words", "own words"]],
                  video: [["motion", "copy a movement from it", "movement"], ["swap", "put someone in it", "swap"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
   function useNote(u) {
-    const c = cardOf(u.card); if (u.voice) return " · voice only";
+    const c = cardOf(u.card); if (u.voice) return " · narrator";
     const x = isFile(c) && USES[c.kind].find(([k]) => k === u.use);
     return x ? " · " + x[2] + (u.use === "under" ? ` ${u.db == null ? -8 : u.db} dB` : "") : "";
   }
@@ -991,7 +994,7 @@
     const pick = (opts, v, on) => { const x = el("select", { style: "max-width:100%" }, ...opts.map(([k, t]) => el("option", { value: k, text: t }))); x.value = v == null ? "" : v; x.onchange = () => edit(() => on(x.value)); return x; };
     const tick = (text, v, on) => { const i = el("input", { type: "checkbox" }); i.checked = !!v; i.onchange = () => edit(() => on(i.checked)); return el("label", { class: "row sm", style: "margin-top:6px" }, i, el("span", { class: "grow", text })); };
     const people_ = P.cards.filter((x) => x.kind === "person" && !x.of);
-    if (c.kind === "person") return [lab("On these shots they are"), pick([["", "on screen"], ["voice", "a voice only: heard, not seen"]], u.voice ? "voice" : "", (v) => { if (v) u.voice = true; else delete u.voice; })];
+    if (c.kind === "person") return [lab("On these shots they are"), pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], u.voice ? "voice" : "", (v) => { if (v) u.voice = true; else delete u.voice; })];
     if (!c.file) return [el("div", { class: "sm warn", text: "This card has no file yet. Add one below." })];
     const change = (v) => {
       if (v === "own" && !u.is && !u.keep) {   // starts from what the last choice would have sent, to change
