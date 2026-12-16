@@ -145,7 +145,7 @@ music score: slow solo piano, sparse
 - `{zara}` in the words or the prompt is her subject tag in that piece
 - `zara.soaked` is a variant: it takes zara's place while it is on, one variant at a time. `-zara.soaked`, or `zara` again, gives her back. It uses zara's pictures, description and keep line where it has none of its own
 - A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
-- The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, closes each line with "stops talking", and tells H3 no one speaks in a shot with no line (H3 makes people talk when nothing says they don't)
+- The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, and closes the line with "stops talking" in a shot where only one person speaks
 
 More cards:
 

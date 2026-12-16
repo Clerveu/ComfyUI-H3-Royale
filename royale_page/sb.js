@@ -215,7 +215,8 @@
   // "Her mouth stays closed; no one speaks." is not written by the page: it is for a copied recording with singing in it,
   // on a shot where no one should sing along, and comes back with that object (spec, section 18).
   const listed = (xs) => xs.reduce((t, x, i) => t + (i ? (i === xs.length - 1 ? " and " : ", ") : "") + x, "");
-  // After a spoken line the page writes "She stops talking.", the owner's wording from dialogue shots that worked.
+  // After a spoken line the page writes "She stops talking.", the owner's wording from dialogue shots that worked, in a
+  // block where one person speaks. Where two or more do, it is left out: there it brought on babble (the audit, 12-16)
   const PRON = { she: ["She", "Her"], he: ["He", "His"], they: ["They", "Their"] };
   const pron = (p) => PRON[p.pron] || PRON.she;
   // info, when given, is told which cards on the block its words never name: info.unnamed
@@ -224,6 +225,7 @@
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=${rx.source})`, "gi");   // "the guitar" is sent as the tag alone
     const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
     const qs = quotes(b, cards), spoke = new Set();
+    const many = new Set(qs.filter((q) => q.speech && !q.sing && q.who).map((q) => q.who)).size > 1;   // two or more people speak here
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
     const seg = (from, to) => {
       if (!stop || stop[0] < from || stop[0] > to) return tag(text.slice(from, to));
@@ -259,6 +261,7 @@
       out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${ends}</d>`;
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
+      if (many && !q.vo) return;   // two or more speak in this block: no "stops talking"
       const words = q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
       const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
       const fresh = /^\s+[A-Z"“{]/.test(rest) || (rx && new RegExp(`^\\s+(?:${rx.source})`, "i").test(rest));   // a new sentence, or a card's name opening one
@@ -1325,7 +1328,7 @@
     dialog(el("h2", { text: "The whole film" }),
       el("div", { class: "lab", text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night." }),
       el("div", { class: "lab", text: "Spoken lines are in" }), one("language", { style: "width:160px" }),
-      el("p", { class: "dim sm", style: "margin-top:10px", text: "After a spoken line the page adds “She stops talking.” If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
+      el("p", { class: "dim sm", style: "margin-top:10px", text: "After a spoken line the page adds “She stops talking.”, in a shot where only one person speaks. If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
       own, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
   }
   function textDialog() {
