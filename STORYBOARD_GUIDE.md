@@ -2,6 +2,8 @@
 
 A single render needs none of this. Use it when you want one continuous video that is longer than a single H3 clip, or one where different things happen in different stretches.
 
+> **H3 is Ron Burgundy: if it's in the prompt, it's on the screen.** Every word is read as something to show or hear, whatever it was meant as. "The rain hammers on the tin roof" brings a hammer. "Shot on a 35mm lens" can come back as "35mm" printed in the picture. A voice you only want heard, described by how the person looks, walks into the shot and says the line. Write only what should be seen or heard, and say what happens in every stretch, joins included.
+
 ## What you can do with it
 - Write a scene as a list of moments, one line each, and get them back as one video with no cuts.
 - Cut hard from one moment to the next where you want a cut, and flow everywhere else.
