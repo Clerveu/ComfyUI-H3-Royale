@@ -117,7 +117,7 @@
     if (u.use === "own") {
       const tag = c.kind === "video" ? V : "<Audio>", lines = (t) => (t || "").split("\n").map((x) => x.trim()).filter(Boolean);
       const typed = (t) => /^[<+{(]/.test(t) || t.includes(tag);
-      return { is: lines(u.is).map((t) => (typed(t) ? t : `${tag} is ${t}`)),
+      return { is: lines(u.is).map((t) => (typed(t) ? t : `${tag} is ${stopped(t)}`)),
         keep: lines(u.keep).map((t) => (typed(t) || /^(fully|partially|attribute|weak)_|^reference\b/.test(t) ? t : `${u.level || (c.kind === "video" ? "weak_reference" : "reference")} - ${t}`)), job: u.job || "", sum: oneLine(u.sum), amb: oneLine(u.amb) };
     }
     if (c.kind === "sound") {
@@ -271,6 +271,7 @@
     const body = (t || "").slice(head.length);
     return head + (rx ? body.replace(new RegExp(`\\b(?:the|an?)\\s+(?=${rx.source})`, "gi"), "").replace(rx, (n) => `{${n.toLowerCase()}}`) : body);
   }
+  const stopped = (t) => (/[.!?]$/.test(t) ? t : t + ".");
   const trimOf = (c) => (c.t0 || c.t1 ? { start: +c.t0 || 0, end: +c.t1 || null } : null);
   const fileKey = (c) => (trimOf(c) ? `${c.file}@${+c.t0 || 0}-${+c.t1 || ""}` : c.file);
   // the sounds and videos as they are used: a card for the text per way of using one ("main.copy", "main.under")
@@ -315,7 +316,7 @@
       head.push(`${c.kind} ${nm}:${n.length ? " image " + n.join(", ") : ""}${v.length ? (n.length ? ", " : " ") + "video " + v.join(", ") : ""}`);
       if (c.kind === "picture") {   // in the person's own words: what it is, and what to take from it
         const is = oneLine(c.is), keep = oneLine(c.keep), typed = (t) => /^[<{(]/.test(t) || t.includes("<Picture>");
-        if (is) head.push(`  is: ${wrapNames(typed(is) ? is : "<Picture> is " + is, c)}`);
+        if (is) head.push(`  is: ${wrapNames(typed(is) ? is : "<Picture> is " + stopped(is), c)}`);
         if (keep) head.push(`  keep: ${wrapNames(typed(keep) || LEVELS.some(([l]) => keep.startsWith(l)) ? keep : `${c.level || "weak_reference"} - ${keep}`, c)}`);
         head.push("  job: reference generation");
         continue;
