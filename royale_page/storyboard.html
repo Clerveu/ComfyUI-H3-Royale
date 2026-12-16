@@ -143,7 +143,9 @@
   #setpage { position:fixed; inset:0; background:var(--bg); z-index:15; display:none; flex-direction:column; }
   #setpage.open { display:flex; }
   #sethead { display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:1px solid var(--line); }
-  #setbody { flex:1; overflow:auto; padding:6px 18px 30px; columns:2 420px; column-gap:34px; }
+  /* the columns sit in a box of their own height inside the one that scrolls: given a set height they would run off to the right */
+  #setscroll { flex:1; min-height:0; overflow-y:auto; }
+  #setbody { padding:6px 18px 30px; columns:2 420px; column-gap:34px; }
   .sgrp { break-inside:avoid; margin-bottom:14px; }
   .sgrp h4 { margin:12px 0 6px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); font-weight:400; }
   .f { display:flex; align-items:center; gap:8px; margin:4px 0; }
@@ -188,7 +190,7 @@
 <div id="setpage">
   <div id="sethead"><button id="bSetBack">← Back to the film</button><b>This film's settings</b><span style="flex:1"></span>
     <span class="dim sm">Saved settings:</span><select id="tplSel"></select><button id="tplLoad">Load</button><button id="tplSave">Save as…</button><button id="tplDel">Delete</button></div>
-  <div id="setbody"></div>
+  <div id="setscroll"><div id="setbody"></div></div>
 </div>
 <div class="veil" id="veil"><div class="dlg" id="dlg"></div></div>
 <div class="veil" id="veil2" style="z-index:30"><div class="dlg" id="dlg2" style="width:min(460px, 92vw)"></div></div>
