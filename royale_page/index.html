@@ -1227,6 +1227,7 @@ $("#clearrates").onclick = () => {
 // ratings
 function setThumbKey(k, name, val) {
   if (!k || getTake(k).t.status !== "done") return;
+  if (!Array.isArray(RY.pref("thumbs." + runId))) RY.pref("thumbs." + runId, thumbs());   // a run on Settings' thumbs keeps them all once one is clicked
   const up = Object.assign({}, vote(k).up); up[name] = up[name] === val ? 0 : val; if (!up[name]) delete up[name];
   RY.vote(runId, k, { up }); afterVote(k);
 }
