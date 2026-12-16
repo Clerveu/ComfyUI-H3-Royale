@@ -6,7 +6,7 @@
                                       a timeline of shots, written out as a storyboard for the Royale node
   GET  /h3royale/storyboard           the storyboard page (royale_page/storyboard.html): a film as shots, joins and
                                       cards, written out as a storyboard for the Royale node
-  POST /h3royale/sb/plan              {storyboard, prompt, pictures, sounds, seed}: what each piece would be sent
+  POST /h3royale/sb/plan              {storyboard, prompt, pictures, tracks, sounds, seed}: what each piece would be sent
                                       (storyboard.build, nothing rendered): {pieces: [{kind, prompt, media, frames,
                                       seed}], notes} or {error}
   POST /h3royale/sb/read              {text}: a storyboard as text, read (storyboard.parse): {cards, pieces, ...}
@@ -493,14 +493,16 @@ def register(routes):
         importlib.reload(storyboard)
         try:
             b = await request.json()
-            n_s = int(b.get("sounds") or 0)
+            n_s, trk = int(b.get("sounds") or 0), [bool(t) for t in b.get("tracks") or []]   # tracks: a video each, has its sound
             built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
                                      list(range(1, int(b.get("pictures") or 0) + 1)),
-                                     refs={"videos": 0, "tracks": [], "sounds": n_s} if n_s else None)
+                                     refs={"videos": len(trk), "tracks": trk, "sounds": n_s} if n_s or trk else None)
         except ValueError as e:
             return _json({"error": str(e)})
         except (TypeError, AttributeError, OverflowError):
             return _fail("the request isn't in the shape expected")
+        for p in built["pieces"]:   # a copied sound's tag, numbered as the engine will
+            p["prompt"] = p["prompt"].replace(storyboard.COPIED, f"<Audio {sum(m[:5] in ('track', 'sound') for m in p['media']) + 1}>")
         return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends")} for p in built["pieces"]],
                       "notes": built["notes"]})
 

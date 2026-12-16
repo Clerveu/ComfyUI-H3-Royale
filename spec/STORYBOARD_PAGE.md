@@ -479,18 +479,28 @@ What his first shots turned up, decided with him and built the same day.
 - **Still open:** a spoken line by someone not on the shot; whether a line fits its shot's length.
 - Not rendered by the reviewer: any of the above. The owner's couch shot is the test of the quiet sentences.
 
+## 17b. The eleven cards (decided with the owner and built, 12-15)
+Two things are one card only if their words go to the same place in the prompt in the same form. Checked against H3's two guides, the owner's own prompts and a film script's breakdown sheet.
+```
+Character, Place, Thing   a subject: its definition and retention lines. From pictures or a video; how strictly it is kept
+Look                      ahead of [Shot 1]
+Camera                    two boxes: how it's filmed (with the look) and framing and movement (opens the shot's words); ready-made moves
+Summary                   the summary section
+Soundscape, Music         their own sections. Music is score the characters don't hear; music in the scene goes in the shot's words
+Sound file, Video         a file; each bar says what it is for, and that picks the lines
+Picture                   a picture with the person's own two lines (a palette, an abstract image)
+```
+- **What a bar is for.** Sound: the recording is the sound; music under the scene; a reference; my own words. Video: a movement to copy; put someone in it; carry on from where it ends (first shot only, the engine's own continue, no words added); my own words. My own words starts from the lines the last choice would have sent.
+- **The wording** of a swap, a movement and a copied song is the owner's, from jobs that worked, with who and whom left open. It is in one place in the page and isn't changed without the owner.
+- **Voice only** is a choice on a character's bar: no subject, no pictures, their description ahead of the speaker label. Someone on screen can have a line as a voiceover ("their lips remain completely closed").
+- **The mouth-closed sentence** is back where it belongs: a copied recording, on shots where no one sings or speaks a line.
+- A card's name works inside looks, cameras, soundscapes, music and summaries.
+
 ## 18. To do: outside the current window (started 12-14)
 Things the page will need that are not being worked on now. Added to as they come up; nothing here is decided beyond the line it sits on.
 
-**An inventory of the objects people make** (the owner, 12-14): before more kinds are added, go through every kind of thing a person creates and stretches over shots, and decide which merge and which split. To discuss with him, not decided:
-- The summary as a bar of its own: what this stretch of the film is, in a sentence, overlaid like a look. (Retention needs no object: it is written from the cards.)
-- Sound: a sound effect, a song, a score, a voice. Kept as one kind or split, and by what: what it is, or how it is used (copied, mixed under, handed over as a reference).
-- **Where "Her mouth stays closed; no one speaks." belongs** (the owner, 12-14): it was only ever for a recording copied into the take that has singing in it, on a shot where the person on screen should not sing along (a break in a music video, a cutaway, a soundtrack done by copying). A soundtrack is now mixed under the finished take, which H3 never hears, so it needs no such line. It is not a tool for silent shots in general, and the film-wide switch for it in the Whole film window is in the wrong place: it should come back as part of the copied-song object, on the shots where no one sings.
-
-**Sound files and videos have no surface yet** (the owner, 12-14). The language has all of it; the page has only a voice on a person.
-- A place in the bin for sound files and for videos: add, hear or watch, name.
-- The three ways of using a sound, each as its own obvious thing: the recording is the take's sound and the picture is drawn to it (copy, as the music videos do); laid under the scene's own sound (mix); handed to H3 as a reference (today only a person's voice does this).
-- A video as a reference: a motion reference ("move like this"), a character swap on a video that is handed in. Possibly as ready-made templates; how these are categorised is to be discussed with the owner.
+**Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
+- A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15.
 
 **From section 15's second wave, not started**

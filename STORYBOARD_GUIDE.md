@@ -145,6 +145,26 @@ music score: slow solo piano, sparse
 - A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
 - The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, closes each line with "stops talking", and tells H3 no one speaks in a shot with no line (H3 makes people talk when nothing says they don't)
 
+More cards:
+
+```
+camera push: Shot on 35mm film.
+  move: The camera pushes in at slow speed toward {zara}.
+summary act1: A product keynote.
+picture palette: image 7
+  is: <Picture> is the color palette for the cups.
+  keep: weak_reference - only its colors
+person data: video 1
+  is: an android in a gold tunic
+  keep: partially_preserved - only his face
+song main: audio 1, sung by zara (her)
+song score: audio 2, sung by nobody
+
+> 5s zara, push, act1, palette
+> 5s voice zara          heard, not seen; zara again = seen
+> 5s main                the recording is the sound; its lines for H3 are written
+```
+
 ## Videos and sounds from the media loader
 The loader's videos and sounds work the way its pictures do: any number loaded, each shot handed the ones it needs, by the numbers the loader shows on its slots. Each is handed to H3 whole, and the prompt says what it is for.
 

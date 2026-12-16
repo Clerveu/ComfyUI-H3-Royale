@@ -272,7 +272,9 @@ def all_sound_words(text, roles, has_video, auds, video, ended, where, voices=0,
         n = int(m.group(1))
         return f"<Audio {len(tracks) + 1}>" if src_in and n == 1 else f"<Audio {n + len(tracks) + len(snds)}>"
 
-    return re.sub(r"<Audio (\d+)>", second, text).replace("<Audio\x00", "<Audio ")
+    text = re.sub(r"<Audio (\d+)>", second, text).replace("<Audio\x00", "<Audio ")
+    # a copied sound H3 isn't also handed: the number after the ones it is (storyboard.COPIED)
+    return text.replace("<Audio copied>", f"<Audio {len(tracks) + len(snds) + len(own) + voices + 1}>")
 
 
 def renumber_pictures(text, idx, n_pics, where):
