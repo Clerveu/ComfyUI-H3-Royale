@@ -892,11 +892,10 @@
     } else if (isFile(c)) {
       const snd = c.kind === "sound";
       box.append(el("div", { class: "lab", text: snd ? "The recording" : "The video" }));
-      if (c.file) box.append(el(snd ? "audio" : "video", { src: viewURL(c.file), controls: true, style: snd ? "width:100%;height:32px" : "width:100%;border-radius:5px;background:#000" }),
-        el("div", { class: "dim sm", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }));
+      if (c.file) box.append(el("div", { class: "dim sm", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }));
       box.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: c.file ? "Another file" : snd ? "+ sound file" : "+ video file", onclick: () => pickFiles(c, c.kind) })));
-      if (c.file) box.append(el("div", { class: "lab", text: "Use only from / to, in seconds (0 = its start / its end)" }),
-        el("div", { class: "row" }, field(c, "t0", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0" }), "to", field(c, "t1", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0" })));
+      if (c.file) box.append(el("div", { class: "lab", text: "From / to, in seconds (0 = its start / its end). Or drag the handles in the middle" }),
+        el("div", { class: "row" }, field(c, "t0", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0", live: drawViewer }), "to", field(c, "t1", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0", live: drawViewer })));
       if (sel.type === "card") box.append(el("p", { class: "dim sm", text: "Drag it onto a shot, then click its bar on the timeline to say what it is for there. The same file can do different things on different shots." }));
     } else if (c.kind === "picture") {
       const pics = el("div", { class: "pics" });
@@ -1014,8 +1013,89 @@
     inp.click();
   }
 
+  // ---- a sound's or a video's from / to, on its waveform: the viewer while its card or bar is selected
+  let trim = null;                  // the one on screen: {id, file, box, paint}
+  const waves = new Map();          // file -> its samples at 8 kHz (null: no sound in it)
+  async function waveOf(file) {
+    if (!waves.has(file)) {
+      let d = null;
+      try { const b = await (await fetch(viewURL(file))).arrayBuffer(), a = await new OfflineAudioContext(1, 1, 8000).decodeAudioData(b); d = a.getChannelData(0); } catch (e) {}
+      waves.set(file, d);
+    }
+    return waves.get(file);
+  }
+  const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
+  function drawTrimmer(v, card) {
+    if (trim && trim.id === card.id && trim.file === card.file && v.contains(trim.box)) { trim.paint(); return; }
+    const id = card.id, file = card.file, C = () => cardOf(id) || card, snd = card.kind === "sound";
+    const med = el(snd ? "audio" : "video", { src: viewURL(file), preload: "auto" }), cv = el("canvas", {}), play = el("button", { text: "▶ Play this part" }), info = el("span", { class: "grow sm" });
+    const box = el("div", { id: "trim" }, med, cv, el("div", { class: "row" }, play, info, el("button", { text: "Use all of it", onclick: () => edit(() => { C().t0 = C().t1 = 0; }) })),
+      el("div", { class: "dim sm", text: "Drag the two handles. Click to listen from a point, wheel to zoom, shift + wheel to move along. Space plays." }));
+    v.textContent = ""; v.append(box);
+    let dur = card.dur || 0, from = 0, to = 0, A = 0, B = 0, drag = null, data = null, loud = 1, stop = null, placed = false;   // A, B: the stretch in view; placed: a point was clicked to listen from
+    const read = () => { from = Math.min(+C().t0 || 0, dur); to = +C().t1 && +C().t1 > from ? Math.min(+C().t1, dur) : dur; };
+    const X = (t) => (t - A) / (B - A || 1) * cv.clientWidth, T = (x) => Math.max(0, Math.min(dur, A + x / cv.clientWidth * (B - A)));
+    function paint() {
+      if (!box.isConnected || !dur) return;
+      if (!drag) read();
+      if (!B) B = dur;
+      const w = cv.clientWidth, h = cv.clientHeight, r = window.devicePixelRatio || 1, g = cv.getContext("2d");
+      if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
+      g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
+      const on = "#e0c14e", off = "#4a4d55", mid = h / 2;
+      for (let x = 0; x < w; x++) {
+        const t = A + x / w * (B - A); let top = 0.02;
+        if (data) { const i = Math.floor(t * 8000), n = Math.max(1, Math.ceil((B - A) / w * 8000)), step = Math.max(1, Math.floor(n / 60)); for (let k = i; k < i + n && k < data.length; k += step) top = Math.max(top, Math.abs(data[k]) / loud); }
+        g.fillStyle = t >= from && t <= to ? on : off; g.fillRect(x, mid - top * mid * .92, 1, Math.max(1, top * h * .92));
+      }
+      g.fillStyle = "#0008"; g.fillRect(0, 0, Math.max(0, X(from)), h); g.fillRect(X(to), 0, Math.max(0, w - X(to)), h);
+      g.fillStyle = "#ffb454"; for (const [t, d] of [[from, 0], [to, -1]]) { const x = X(t); g.fillRect(x - 1, 0, 2, h); g.fillRect(x + (d ? -10 : 0), mid - 16, 10, 32); }
+      g.fillStyle = "#e4e6ea"; g.fillRect(X(med.currentTime), 0, 1, h);
+      info.textContent = `from ${clock(from)} to ${clock(to)} · ${(to - from).toFixed(2)} s of ${clock(dur)}`;
+      play.textContent = med.paused ? "▶ Play this part" : "❚❚ Pause";
+    }
+    const tick = () => { if (!box.isConnected) { med.pause(); return; } if (stop != null && med.currentTime >= stop) { med.pause(); med.currentTime = from; placed = false; } paint(); if (!med.paused) requestAnimationFrame(tick); };
+    med.onplay = tick; med.onpause = med.onseeked = paint;
+    med.onloadedmetadata = () => { if (isFinite(med.duration)) dur = med.duration; B = dur; read(); med.currentTime = from; paint(); };
+    play.onclick = () => { if (!med.paused) { med.pause(); return; } if (!placed && (med.currentTime < from || med.currentTime >= to - 0.02)) med.currentTime = from; stop = med.currentTime < to - 0.02 ? to : null; med.play(); };
+    const fields = () => { for (const [k, t] of [["t0", from], ["t1", to >= dur ? 0 : to]]) { const i = $(`#insp input[data-k=${k}]`); if (i) i.value = +t.toFixed(2); } };
+    cv.onpointerdown = (e) => {
+      const x = e.offsetX, near = (t, side) => { const d = (x - X(t)) * side; return d > -7 && d < 14; };   // a handle is grabbed on its own side
+      cv.setPointerCapture(e.pointerId);
+      drag = near(from, 1) ? "from" : near(to, -1) ? "to" : "head";
+      cv.onpointermove = (m) => {
+        const t = T(m.offsetX);
+        if (drag === "from") from = Math.max(0, Math.min(t, to - 0.1)); else if (drag === "to") to = Math.min(dur, Math.max(t, from + 0.1));
+        if (drag === "head" || !snd) med.currentTime = drag === "from" ? from : drag === "to" ? to : t;   // a video shows the frame the handle is on
+        if (drag !== "head") fields();
+        paint();
+      };
+      cv.onpointerup = cv.onpointercancel = () => {
+        const was = drag, a = +from.toFixed(2), b = to >= dur - 0.02 ? 0 : +to.toFixed(2);
+        cv.onpointermove = cv.onpointerup = cv.onpointercancel = null; drag = null;
+        if (was === "head") { placed = true; stop = med.currentTime < to ? to : null; paint(); return; }
+        placed = false; med.currentTime = was === "from" ? from : Math.max(from, to - 2);   // ready to hear the edge that was moved
+        if (a !== (+C().t0 || 0) || b !== (+C().t1 || 0)) edit(() => { C().t0 = a; C().t1 = b; }); else paint();
+      };
+      if (drag === "head") cv.onpointermove(e);
+    };
+    cv.onwheel = (e) => {
+      e.preventDefault(); if (!dur) return;
+      const span = B - A;
+      if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) { const d = (e.deltaX || e.deltaY) / 800 * span, s0 = Math.max(0, Math.min(dur - span, A + d)); A = s0; B = s0 + span; }
+      else { const t = T(e.offsetX), next = Math.max(Math.min(1, dur), Math.min(dur, span * Math.pow(1.0015, e.deltaY))), k = (t - A) / span; A = Math.max(0, Math.min(dur - next, t - k * next)); B = A + next; }
+      paint();
+    };
+    new ResizeObserver(() => { if (box.isConnected) paint(); }).observe(cv);
+    trim = { id, file, box, paint };
+    waveOf(file).then((d) => { data = d; if (d) { loud = 0.01; for (let i = 0; i < d.length; i += 7) loud = Math.max(loud, Math.abs(d[i])); } paint(); });
+    paint();
+  }
+
   // ---- the viewer
   function drawViewer() {
+    const file = sel.ids.length === 1 && (sel.type === "card" ? cardOf(sel.ids[0]) : sel.type === "use" ? cardOf((P.uses.find((u) => u.id === sel.ids[0]) || {}).card) : null);
+    if (mode !== "film" && file && isFile(file) && file.file) { drawTrimmer($("#view"), file); return; }
     const v = $("#view"), takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`;
     const show = (src, cap, loop) => {
       let vid = $("video", v);
@@ -1410,7 +1490,7 @@
     if (typing || askEnd || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
-    else if (e.key === " ") { e.preventDefault(); const v = $("#view video"); if (v) v.paused ? v.play() : v.pause(); }
+    else if (e.key === " ") { e.preventDefault(); const t = $("#trim button"), v = $("#view video"); if (t) t.click(); else if (v) v.paused ? v.play() : v.pause(); }
   });
   window.addEventListener("beforeunload", () => { saveNow(); });
 
