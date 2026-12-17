@@ -135,7 +135,7 @@
     : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
-  const freshUse = (c) => (c.kind === "sound" ? { use: "copy", who: [] } : c.kind === "video" ? { use: "motion", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
+  const freshUse = (c) => (c.kind === "sound" ? { use: "copy", who: [] } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
 
   // ---- the lines a sound or a video sends, by what its bar is for. The wording is the owner's, from jobs of his that
   // worked (a swap, a motion reference, a copied song); what is left open is who, and in whose place. Change none of it
@@ -155,10 +155,6 @@
       if (u.use === "ref") return { is: [], keep: of ? [`reference - ${of}`] : [], job: of ? "audio reference" : "", sum: "", amb: "" };
       return { is: [], keep: [], job: "", sum: "", amb: "" };   // mixed under the film: H3 never hears it
     }
-    if (u.use === "motion") return { job: "reference generation", sum: me && of ? `The target video is a video in which the movements of ${of} from ${V} are copied onto ${me}.` : "", amb: "",
-      is: [me && of ? `+${who[0].name} ${his} movement and its timing come from ${of} in ${V}.` : "", of ? `${V} is the motion reference: ${of}.` : `${V} is the motion reference.`].filter(Boolean),
-      keep: [me && of ? `(motion and timing): attribute_transfer - only the body movement and timing of ${of} are used, mapped onto ${me}; its setting, camera, and ${of} itself do not appear.`
-        : `(motion and timing): attribute_transfer - only ${of ? of + "'s" : "the"} body movement and timing are used` + (of ? `; its setting, camera, and ${of} itself do not appear.` : ".")] };
     if (u.use === "swap") { const r = of || "the original performer", snd = keepsSound(u);
       return { job: "video editing" + (snd ? " + audio reuse" : ""),
         is: me ? [`+${who[0].name} ${his} position and movements copy ${r} in ${V} exactly frame for frame.`] : [],
@@ -225,7 +221,7 @@
   // info, when given, is told which cards on the block its words never name: info.unnamed
   function sendable(b, cards, info) {
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
-    const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=${rx.source})`, "gi");   // "the guitar" is sent as the tag alone
+    const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
     const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
     const qs = quotes(b, cards), spoke = new Set();
     const many = new Set(qs.filter((q) => q.speech && !q.sing && q.who).map((q) => q.who)).size > 1;   // two or more people speak here
@@ -305,7 +301,7 @@
   function wrapNames(t, self) {   // self: the card the words are on, whose own name is just a word there
     const plus = /^\+[\w.]+\s+/.exec(t || ""), head = plus ? plus[0] : "", rx = nameRx(P.cards.filter((c) => c !== self));
     const body = (t || "").slice(head.length);
-    return head + (rx ? body.replace(new RegExp(`\\b(?:the|an?)\\s+(?=${rx.source})`, "gi"), "").replace(rx, (n) => `{${n.toLowerCase()}}`) : body);
+    return head + (rx ? body.replace(new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi"), "").replace(rx, (n) => `{${n.toLowerCase()}}`) : body);
   }
   const stopped = (t) => (/[.!?]$/.test(t) ? t : t + ".");
   const trimOf = (c) => (c.t0 || c.t1 ? { start: +c.t0 || 0, end: +c.t1 || null } : null);
@@ -361,6 +357,7 @@
       const keep = oneLine(c.keep), level = c.level && c.level !== "fully_preserved" ? c.level : "";
       if (keep || level) head.push(`  keep: ${level ? level + (keep ? " - " + keep : "") : keep}`);
       const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
+      if (c.kind === "person" && c.sheet && (c.pics || []).length) head.push(`  sheet: ${{ she: "woman", he: "man" }[(baseOf(c).pron) || "she"] || "person"}`);
       if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
       // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
       if (c.kind === "person" && !c.of) head.push(`  heard: ${narrator(c).toLowerCase()}`);
@@ -667,7 +664,7 @@
     drawStates();
   }
   const USES = { sound: [["copy", "the recording is the sound", "is the sound"], ["under", "music under the scene", "under"], ["ref", "something to sound like, or heard in the scene", "reference"], ["own", "my own words", "own words"]],
-                 video: [["motion", "copy a movement from it", "movement"], ["swap", "put someone in it", "swap"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
+                 video: [["swap", "put someone in it", "swap"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
   function useNote(u) {
     const c = cardOf(u.card); if (u.voice) return " · narrator";
     const x = isFile(c) && USES[c.kind].find(([k]) => k === u.use);
@@ -819,7 +816,7 @@
     ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
       onclick: () => edit(() => { P.picks[ref] = t.id; const b = blockOf(ref); if (t.snap) Object.assign(b, b.kind ? { hin: 5, hout: 5, ends: "both" } : {}, t.snap); }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
-    row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Four new takes of this block, rendered one after another. Every take is kept: pick one by its number. Stop ends the roll", onclick: () => rollTakes(ref, 4) }));
+    row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Render 4 new takes", onclick: () => rollTakes(ref, 4) }));
     if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
     return row;
   }
@@ -972,6 +969,10 @@
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
       const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || "fully_preserved"; lv.onchange = () => edit(() => { c.level = lv.value; });
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
+      if (c.kind === "person" && (c.pics || []).length) {
+        const sh = el("input", { type: "checkbox" }); sh.checked = !!c.sheet; sh.onchange = () => edit(() => { c.sheet = sh.checked; });
+        box.append(el("label", { class: "row sm", style: "margin-top:6px" }, sh, el("span", { class: "grow", text: "Its pictures are multi-view sheets" })));
+      }
       if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
@@ -981,7 +982,8 @@
         box.append(el("div", { class: "lab", text: c.of ? "Voice (none = the same voice)" : "Voice" }));
         if (c.voice) { const au = el("audio", { src: viewURL(c.voice), controls: true, style: "width:100%;height:32px" });
           box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) }))); }
-        else box.append(el("div", { class: "row" }, el("button", { text: "+ voice sample", title: "A recording of this person talking. H3 is handed it in the shots where they speak", onclick: () => pickFiles(c, "voice") })));
+        else box.append(el("div", { class: "row" }, el("button", { text: "+ voice sample", onclick: () => pickFiles(c, "voice") })));
+        box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Provide a clear 4-6 second voice sample starting and ending on a pause." }));
         box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "anything about it: hoarse, a Scottish accent, whispering" }));
       }
       if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
@@ -1023,7 +1025,6 @@
       note("Laid in after rendering. H3 never hears it, and changing it renders nothing again."));
     else if (u.use === "ref") out.push(lab("What to take from it"), field(u, "of", "textarea", { style: "min-height:60px", placeholder: "the song playing quietly from the jukebox across the diner: background music in the room" }),
       tick("It runs along with the film (a song), instead of the whole recording for every shot (a sound to imitate)", u.along, (v) => { u.along = v; }));
-    else if (u.use === "motion") out.push(lab("Who moves that way"), who("say it in the shot"), lab("Whose movement it is in the video"), field(u, "of", "input", { type: "text", style: "width:100%", placeholder: "the dinosaur" }));
     else if (u.use === "swap") out.push(lab("Who goes in"), who("no one yet"), lab("Who they replace"), field(u, "of", "input", { type: "text", style: "width:100%", placeholder: "the man in the pirate hat" }),
       ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
     else if (u.use === "continue") {

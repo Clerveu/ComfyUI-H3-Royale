@@ -69,6 +69,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
        keep: her appearance and clothing
        voice: audio 3, hoarse       (a sample of her voice, and anything to say about it)
        heard: female narrator voice (what she is called where she is only heard; without it, her is: line)
+       sheet: woman                 (her pictures are multi-view sheets of one woman)
      person zara.soaked: image 5
        is: zara, drenched, hair flat
      place pier: image 4
@@ -180,6 +181,7 @@ KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
+SHEET_LINE = re.compile(r"(?i)^\s*sheet\s*:\s*(.*)$")                        # under a person: its pictures are multi-view sheets of one woman / man / person
 HEARD_LINE = re.compile(r"(?i)^\s*heard\s*:\s*(.*)$")                        # under a person: what they are while only heard
 SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
 WORDS = ("look", "camera", "summary", "soundscape", "music")       # cards that are words
@@ -237,7 +239,7 @@ def parse(text):
                                  if name.split(".")[0] in RESERVED else "a name is two letters or more"))
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
-            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
+            cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "sheet": "", "audio": None, "video": None,
                                  "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None}
             last = "desc"
             if kind in WORDS:
@@ -280,6 +282,10 @@ def parse(text):
         m = VOICE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "person":
             cur["voice"], cur["voice_note"] = int(m.group(1)), (m.group(2) or "").strip()
+            continue
+        m = SHEET_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "person":
+            cur["sheet"] = m.group(1).strip()
             continue
         m = HEARD_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "person":
@@ -614,7 +620,7 @@ def active_cards(cards, on):
         if base:
             own = c["images"] or c["clips"]
             c = dict(c, images=c["images"] if own else base["images"], clips=c["clips"] if own else base["clips"], desc=c["desc"] or base["desc"], keep=c["keep"] if c["keep"] is not None else base["keep"],
-                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"], heard=c.get("heard") or base.get("heard", ""))
+                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"], heard=c.get("heard") or base.get("heard", ""), sheet=c.get("sheet", "") if own else base.get("sheet", ""))
         out.append(c)
     return out
 
@@ -753,7 +759,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         text = _fill_beat(text, ((beat or "").strip() + "\n" + look).strip())
     # the people and places that are on: a subject each, numbered for this piece; {name} in the words is its tag
     card_defs, card_keeps = [], []
-    voiced, def_at = [], {}
+    voiced, def_at, sheets = [], {}, []
     for c in cards:
         if c["kind"] not in SUBJECTS:
             continue
@@ -781,7 +787,10 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         elif "<Picture>" in desc:   # the sentence says where the picture comes in
             line = f"<Subject {k}> is " + desc.replace("<Picture>", shown or "the picture")
         else:
-            line = f"<Subject {k}> is " + (desc or f"the {c['kind']}") + (f" in {shown}" if shown else "")
+            sheet = c.get("sheet") and pics   # the owner's wording for a multi-view sheet, from his jobs that worked
+            if sheet:
+                sheets.append(c["sheet"])
+            line = f"<Subject {k}> is " + (desc or f"the {c['kind']}") + ((f" from the multi-view sheet{'s' if len(seen_in) > 1 else ''} {shown}" if sheet else f" in {shown}") if shown else "")
         def_at[k] = len(card_defs)
         card_defs.append(line if line[-1] in ".!?" else line + ".")
         kept = (c["keep"] or "").strip()
@@ -800,6 +809,9 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         if c in spoken:
             voiced.append((k, c))
 
+    if sheets:
+        ones = [f"one {n}" for n in sheets]
+        card_defs.append("Each sheet shows several views of one subject; there is " + (ones[0] if len(ones) == 1 else ", ".join(ones[:-1]) + " and " + ones[-1]) + ".")
     # someone heard and not seen: "A calm, deep-voiced narrator (S1) says ...", and "The calm ..." from then on
     def phrase(c, first, opens):
         d = (c.get("heard") or c["desc"] or "").strip().rstrip(".")
