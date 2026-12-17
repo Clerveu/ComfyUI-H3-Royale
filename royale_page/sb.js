@@ -1456,6 +1456,7 @@
       if (h) {
         const st = h.status || {}, err = (st.messages || []).find((m) => m[0] === "execution_error");
         const text = Object.values(h.outputs || {}).flatMap((o) => o.text || []).join("\n");
+        if ((st.messages || []).some((m) => m[0] === "execution_interrupted")) return finish(j, "Stopped.");
         if (err) return finish(j, err[1].exception_message || "It was refused.");
         if (st.completed !== undefined || text) return finish(j, null, text);
       }
@@ -1464,6 +1465,7 @@
   }
   async function finish(j, error, text) {
     const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); if (roll) nextTake(bad || msg === "Stopped."); };
+    if (error === "Stopped.") return done(error);
     if (error) return done(error.split("\n")[0].slice(0, 400), true);
     const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || "");
     if (!m) return done(st(text) || "The run ended without a result.", true);
