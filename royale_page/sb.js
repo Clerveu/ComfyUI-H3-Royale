@@ -255,16 +255,16 @@
           const pre = (v >= 0 ? rest.slice(0, v) : rest).replace(/,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, "").replace(/[,:\s]+$/, "");
           const at0 = e - (me + sk).length, head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(/\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?\s*/i, "");
           if (q.vo && !heardOnly(cards, q.who)) {   // on screen, heard as narration: no "she says"; her closed lips are a sentence of their own after the line
-            const h = head.replace(/[,;:\s]*(?:\band\b)?\s*$/i, "").trim();
+            const act = pre.replace(/^[,;:\s]+|[,;:\s]*(?:\band\b)?\s*$/gi, "").trim(), h = (act ? head + me + " " + act : head).replace(/[,;:\s]*(?:\band\b)?\s*$/i, "").trim();   // what they do in the same sentence stays
             sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + narrator(q.who) + sk + " says in an off-screen voiceover:";
           } else sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
         }
         lead = lead.slice(0, cut) + sent;
       }
       lead = lead.replace(/\s+$/, "");
-      const ends = /[.!?]$/.test(q.inner) ? "" : /[.!?]/.test(text[q.z] || "") ? text[q.z] : ".";
+      const inner = q.inner.replace(/[,;:]+$/, ""), ends = /[.!?]$/.test(inner) ? "" : /[.!?]/.test(text[q.z] || "") ? text[q.z] : ".";   // a line cut off with a comma ends on a full stop
       if (ends && ends === text[q.z]) at = q.z + 1;
-      out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${q.inner}${ends}</d>`;
+      out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${inner}${ends}</d>`;
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
       if (many && !q.vo) return;   // two or more speak in this block: no "stops talking"

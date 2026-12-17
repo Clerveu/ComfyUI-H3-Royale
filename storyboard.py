@@ -1144,7 +1144,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         raw_words = (prompt or "") + "\n" + (p["text"] or beat or "")
         for k, c in enumerate(mine_cards):
             if c["kind"] == "person" and not whole and c["voice"] is not None and 1 <= c["voice"] <= there["audio"]:
-                m = re.search(rf"(?i)\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}\s*\(S\d+\)", raw_words)
+                said_as = rf"\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}" + (f"|{re.escape(c['heard'])}" if c.get("heard") else "")   # or as their narrator voice
+                m = re.search(rf"(?:{said_as})\s*\(S\d+\)", raw_words, re.I)
                 if m and "<d>" in raw_words[m.end():]:
                     mine_cards[k] = dict(c, speaks=True)
         voices = {c["voice"] for c in mine_cards if c.get("speaks")}
