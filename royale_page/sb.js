@@ -220,6 +220,8 @@
   // block where one person speaks. Where two or more do, it is left out: there it brought on babble (the audit, 12-16)
   const PRON = { she: ["She", "Her"], he: ["He", "His"], they: ["They", "Their"] };
   const pron = (p) => PRON[p.pron] || PRON.she;
+  // what someone is while their voice is heard and they aren't speaking on screen (the owner, 12-16)
+  const narrator = (p) => ({ she: "Female narrator voice", he: "Male narrator voice" })[p.pron || "she"] || "Narrator voice";
   // info, when given, is told which cards on the block its words never name: info.unnamed
   function sendable(b, cards, info) {
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
@@ -252,7 +254,10 @@
           const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : SAY, rest);
           const pre = (v >= 0 ? rest.slice(0, v) : rest).replace(/,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, "").replace(/[,:\s]+$/, "");
           const at0 = e - (me + sk).length, head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(/\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?\s*/i, "");
-          sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
+          if (q.vo && !heardOnly(cards, q.who)) {   // on screen, heard as narration: no "she says"; her closed lips are a sentence of their own after the line
+            const h = head.replace(/[,;:\s]*(?:\band\b)?\s*$/i, "").trim();
+            sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + narrator(q.who) + sk + " says in an off-screen voiceover:";
+          } else sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
         }
         lead = lead.slice(0, cut) + sent;
       }
@@ -263,14 +268,9 @@
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
       if (many && !q.vo) return;   // two or more speak in this block: no "stops talking"
-      const words = q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
+      const words = q.vo ? `{${q.who.name}}'s lips remain completely closed.` : q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
       const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
       const fresh = /^\s+[A-Z"“{]/.test(rest) || (rx && new RegExp(`^\\s+(?:${rx.source})`, "i").test(rest));   // a new sentence, or a card's name opening one
-      if (q.vo) {   // on screen while their voice is heard
-        out += ` while ${pron(q.who)[1].toLowerCase()} lips remain completely closed`;
-        if (!rest.trim() || fresh) { out += "."; at = q.z + dots; }
-        return;
-      }
       if (!rest.trim() || fresh) { out += " " + words; at = q.z + dots; }
       else { const m = /[.!?](?=\s|$)/.exec(tail); if (m) stop = [q.z + m.index + 1, words]; }
     });
@@ -363,7 +363,7 @@
       const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
       if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
       // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
-      if (c.kind === "person" && !c.of && P.uses.some((u) => u.voice && baseOf(cardOf(u.card) || {}) === c)) head.push(`  heard: ${{ she: "female narrator voice", he: "male narrator voice" }[c.pron || "she"] || "narrator voice"}`);
+      if (c.kind === "person" && !c.of) head.push(`  heard: ${narrator(c).toLowerCase()}`);
     }
     for (const e of entries) {
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";

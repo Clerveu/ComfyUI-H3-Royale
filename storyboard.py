@@ -821,12 +821,18 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     for k, c in voiced:
         me = f"<Subject {k}>" if k else phrase(c, True, False)
         m = re.search(rf"{'' if k else '(?i)'}{re.escape(me)} \(S(\d+)\)", text)
+        heard_as = None
+        if not m and k and c.get("heard"):   # on screen, heard as narration: the sample is the narrator voice's
+            m = re.search(rf"(?i){re.escape(c['heard'])} \(S(\d+)\)", text)
+            heard_as = m and c["heard"].lower()
         if not m:
             continue
         tag = f"<Audio {c['voice']}>"
         at = max(text.rfind(d, 0, m.start()) + len(d) if text.rfind(d, 0, m.start()) >= 0 else 0 for d in (". ", "? ", "! ", "</d> ", "\n", "] "))
         note = f", {c['voice_note'].rstrip('.')}" if c["voice_note"] else ""
-        if k:
+        if heard_as:
+            card_defs.append(f"{tag} is the voice-timbre reference for the {heard_as} (S{m.group(1)}){note}.")
+        elif k:
             text = text[:at] + f"{me}'s voice is the voice in {tag}{note}. " + text[at:]
             card_defs.append(f"{tag} is the voice-timbre reference for {me} (S{m.group(1)}).")
         else:   # someone unseen: no sentence of their own in the shot, or they would be introduced twice
