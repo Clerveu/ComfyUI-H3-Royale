@@ -216,6 +216,8 @@
   // block where one person speaks. Where two or more do, it is left out: there it brought on babble (the audit, 12-16)
   const PRON = { she: ["She", "Her"], he: ["He", "His"], they: ["They", "Their"] };
   const pron = (p) => PRON[p.pron] || PRON.she;
+  // what a person's voice is, as typed on their card (a variant's own note first)
+  const voiceOf = (cards, p) => oneLine(((cards.find((c) => c.of === p.id && oneLine(c.voiceNote)) || p).voiceNote) || "").replace(/[.,;]+$/, "");
   // what someone is while their voice is heard and they aren't speaking on screen (the owner, 12-16)
   const narrator = (p) => ({ she: "Female narrator voice", he: "Male narrator voice" })[p.pron || "she"] || "Narrator voice";
   // info, when given, is told which cards on the block its words never name: info.unnamed
@@ -223,7 +225,7 @@
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
     const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
-    const qs = quotes(b, cards), spoke = new Set();
+    const qs = quotes(b, cards), spoke = new Set(), voiced = new Set();
     const many = new Set(qs.filter((q) => q.speech && !q.sing && q.who).map((q) => q.who)).size > 1;   // two or more people speak here
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
     const seg = (from, to) => {
@@ -255,6 +257,9 @@
             sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + narrator(q.who) + sk + " says in an off-screen voiceover:";
           } else sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
         }
+        // their voice, at their first line in the block, straight after the verb: "says in a hoarse voice," (H3's guide)
+        const note = !q.vo && !q.sing && !voiced.has(q.who) && voiceOf(cards, q.who);
+        if (note) { voiced.add(q.who); const v = lastOf(SAY, sent), m = v >= 0 && new RegExp(SAY.source, "i").exec(sent.slice(v)); if (m) sent = sent.slice(0, v + m[0].length) + " in " + note + sent.slice(v + m[0].length); }
         lead = lead.slice(0, cut) + sent;
       }
       lead = lead.replace(/\s+$/, "");
@@ -364,8 +369,8 @@
         if (!keep && is) keep = (base.pics || []).length || (base.clips || []).length ? `${is}, from <Picture>` : is;
       }
       if (keep || level) head.push(`  keep: ${level ? level + (keep ? " - " + keep : "") : keep}`);
-      const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
-      if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
+      const voice = c.voice;
+      if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}`);   // the note goes in their line
       // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
       if (c.kind === "person" && !c.of) head.push(`  heard: ${narrator(c).toLowerCase()}`);
     }
@@ -987,7 +992,7 @@
           box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) }))); }
         else box.append(el("div", { class: "row" }, el("button", { text: "+ voice sample", onclick: () => pickFiles(c, "voice") })));
         box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Provide a clear 4-6 second voice sample starting and ending on a pause." }));
-        box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "anything about it: hoarse, a Scottish accent, whispering" }));
+        box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "Describe their voice: a hoarse voice with a Scottish accent" }));
       }
       if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
     }
