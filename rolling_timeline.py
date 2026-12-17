@@ -1120,7 +1120,7 @@ def draw_label(arr, n, pieces, starts):
 
 
 # ---------------------------------------------------------------- the steer (experimental, branch steer)
-# steer = video 1, steps 3, blocks 0-19
+# steer video 1, steer steps 3, steer blocks 0-19 (settings on the box)
 #   The media loader's video, at the take's size and frame for frame with each piece, rides along with the piece as a
 #   guide (H3's keyframe rows at the same frames) for its first `steps` steps only, and only `blocks` of the model's
 #   blocks can see it; the others are kept from it. The method of H3 Latent Steer (github.com/randallvollen-boop/
@@ -1129,30 +1129,27 @@ def draw_label(arr, n, pieces, starts):
 STEER_MARK = "h3_royale_steer"
 
 
-def read_steer(text):
-    """The steer setting without its video -> None (off) or {"steps": n, "blocks": "0-19"}."""
-    t = (text or "").replace(",", " ").split()
-    if t[:1] in (["on"],):
-        t = t[1:]
-    if not t or t[:1] == ["off"]:
-        return None if t[:1] == ["off"] else {"steps": 3, "blocks": "0-19"}
-    out = {"steps": 3, "blocks": "0-19"}
-    while t:
-        k = t.pop(0).lower()
-        if k not in out or not t:
-            raise ValueError(f"steer: \"{k}\" isn't one of its settings (video N, steps 3, blocks 0-19)")
-        v = t.pop(0)
-        out[k] = int(read_number(v, "steer steps", 1, 999)) if k == "steps" else v
+def steer_ranges(text):
+    """steer blocks as typed -> its ranges, tidied: "0-19", "0-9, 30-34". Refuses anything else."""
+    out = []
+    for part in str(text or "").replace(";", ",").split(","):
+        part = "".join(part.split())
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d+)(?:-(\d+))?", part)
+        if not m or int(m.group(2) or m.group(1)) < int(m.group(1)) or int(m.group(2) or m.group(1)) > 49:
+            raise ValueError(f"steer blocks: \"{part}\" isn't a block or a range of blocks from 0 to 49 (0-19, or 0-9, 30-34)")
+        out.append(part)
+    if not out:
+        raise ValueError("steer blocks: give the blocks that see the steer video, as ranges: 0-19, or 0-9, 30-34")
     return out
 
 
 def _steer_blocks(text, top):
     out = set()
-    for part in str(text).replace(";", ",").split(","):
-        part = part.strip()
-        if part:
-            a, _, b = part.partition("-")
-            out.update(range(int(a), int(b or a) + 1))
+    for part in steer_ranges(text):
+        a, _, b = part.partition("-")
+        out.update(range(int(a), int(b or a) + 1))
     return sorted(i for i in out if 0 <= i < top)
 
 
@@ -1946,7 +1943,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return seg.float() / 255 if seg.dtype == torch.uint8 else seg
 
     cur = {"i": None}  # the piece being rendered: sample() asks model_of for its model
-    st_on = read_steer(steer) if steer_video is not None else None
+    st_on = steer if steer_video is not None else None
     steer_z = {}  # piece -> its stretch of the steer video, encoded
 
     def model_of(i):

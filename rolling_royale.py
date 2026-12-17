@@ -391,8 +391,11 @@ def apply_change(S, key, value, unets, loras, slots):
         S["source"] = " ".join(value.lower().split())
     elif key == "lock":  # checked against what is wired when the plan is drawn up
         S["lock"] = " ".join(value.split())
-    elif key == "steer":  # experimental (branch steer): steer = video 1, steps 3, blocks 0-19
-        S["steer"] = " ".join(value.split())
+    elif key in ("steer video", "steer steps"):  # experimental (branch steer); checked against what is wired later
+        n = int(rolling_timeline.read_number(value, key, 0 if key == "steer video" else 1, 100))
+        S["steer_video" if key == "steer video" else "steer_steps"] = n
+    elif key == "steer blocks":
+        S["steer_blocks"] = ", ".join(rolling_timeline.steer_ranges(value))
     elif key == "seeds":
         S["seeds"], S["seeds_set"] = max(1, int(value)), True
     elif re.fullmatch(r"[a-z]", key):
@@ -967,8 +970,9 @@ def diff_lines(S, base):
         out.append(f"volume {S.get('volume', 'off')}")
     if (S.get("source") or "") != (base.get("source") or ""):
         out.append(f"source {S.get('source') or 'as wired'}")
-    if (S.get("steer") or "") != (base.get("steer") or ""):
-        out.append(f"steer {S.get('steer') or 'off'}")
+    for k in ("steer_video", "steer_steps", "steer_blocks"):
+        if S.get(k) != base.get(k):
+            out.append(f"{k.replace('_', ' ')} {S.get(k)}")
     if (S.get("lock") or "") != (base.get("lock") or ""):
         out.append(f"lock {S.get('lock') or 'as wired'}")
     if S.get("model_kind", "reference") != base.get("model_kind", "reference"):
@@ -1218,18 +1222,15 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
         return (rest if rest.split()[:1] in (["on"], ["off"]) else ("on " + rest).strip()), refs["videos"][n - 1]
 
     def steer_for(S):
-        """S's steer setting -> (the setting without its video, the steer video), or ("", None) when off."""
-        text = S.get("steer") or ""
-        m = LOCK_VIDEO.search(text)
-        if not text or text.split()[:1] == ["off"]:
-            return "", None
-        n, have = (int(m.group(1)) if m else 0), len(refs["videos"]) if refs else 0
-        if not 1 <= n <= have:
-            raise ValueError(f"steer = {text}: name the media loader's video to steer by (steer = video 1); it has "
-                             + (f"{have} video(s)" if have else "no videos"))
-        rest = " ".join(LOCK_VIDEO.sub(" ", text, count=1).replace(",", " ").split())
-        rolling_timeline.read_steer(rest)
-        return rest, refs["videos"][n - 1]
+        """S's steer settings -> ({"steps", "blocks"}, the steer video), or (None, None) when steer video is 0."""
+        n, have = int(S.get("steer_video") or 0), len(refs["videos"]) if refs else 0
+        if not n:
+            return None, None
+        if n > have:
+            raise ValueError(f"steer video = {n}: the media loader has " + (f"{have} video(s)" if have else "no videos"))
+        blocks = S.get("steer_blocks") or "0-19"
+        rolling_timeline.steer_ranges(blocks)
+        return {"steps": int(S.get("steer_steps") or 3), "blocks": blocks}, refs["videos"][n - 1]
     mod_groups = rolling_refmods.groups(mods)
     base["refmods"] = rolling_refmods.state(mod_groups)
     for r in base["refmods"]:
@@ -1332,7 +1333,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
     refs = refs if refs and (refs.get("videos") or refs.get("sounds")) else None
     if refs:   # a loader video an arm's lock names as its control video isn't handed over unless the storyboard names it
         refs["skip"] = sorted({int(m.group(1)) - 1 for a in arms for m in [LOCK_VIDEO.search(TRACK.sub("", a["S"]["lock"] or ""))] if m}
-                              | {int(m.group(1)) - 1 for a in arms for m in [LOCK_VIDEO.search(a["S"].get("steer") or "")] if m})
+                              | {int(a["S"]["steer_video"]) - 1 for a in arms if a["S"].get("steer_video")})
     shape = rolling_timeline.refs_shape(refs)
     after = len(rolling_timeline.ref_sounds(shape))   # the node's own sounds are numbered after the loader's
 

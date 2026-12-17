@@ -149,6 +149,15 @@ Two videos can be picked on the box. Each is read a stretch at a time, so its le
 - With nothing said: edit when the loader has a clip marked for editing, else pins when a pin names it, else continue.
 - An edit takes the clip's shape at the node's megapixels and can't be longer than it. Its sound is kept when the loader's mask window says keep audio.
 
+## Steer (experimental)
+A video's movement, framing and camera steer the take; the prompt and references draw it.
+```
+steer video = 1          the media loader's first video steers. 0 = off. Not handed to H3 as a reference unless the storyboard names it
+steer steps = 3          how many of the first steps it is in
+steer blocks = 0-19      which of the model's 50 blocks see it (0-9, 30-34 works too)
+cross: steer steps = 2 | 3; steer blocks = 0-9 | 0-19 | 0-29
+```
+
 ## Structure lock
 Comfy's H3 Fun ControlNet: a control video steers the take, and the prompt and references draw it.
 - `lock = off | on | strength 0.6`
