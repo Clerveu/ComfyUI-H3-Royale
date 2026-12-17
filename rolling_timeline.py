@@ -1119,6 +1119,169 @@ def draw_label(arr, n, pieces, starts):
     return np.asarray(img).copy()
 
 
+# ---------------------------------------------------------------- the steer (experimental, branch steer)
+# steer = video 1, steps 3, blocks 0-19
+#   The media loader's video, at the take's size and frame for frame with each piece, rides along with the piece as a
+#   guide (H3's keyframe rows at the same frames) for its first `steps` steps only, and only `blocks` of the model's
+#   blocks can see it; the others are kept from it. The method of H3 Latent Steer (github.com/randallvollen-boop/
+#   h3-latent-steer, on roycho87's Geiru Context Suite patterns): early steps and early blocks set the movement and
+#   the layout, the later ones the look. The video is not handed to H3 as a reference unless the storyboard names it.
+STEER_MARK = "h3_royale_steer"
+
+
+def read_steer(text):
+    """The steer setting without its video -> None (off) or {"steps": n, "blocks": "0-19"}."""
+    t = (text or "").replace(",", " ").split()
+    if t[:1] in (["on"],):
+        t = t[1:]
+    if not t or t[:1] == ["off"]:
+        return None if t[:1] == ["off"] else {"steps": 3, "blocks": "0-19"}
+    out = {"steps": 3, "blocks": "0-19"}
+    while t:
+        k = t.pop(0).lower()
+        if k not in out or not t:
+            raise ValueError(f"steer: \"{k}\" isn't one of its settings (video N, steps 3, blocks 0-19)")
+        v = t.pop(0)
+        out[k] = int(read_number(v, "steer steps", 1, 999)) if k == "steps" else v
+    return out
+
+
+def _steer_blocks(text, top):
+    out = set()
+    for part in str(text).replace(";", ",").split(","):
+        part = part.strip()
+        if part:
+            a, _, b = part.partition("-")
+            out.update(range(int(a), int(b or a) + 1))
+    return sorted(i for i in out if 0 <= i < top)
+
+
+def steer_latent(vae, frames, latent_like):
+    """The steer video's frames for a piece (uint8 or 0-1, any size), encoded at the size of the piece's latent."""
+    import comfy.utils
+    x = frames[..., :3]
+    x = x.float() / 255 if x.dtype == torch.uint8 else x.float()
+    W, H = latent_like.shape[4] * 16, latent_like.shape[3] * 16
+    x = comfy.utils.common_upscale(x.movedim(-1, 1), W, H, "bilinear", "center").movedim(1, -1)
+    z = vae.encode(x)
+    t = latent_like.shape[2]
+    if z.shape[2] != t:
+        raise ValueError(f"steer: the video encoded to {z.shape[2]} latent frames, the piece has {t}")
+    return z
+
+
+def steer_cond(cond, z):
+    """The piece's words with the steer video's latent added last of its guides, at its first frame."""
+    import node_helpers
+    kfs = list(cond[0][1].get("minimax_keyframes", []) or []) + [{"resolved_frame_index": 0, "latent": z, STEER_MARK: True}]
+    return node_helpers.conditioning_set_values(cond, {"minimax_keyframes": kfs})
+
+
+def steer_model(model, st, log):
+    """A copy of the model that drops the steer guide after its steps and keeps it from the blocks outside `blocks`."""
+    import types
+    import comfy.model_management
+    import comfy.quant_ops
+    from comfy.ldm.modules.attention import AttentionTensorContainer, optimized_attention
+    last = st["steps"] - 1
+    m = model.clone()
+    prev = m.model_options.get("model_function_wrapper", None)
+
+    def wrapper(apply_model, args):
+        x, t, c = args["input"], args["timestep"], args["c"]
+        to = dict(c.get("transformer_options", {}) or {})
+        sig = to.get("sample_sigmas", None)
+        step = -1 if sig is None else int(torch.argmin((sig.float().cpu() - float(t.flatten()[0])).abs()))
+        active = 0 <= step <= last
+        if step not in log["steps"]:
+            log["steps"].add(step)
+            print(f"[H3 Royale] steer: step {step + 1}, the video is {'in' if active else 'out'}")
+        c2 = dict(c)
+        payload = c.get("minimax_payload", None)
+        if isinstance(payload, dict) and not active:
+            kfs = [k for k in (payload.get("keyframes") or []) if not k.get(STEER_MARK)]
+            refs = payload.get("refs") or []
+            p2 = {k: v for k, v in payload.items() if k != "layout"}
+            p2["keyframes"] = kfs
+            p2["cond_video_latents"] = ([k["latent"] for k in kfs if k.get("latent") is not None]
+                                        + [r["latent"] for r in refs if "latent" in r])
+            p2["cond_audio_latents"] = ([k["audio_latent"] for k in kfs if k.get("audio_latent") is not None]
+                                        + [r["audio_latent"] for r in refs if r.get("audio_latent") is not None])
+            c2["minimax_payload"] = p2
+        to[STEER_MARK] = active
+        c2["transformer_options"] = to
+        if prev is None:
+            return apply_model(x, t, **c2)
+        return prev(apply_model, {"input": x, "timestep": t, "c": c2, "cond_or_uncond": args.get("cond_or_uncond")})
+
+    m.set_model_unet_function_wrapper(wrapper)
+
+    def span(topts):
+        """Rows of the steer guide: the last 'cond' segment of the layout (it is added last of the guides)."""
+        if not topts.get(STEER_MARK):
+            return None
+        lay = topts.get("minimax_h3_layout")
+        cond = [(a, b) for a, b, kind in (lay.segments if lay is not None else []) if kind == "cond"]
+        if not cond:
+            if not log.get("warned"):
+                log["warned"] = True
+                print("[H3 Royale] steer: WARNING no guide rows in the layout; the video is not kept from any block")
+            return None
+        return cond[-1]
+
+    blocks = m.get_model_object("diffusion_model").blocks
+    visible = set(_steer_blocks(st["blocks"], len(blocks)))
+    last_visible = max(visible) if visible else -1
+
+    def make(prev_f, i):
+        def forward(self, x, rope_freqs=None, transformer_options={}):
+            topts = transformer_options if isinstance(transformer_options, dict) else {}
+            sp = None if isinstance(x, list) else span(topts)
+            if sp is None:
+                return prev_f(x, rope_freqs=rope_freqs, transformer_options=transformer_options)
+            da, db = sp
+            s = x.shape[0]
+            q, k, v = self.qkv_proj(x).split(self.heads * self.head_dim, dim=-1)
+            v = v.view(s, self.heads, self.head_dim)
+            if rope_freqs is not None:
+                q = q.view(1, s, self.heads, self.head_dim)
+                k = k.view(1, s, self.heads, self.head_dim)
+                qw = comfy.model_management.cast_to(self.q_norm.weight, device=x.device)
+                kw = comfy.model_management.cast_to(self.k_norm.weight, device=x.device)
+                comfy.quant_ops.ck.rms_rope_split_half_(q, k, rope_freqs, qw, kw, epsilon=self.q_norm.eps,
+                                                        rot_dim=rope_freqs.shape[-3] * 2)
+                q, k = q[0], k[0]
+            else:
+                q = self.q_norm(q.view(s, self.heads, self.head_dim))
+                k = self.k_norm(k.view(s, self.heads, self.head_dim))
+            q, k, v = (z.transpose(0, 1).unsqueeze(0) for z in (q, k, v))
+
+            def attend(qq, kk, vv):
+                o = optimized_attention(AttentionTensorContainer(qq), AttentionTensorContainer(kk),
+                                        AttentionTensorContainer(vv), self.heads, preferred_attention=self.comfy_attention,
+                                        mask=None, skip_reshape=True, transformer_options=transformer_options)
+                return o.squeeze(0)
+
+            out = torch.zeros((s, self.heads * self.head_dim), dtype=x.dtype, device=x.device)
+            keep = torch.cat([torch.arange(0, da, device=x.device), torch.arange(db, s, device=x.device)])
+            out[keep] = attend(q[:, :, keep], k[:, :, keep], v[:, :, keep]).to(out.dtype)
+            if i < last_visible:  # the guide's own rows still see everything, for the visible blocks after this one
+                out[da:db] = attend(q[:, :, da:db], k, v).to(out.dtype)
+            if i not in log["blocks"]:
+                log["blocks"].add(i)
+            return self.out_proj(out)
+        return forward
+
+    for i in range(len(blocks)):
+        if i in visible:
+            continue
+        attn = blocks[i].attn
+        name = f"diffusion_model.blocks.{i}.attn.forward"
+        prev_f = m.object_patches.get(name) or types.MethodType(type(attn).forward, attn)
+        m.add_object_patch(name, types.MethodType(make(prev_f, i), attn))
+    return m
+
+
 # ---------------------------------------------------------------- the piece cache
 # Every rendered piece is saved under a fingerprint of everything that went into it. A shot depends only
 # on its own prompt, length, media, seed and the run's settings; a bridge on those plus its two shots. So
@@ -1582,7 +1745,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                  same_seed=False, frame_pins=None, source_video=None, source_mask=None, source=None,
                  model_kind=None, eta=None, s_noise=None, pin_hold=None, pin_hold_sound=None, upscaler=None,
                  control_video=None, lock=None, upscale_model=None, runup=17, bridge_color=True,
-                 names_only=False, refs=None):
+                 names_only=False, refs=None, steer_video=None, steer=None):
     # runup: frames every shot after the first renders ahead of the ones that are shown (0 or a multiple of 17).
     # bridge_color: ease each bridge's free frames onto the colours of its two shots, after decoding.
     # pin_mode: how a bridge holds its shots, mask or keyframe (read_bridge_method).
@@ -1783,6 +1946,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return seg.float() / 255 if seg.dtype == torch.uint8 else seg
 
     cur = {"i": None}  # the piece being rendered: sample() asks model_of for its model
+    st_on = read_steer(steer) if steer_video is not None else None
+    steer_z = {}  # piece -> its stretch of the steer video, encoded
 
     def model_of(i):
         """The model piece i is sampled with: under a lock, a copy patched with the control net and the piece's own
@@ -2193,7 +2358,18 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     def sample(cond, latent_samples, sig, noise_seed, mask=None):
         if holds:  # one place: after Add Guide, Image to Video, a keyframe bridge and the RefMod encoder alike
             cond = node_helpers.conditioning_set_values(cond, holds)
-        guider = Guider_Basic(model_of(cur["i"]))
+        m = model_of(cur["i"])
+        if st_on and sig is sigmas and cur["i"] is not None:
+            z = steer_z.get(cur["i"])
+            if z is None:
+                p = pieces[cur["i"]]
+                idx = torch.arange(p["astart"], p["astart"] + p["render"]).clamp(0, steer_video.shape[0] - 1)
+                z = steer_z[cur["i"]] = steer_latent(vae, steer_video[idx], latent_samples.unbind()[0])
+                print(f"{tag} steer: {p['name']} is guided by frames {p['astart']} to {p['astart'] + p['render'] - 1} of "
+                      f"the steer video for its first {st_on['steps']} step(s), seen by blocks {st_on['blocks']}")
+            cond = steer_cond(cond, z)
+            m = steer_model(m, st_on, {"steps": set(), "blocks": set()})
+        guider = Guider_Basic(m)
         guider.set_conds(cond)
         noise = comfy.sample.prepare_noise(latent_samples, noise_seed)
         show = latent_preview.prepare_callback(model, sig.shape[-1] - 1, {})
