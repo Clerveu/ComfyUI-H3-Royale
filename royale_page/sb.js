@@ -98,19 +98,23 @@
     return out;
   }
   const shortNote = () => { const t = tooShort(); return t.length ? el("div", { class: "sm warn", style: "margin-top:6px", text: `Too short for what the flows hold: ${listed(t)}. Make them 3 seconds or longer, or hold 5.` }) : null; };
-  // ---- pictures locked on a shot's frames (pins): {id, file, where: "first" | "last" | a frame of the shot}
+  // ---- pictures locked on frames (pins): {id, file, where}. On a shot: "first" | "last" | a frame of the shot. On a
+  // flow: a frame of the stretch it adds between its shots, the frames it draws itself (its held ends show the shots' own)
   const flowDraws = (sh) => { const k = P.shots.indexOf(sh), j = sh.join; return k >= 0 && k < P.shots.length - 1 && j.kind === "flow" && +j.hin === 22 && j.ends !== "end" ? 17 : 0; };
-  const pinTop = (sh) => sh.frames - 1 - flowDraws(sh);   // a flow holding 22 of this shot draws its last 17 frames itself
-  const pinFrame = (p, sh) => (p.where === "first" ? 0 : p.where === "last" ? sh.frames - 1 : Math.max(0, Math.min(Math.round(+p.where || 0), sh.frames - 1)));
-  const pinWhere = (f, sh) => (f <= 0 ? "first" : f >= sh.frames - 1 ? "last" : Math.round(f));
-  const pinWords = (p, sh) => { const f = pinFrame(p, sh); return f === 0 ? "first" : f === sh.frames - 1 ? "last" : `frame ${f}`; };
-  const pinLabel = (f, sh) => (f === 0 ? "first frame" : f === sh.frames - 1 ? "last frame" : `frame ${f} · ${secs(f)}`);
-  function freeFrame(sh, f, me) {   // the nearest frame to f with no other picture on it (one picture a frame)
-    const taken = new Set((sh.pins || []).filter((p) => p !== me).map((p) => pinFrame(p, sh)));
-    for (let d = 0; d < sh.frames; d++) for (const g of [f - d, f + d]) if (g >= 0 && g <= pinTop(sh) && !taken.has(g)) return g;
+  const leftShared = (j) => (j.ends === "end" ? 0 : j.hin + (j.hin === 22 ? 17 : 0));   // a flow's frames before what it adds
+  const isFlow = (b) => !!b.kind;
+  const pinCount = (b) => (isFlow(b) ? adds(b) : b.frames);
+  const pinTop = (b) => (isFlow(b) ? adds(b) - 1 : b.frames - 1 - flowDraws(b));   // a flow holding 22 of a shot draws its last 17 frames itself
+  const pinFrame = (p, b) => { const n = pinCount(b); return p.where === "first" ? 0 : p.where === "last" ? n - 1 : Math.max(0, Math.min(Math.round(+p.where || 0), n - 1)); };
+  const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= b.frames - 1 ? "last" : Math.round(f));
+  const pinWords = (p, b) => { const f = pinFrame(p, b); return isFlow(b) ? `frame ${leftShared(b) + f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
+  const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the flow` : f === 0 ? "first frame" : f === b.frames - 1 ? "last frame" : `frame ${f} · ${secs(f)}`);
+  function freeFrame(b, f, me) {   // the nearest frame to f with no other picture on it (one picture a frame)
+    const taken = new Set((b.pins || []).filter((p) => p !== me).map((p) => pinFrame(p, b)));
+    for (let d = 0; d < pinCount(b); d++) for (const g of [f - d, f + d]) if (g >= 0 && g <= pinTop(b) && !taken.has(g)) return g;
     return f;
   }
-  const addPin = (sh, file, f) => edit(() => { sh.pins = sh.pins || []; sh.pins.push({ id: uid(), file, where: pinWhere(freeFrame(sh, f, null), sh) }); });
+  const addPin = (b, file, f) => edit(() => { b.pins = b.pins || []; b.pins.push({ id: uid(), file, where: pinWhere(freeFrame(b, f, null), b) }); });
   async function upload(f) {
     const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
     const r = await getJSON("/upload/image", { method: "POST", body: fd }); return (r.subfolder ? r.subfolder + "/" : "") + r.name;
@@ -363,7 +367,7 @@
   function compile(opt = {}) {
     const pics = [], num = new Map();
     for (const c of P.cards) if (!isWords(c)) for (const f of c.pics || []) if (!num.has(f)) { pics.push(f); num.set(f, pics.length); }
-    for (const s of P.shots) for (const p of s.pins || []) if (p.file && !num.has(p.file)) { pics.push(p.file); num.set(p.file, pics.length); }
+    for (const s of P.shots) for (const p of [...(s.pins || []), ...(s.join.kind === "flow" ? s.join.pins || [] : [])]) if (p.file && !num.has(p.file)) { pics.push(p.file); num.set(p.file, pics.length); }
     // videos: the ones a person, place or thing comes from (no sound), then each way a video card is used
     const vids = [], clipNo = new Map(), entries = fileEntries();
     for (const c of P.cards) if (isSubject(c)) for (const f of c.clips || []) if (!clipNo.has(f)) { vids.push({ file: f, key: f, snd: false }); clipNo.set(f, vids.length); }
@@ -446,6 +450,7 @@
         if (j.kind === "flow") {
           const tok = [`${j.frames}f`, `seed ${j.seed}`, `hold ${j.hin} ${j.hout}`];
           if (j.ends !== "both") tok.push(`hold ${j.ends}`);
+          if (adds(j)) for (const p of j.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, j)}`);
           if (opt.solo === jref(before)) tok.push("solo");
           const [jcards, jnames] = step(jref(before));
           lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(j, jcards)}`.trim());
@@ -663,15 +668,12 @@
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
         shotPointer(b, it);
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
+        const dropPic = pinDrop(it, b);
         b.ondragover = (e) => { if (dragCard || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
         b.ondragleave = () => b.classList.remove("over");
         b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over");
           const file = [...(e.dataTransfer.files || [])].find((f) => f.type.startsWith("image/"));
-          if (file) {   // a picture from the computer: on the frame it was dropped at
-            const span = Math.max(1, it.w - 36), f = Math.round(Math.max(0, Math.min(1, (e.clientX - b.getBoundingClientRect().left - 13) / span)) * (it.sh.frames - 1));
-            try { addPin(it.sh, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
-            return;
-          }
+          if (file) return dropPic(e, file);
           const id = e.dataTransfer.getData("text/h3card") || dragCard; if (!id) return;
           addUse(id, sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id]); };
       } else {
@@ -682,9 +684,14 @@
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
         if (j.kind === "flow") {   // a card can go on a flow by itself: someone who arrives or leaves during it
-          b.ondragover = (e) => { if (dragCard) { e.preventDefault(); b.classList.add("over"); } };
+          if (adds(j)) for (const p of j.pins || []) b.append(pinMark(p, it, b));
+          const dropPic = pinDrop(it, b);
+          b.ondragover = (e) => { if (dragCard || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
           b.ondragleave = () => b.classList.remove("over");
-          b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over"); const id = e.dataTransfer.getData("text/h3card") || dragCard; if (id) addUseAt(id, it.ref); };
+          b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over");
+            const file = [...(e.dataTransfer.files || [])].find((f) => f.type.startsWith("image/"));
+            if (file) { if (adds(j)) dropPic(e, file); return; }
+            const id = e.dataTransfer.getData("text/h3card") || dragCard; if (id) addUseAt(id, it.ref); };
         }
       }
       track.append(b);
@@ -728,51 +735,59 @@
     return best;
   }
   function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
-  function pinMark(p, it, b) {   // a picture on a frame, drawn where it lands on the shot and dragged along it
-    const sh = it.sh, span = Math.max(1, it.w - 36), at = (f) => 1 + Math.round(f / Math.max(1, sh.frames - 1) * span);
-    const m = el("div", { class: "pin", style: `left:${at(pinFrame(p, sh))}px`, title: `On the ${pinLabel(pinFrame(p, sh), sh)}. Drag along the shot to move it` }, el("img", { src: viewURL(p.file), draggable: "false" }));
+  function pinMark(p, it, el_) {   // a picture on a frame, drawn where it lands on its block and dragged along it
+    const b = it.kind === "shot" ? it.sh : it.sh.join, span = Math.max(1, it.w - 36), n = pinCount(b), at = (f) => 1 + Math.round(f / Math.max(1, n - 1) * span);
+    const m = el("div", { class: "pin", style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "flow" : "shot"} to move it` }, el("img", { src: viewURL(p.file), draggable: "false" }));
     m.onpointerdown = (e) => {
       if (e.button) return;
       e.stopPropagation(); m.setPointerCapture(e.pointerId);
-      const x0 = e.clientX, f0 = pinFrame(p, sh), t = $(".t", b), was = t.textContent; let f = f0, moved = false;
+      const x0 = e.clientX, f0 = pinFrame(p, b), t = $(".t", el_), was = t.textContent; let f = f0, moved = false;
       m.onpointermove = (v) => {
         if (!moved && Math.abs(v.clientX - x0) < 3) return;
         moved = true; m.classList.add("drag");
-        f = freeFrame(sh, Math.max(0, Math.min(pinTop(sh), Math.round(f0 + (v.clientX - x0) / span * (sh.frames - 1)))), p);
-        m.style.left = at(f) + "px"; t.textContent = pinLabel(f, sh);
+        f = freeFrame(b, Math.max(0, Math.min(pinTop(b), Math.round(f0 + (v.clientX - x0) / span * (n - 1)))), p);
+        m.style.left = at(f) + "px"; t.textContent = pinLabel(f, b);
       };
       m.onpointerup = () => {
         m.onpointermove = m.onpointerup = null; m.classList.remove("drag"); t.textContent = was;
-        if (!moved) { select("shot", it.ref); return; }
-        if (f !== f0) edit(() => { p.where = pinWhere(f, sh); });
+        if (!moved) { select(it.kind, it.ref); return; }
+        if (f !== f0) edit(() => { p.where = pinWhere(f, b); });
       };
     };
     return m;
   }
-  function pinsRow(sh) {   // the shot's panel: its pictures on frames
-    const out = el("div", {});
-    for (const p of sh.pins || []) {
-      const f = pinFrame(p, sh), kind = f === 0 ? "first" : f === sh.frames - 1 ? "last" : "frame";
-      const where = el("select", {}, ...[["first", "first frame"], ["last", "last frame"], ["frame", "frame"]].map(([v, t]) => el("option", { value: v, text: t })));
-      where.value = kind; where.onchange = () => edit(() => { p.where = where.value === "frame" ? pinWhere(freeFrame(sh, Math.round(sh.frames / 2), p), sh) : where.value; });
-      const num = el("input", { type: "number", min: 1, max: sh.frames - 2, value: f, style: "width:64px" });
-      num.onchange = () => edit(() => { p.where = pinWhere(freeFrame(sh, Math.max(0, Math.min(sh.frames - 1, Math.round(+num.value || 0))), p), sh); });
-      out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), where, kind === "frame" ? num : null,
-        kind === "frame" ? el("span", { class: "dim", text: secs(f) }) : null, el("span", { class: "grow" }),
-        el("button", { text: "Remove", onclick: () => edit(() => { sh.pins = sh.pins.filter((x) => x !== p); }) })));
-      if (f > pinTop(sh)) out.append(el("div", { class: "sm warn", text: `The flow after this shot draws its last 17 frames itself, so this picture would never be seen. Move it to frame ${pinTop(sh)} or earlier, or have the flow hold 5 of this shot.` }));
+  function pinDrop(it, el_) {   // a picture file from the computer, dropped on a block: on the frame it was dropped at
+    return async (e, file) => {
+      const b = it.kind === "shot" ? it.sh : it.sh.join, span = Math.max(1, it.w - 36);
+      const f = Math.round(Math.max(0, Math.min(1, (e.clientX - el_.getBoundingClientRect().left - 13) / span)) * (pinCount(b) - 1));
+      try { addPin(b, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
+    };
+  }
+  function pinsRow(b) {   // a block's panel: its pictures on frames
+    const out = el("div", {}), flow = isFlow(b);
+    for (const p of b.pins || []) {
+      const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === b.frames - 1 ? "last" : "frame";
+      const where = flow ? null : el("select", {}, ...[["first", "first frame"], ["last", "last frame"], ["frame", "frame"]].map(([v, t]) => el("option", { value: v, text: t })));
+      if (where) { where.value = kind; where.onchange = () => edit(() => { p.where = where.value === "frame" ? pinWhere(freeFrame(b, Math.round(b.frames / 2), p), b) : where.value; }); }
+      const num = el("input", { type: "number", min: flow ? 0 : 1, max: flow ? pinTop(b) : b.frames - 2, value: f, style: "width:64px" });
+      num.onchange = () => edit(() => { p.where = pinWhere(freeFrame(b, Math.max(0, Math.min(pinTop(b), Math.round(+num.value || 0))), p), b); });
+      out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), flow ? el("span", { text: "frame" }) : where, kind === "frame" ? num : null,
+        kind === "frame" ? el("span", { class: "dim", text: flow ? `${secs(f)} into the flow` : secs(f) }) : null, el("span", { class: "grow" }),
+        el("button", { text: "Remove", onclick: () => edit(() => { b.pins = b.pins.filter((x) => x !== p); }) })));
+      if (!flow && f > pinTop(b)) out.append(el("div", { class: "sm warn", text: `The flow after this shot draws its last 17 frames itself, so this picture would never be seen. Move it to frame ${pinTop(b)} or earlier, or have the flow hold 5 of this shot.` }));
     }
-    out.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(sh) }),
-      el("button", { text: "From Comfy's folders", style: "margin-left:6px", onclick: () => fromComfy("picture", false, (got) => addPin(sh, got[0], (sh.pins || []).some((p) => pinFrame(p, sh) === 0) ? pinTop(sh) : 0)) })),
-      el("div", { class: "dim sm", style: "margin-top:4px", text: "Drag a picture's mark along the shot to move it. A picture file dropped on a shot lands on that frame." }));
+    const at = () => (flow ? Math.floor(pinCount(b) / 2) : (b.pins || []).some((p) => pinFrame(p, b) === 0) ? pinTop(b) : 0);
+    if (flow && !adds(b)) return el("div", { class: "dim sm", text: "Make the flow longer than what it holds to put a picture on it." });
+    out.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(b, at()) }),
+      el("button", { text: "From Comfy's folders", style: "margin-left:6px", onclick: () => fromComfy("picture", false, (got) => addPin(b, got[0], at())) })),
+      el("div", { class: "dim sm", style: "margin-top:4px", text: `Drag a picture's mark along the ${flow ? "flow" : "shot"} to move it. A picture file dropped on a ${flow ? "flow" : "shot"} lands on that frame.` }));
     return out;
   }
-  function pickPin(sh) {
+  function pickPin(b, f) {
     const inp = $("#file"); inp.value = ""; inp.accept = "image/*"; inp.multiple = false;
     inp.onchange = async () => {
-      const f = inp.files[0]; if (!f) return;
-      const first = !(sh.pins || []).some((p) => pinFrame(p, sh) === 0);
-      try { addPin(sh, await upload(f), first ? 0 : pinTop(sh)); } catch (x) { say("Couldn't add " + f.name + ": " + x.message, true); }
+      const file = inp.files[0]; if (!file) return;
+      try { addPin(b, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
     };
     inp.click();
   }
@@ -994,7 +1009,7 @@
         box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
           el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left, or stretch a bar over it." }));
       }
-      if (isShot) box.append(el("div", { class: "lab", text: "Pictures on frames" }), pinsRow(sh));
+      box.append(el("div", { class: "lab", text: "Pictures on frames" }), pinsRow(b));
       box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
       const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
       sent.ontoggle = () => { if (sent.open) fillSent(); };

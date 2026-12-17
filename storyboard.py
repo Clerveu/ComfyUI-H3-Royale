@@ -58,6 +58,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      hold start      this bridge holds the shot before it only, and ends on a hard cut to the next shot
      hold end        ... the shot after it only: a hard cut in from the shot before
    Without either a bridge holds both. Goes with hold 5 / hold 22 (hold 22 hold end).
+     pin image 3 frame 30    a picture on a frame the bridge draws itself, counted from the bridge's own first
+                             frame (the held frames of its shots can't take one: the shots' own frames are there)
    On a shot after the first only:
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
      keystone off    this shot doesn't
@@ -1206,9 +1208,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         if stand_in is not None:
             (mine.add if i == 0 else mine.discard)(stand_in)
         my_pins = []
-        if p["kind"] == "shot":
+        if p["kind"] == "shot" or p.get("pins"):   # a bridge's own: pictures on the frames it draws itself
             try:
-                my_pins = list(run_pins.get(p["si"], [])) + read_pins(p.get("pins"))
+                my_pins = (list(run_pins.get(p["si"], [])) if p["kind"] == "shot" else []) + read_pins(p.get("pins"))
             except ValueError as e:
                 raise ValueError(f"{where}: {e}")
             for g in my_pins:
@@ -1220,8 +1222,6 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                         raise ValueError(f"{where}: picture {n} is pinned with \"ref\": false, so this shot isn't handed "
                                          f"it as a reference, and its words still say <Picture {n}>. Take the tag out "
                                          "of the words, or let the pinned picture stay a reference")
-        elif p.get("pins"):
-            notes.append(f"{where}: a pin goes on a shot (>); on a bridge it does nothing")
         mine = sorted(mine)
         if len(mine) > 9:
             raise ValueError(f"{where} is handed {len(mine)} pictures (" + ", ".join(f"image {n}" for n in mine) + ") and H3 "

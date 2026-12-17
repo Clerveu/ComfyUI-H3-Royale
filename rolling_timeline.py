@@ -457,20 +457,21 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
     lines, left_out = [], []
     for i, p in enumerate(pieces):
         p["fpins"] = []
-        if p["kind"] == "bridge":
-            if p.get("pins"):
-                raise ValueError(f"{p['name']}: a pin goes on a shot; a bridge is already held by its two shots")
+        bridge = p["kind"] == "bridge"
+        if bridge and not p.get("pins"):
             continue
         nm, ln, at = p["name"], p["frames"], {}
-        nxt = bridge_at(pieces, i + 1)  # a hard cut after this shot: nothing re-makes its ending
+        nxt = None if bridge else bridge_at(pieces, i + 1)  # a hard cut after this shot: nothing re-makes its ending
         drop = (0 if nxt is None else int(nxt["drop"]) if "drop" in nxt else
                 0 if nxt.get("ends") == "end" else int((nxt.get("hold_set") or hold)[1]))
+        # a bridge draws its frames from hin (the shot before's held frames) to its length less hout (the shot after's)
+        free = (p.get("hin", 0), ln - p.get("hout", 0)) if bridge else (0, ln)
         try:
             own = [x for x in storyboard.read_pins(p.get("pins")) if x["on"]]
         except ValueError as e:
             raise ValueError(f"{nm}: {e}")
         heard = {}
-        for g in extra.get(p["si"], []) + own:
+        for g in ([] if bridge else extra.get(p["si"], [])) + own:
             slot, w, n, clip = storyboard.pin_slot(g), g["where"], 1, None
             if g["what"].startswith("audio"):  # a sound, from this frame on
                 n_snd = int(g["what"].split()[-1]) if g["what"] != "audio" else 1
@@ -515,6 +516,9 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
             if not 0 <= f < ln or f + n > ln:
                 raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the shot is {ln} frames, 0 to {ln - 1}"
                                  + (f", and the clip is {n}" if n > 1 else ""))
+            if bridge and not (free[0] <= f and f + n <= free[1]):
+                raise ValueError(f"{nm}: {storyboard.pin_words(g)}: a bridge's frames {free[0]} to {free[1] - 1} are its own; "
+                                 f"the rest are its shots' held frames, shown as the shots' own. Pin a frame from {free[0]} to {free[1] - n}")
             if f + n > ln - drop:
                 raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the bridge after this shot draws its last {drop} "
                                  f"frames itself{' (hold 22)' if (nxt.get('hold'), drop) == (22, 17) else ''}, so a pin there would never be "
@@ -2518,6 +2522,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if lo is None:
             cond, latent = enc()
             tell(piece=i, stage="lo", state="rendering")
+            cond = guided(i, cond, latent["samples"])   # its own pins, on the frames it draws itself
             if masked:
                 start, mask = based(i, latent["samples"])
                 start, mask = sounded(i, *held(start, a["lo"], a["rlen"], b["lo"], bl, b["lead"], hd, mask, ends))
@@ -2541,6 +2546,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 cond, latent = enc()
                 tell(piece=i, stage="hi", state="rendering")
                 big = upscale(lo)
+                cond = guided(i, cond, big)
                 if masked:
                     big, mask = sounded(i, *held(big, a["hi"], a["rlen"], b["hi"], bl, b["lead"], hd, based(i, big, True)[1], ends))
                     hi = sample(cond, big, up_sigmas, s_hi, mask)
