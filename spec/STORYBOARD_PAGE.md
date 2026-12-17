@@ -511,7 +511,7 @@ Things the page will need that are not being worked on now. Added to as they com
 1  what the audit needs     a seed on every block (in), what every block is sent before rendering (in), Roll 4 (built 12-16)
 2  the audit                done 12-16: 78 films rated by the owner, then the fixes in section 17b (stops talking, narrators,
                             appears in, variants, voice notes, no movement copy). Next: 3
-3  what adds words          an offscreen voice; places H3 draws; pins as markers on a shot; then the music video page
+3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator); places H3 draws; pins as markers on a shot; then the music video page
                             rebuilt around this one (its copied-song wording waits on the audit)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
@@ -531,7 +531,6 @@ Things the page will need that are not being worked on now. Added to as they com
 - The music video page rebuilt around this one.
 
 **Found in use, not built**
-- A spoken line by someone who is not on the shot (an offscreen voice).
 - Whether a spoken line fits its shot's length.
 - A move saying what it will change before the drop (11.3); order or time once a song is on the timeline (11.5).
 - (12-15, the owner, from a day of use: renders, re-renders and keystones from the page are good across the board.)
