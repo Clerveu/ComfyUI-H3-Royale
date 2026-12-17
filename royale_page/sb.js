@@ -359,7 +359,6 @@
       const keep = oneLine(c.keep), level = c.level && c.level !== "fully_preserved" ? c.level : "";
       if (keep || level) head.push(`  keep: ${level ? level + (keep ? " - " + keep : "") : keep}`);
       const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
-      if (c.kind === "person" && c.sheet && (c.pics || []).length) head.push(`  sheet: ${{ she: "woman", he: "man" }[(baseOf(c).pron) || "she"] || "person"}`);
       if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
       // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
       if (c.kind === "person" && !c.of) head.push(`  heard: ${narrator(c).toLowerCase()}`);
@@ -426,7 +425,7 @@
   }
   // H3's own six sections, written by the page unless the film has a layout of its own (the Whole film window).
   // The slots are filled per block by the node: the kind of job, the looks, soundscape and music that are on.
-  const layoutText = () => ["subject_definitions:", "", "summary:", `{task} ${oneLine(P.about)}${P.cards.some((c) => c.kind === "summary") ? (/[^.!?\s]\s*$/.test(P.about || "") ? "." : "") + " {summary}" : ""}`.trim(), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
+  const layoutText = () => ["subject_definitions:", "", "summary:", ["{task}", oneLine(P.about) + (oneLine(P.about) && P.cards.some((c) => c.kind === "summary") && /[^.!?]$/.test(oneLine(P.about)) ? "." : ""), P.cards.some((c) => c.kind === "summary") ? "{summary}" : ""].filter(Boolean).join(" "), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
                             "", "overall_soundscape:", "{soundscape}", "", "non_diegetic_music:", "{music}"].join("\n");
   function namesOf(refs) { let s = 0, b = 0; return refs.map((r) => (r[0] === "s" ? `shot ${++s}` : `bridge ${++b}`)); }
 
@@ -971,10 +970,6 @@
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
       const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || "fully_preserved"; lv.onchange = () => edit(() => { c.level = lv.value; });
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
-      if (c.kind === "person" && (c.pics || []).length) {
-        const sh = el("input", { type: "checkbox" }); sh.checked = !!c.sheet; sh.onchange = () => edit(() => { c.sheet = sh.checked; });
-        box.append(el("label", { class: "row sm", style: "margin-top:6px" }, sh, el("span", { class: "grow", text: "Its pictures are multi-view sheets" })));
-      }
       if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
