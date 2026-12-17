@@ -490,9 +490,13 @@ Soundscape, Music         their own sections. Music is score the characters don'
 Sound file, Video         a file; each bar says what it is for, and that picks the lines
 Picture                   a picture with the person's own two lines (a palette, an abstract image)
 ```
-- **What a bar is for.** Sound: the recording is the sound; music under the scene; a reference; my own words. Video: a movement to copy; put someone in it; carry on from where it ends (first shot only, the engine's own continue, no words added); my own words. My own words starts from the lines the last choice would have sent.
-- **The wording** of a swap, a movement and a copied song is the owner's, from jobs that worked, with who and whom left open. It is in one place in the page and isn't changed without the owner.
-- **Voice only** is a choice on a character's bar: no subject, no pictures, their description ahead of the speaker label. Someone on screen can have a line as a voiceover ("their lips remain completely closed").
+- **What a bar is for.** Sound: the recording is the sound; music under the scene; a reference; my own words. Video: put someone in it (the default); carry on from where it ends (first shot only, the engine's own continue, no words added); my own words. My own words starts from the lines the last choice would have sent.
+- **The wording** of a swap and a copied song is the owner's, from jobs that worked, with who and whom left open. It is in one place in the page and isn't changed without the owner.
+- **A narrator** is a choice on a character's bar ("a narrator: heard, not seen"): no subject, no pictures, and "Female / Male narrator voice (S1)" as the speaker label, never their looks. Someone on screen can have a line as a voiceover: it goes out as that narrator voice, then "<Subject 1>'s lips remain completely closed." as a sentence of its own (H3 still moves the lips; left as H3's).
+- **Copying a movement is gone (the owner, 12-16).** It failed in every render (0 of 6, with the summary and keep line H3's guide asks for, and with the movement written out in the shot). A movement from a video is the person's own words on the bar.
+- **A variant with no picture of its own (the owner, 12-16)** is kept "partially_preserved", with its box's words: "partially_preserved - the diner with every light switched off, from <Picture 2>". "fully_preserved - as shown" had told H3 to keep the very picture the variant changes. Rendered: a place, a thing and a person variant.
+- **A voice note (the owner, 12-16)** goes after the verb of the person's first line in a shot, H3's guide's place for a speaker's voice: "<Subject 1> (S1) says in a hoarse voice with a Scottish accent, <d>...". With or without a sample. The box asks: "Describe their voice: a hoarse voice with a Scottish accent". Rendered: an accent with no sample.
+- **A voice sample** is asked for as "Provide a clear 4-6 second voice sample starting and ending on a pause." A 12 s sample cut mid-sentence put a fragment ahead of the line 2 of 2; a clean 4 s one, 0 of 4.
 - **The mouth-closed sentence** is back where it belongs: a copied recording, on shots where no one sings or speaks a line.
 - A card's name works inside looks, cameras, soundscapes, music and summaries.
 - **From the audit and H3's guides (the owner, 12-16).** Someone only heard is a "female / male narrator voice", never their looks (their looks brought them on screen 3 of 3; the narrator wording held 5 of 5, turbo and full steps). Subjects are kept "(appears in [Shot 1])", the guide's words: "throughout" is untrue for anyone who walks in. Copying a movement keeps its summary ("the movements of X from <Video 1> are copied onto Y") and maps it onto them in the keep line; still 0 of 2 on turbo. An on-screen voiceover in H3's own phrase kept her lips moving 4 of 4 (left as H3's). A voice sample cut mid-sentence brought a fragment before the line 2 of 2; a clean 4 s one, 0 of 4.
@@ -505,8 +509,8 @@ Things the page will need that are not being worked on now. Added to as they com
 **The order of work (the owner, 12-16).** What changes the words a block is sent is settled before the audit of them; what doesn't waits until after.
 ```
 1  what the audit needs     a seed on every block (in), what every block is sent before rendering (in), Roll 4 (built 12-16)
-2  the audit                scenes across the cards, how strictly kept, speech and silence, sounds and videos by what they are for;
-                            what each piece is sent checked by the reviewer, the renders judged by the owner
+2  the audit                done 12-16: 78 films rated by the owner, then the fixes in section 17b (stops talking, narrators,
+                            appears in, variants, voice notes, no movement copy). Next: 3
 3  what adds words          an offscreen voice; places H3 draws; pins as markers on a shot; then the music video page
                             rebuilt around this one (its copied-song wording waits on the audit)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
