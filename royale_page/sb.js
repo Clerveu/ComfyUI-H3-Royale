@@ -118,7 +118,20 @@
     const pos = posMap(), at = pos.get(ref);
     const uses = at == null ? [] : P.uses.filter((u) => pos.get(u.a) <= at && at <= pos.get(u.b));
     const cards = orderedCards().filter((c) => uses.some((u) => u.card === c.id));
-    return withCtx(cards, uses);
+    return withAway(withCtx(cards, uses), blockOf(ref));
+  }
+  // someone in the film with no bar here who speaks a line in its words is heard here as a narrator (the owner, 12-17)
+  function withAway(cards, b) {
+    const text = (b && b.text) || "", here = new Set(cards.map(baseOf));
+    if (!/["“]/.test(text)) return cards;
+    const away = P.cards.filter((c) => c.kind === "person" && !c.of && c.name && !here.has(c) && new RegExp(`\\b${c.name}\\b`, "i").test(text));
+    if (!away.length) return cards;
+    const qs = quotes(b, withCtx([...cards, ...away], cards.uses));
+    const speak = away.filter((p) => qs.some((q) => q.speech && !q.sing && q.who === p));
+    if (!speak.length) return cards;
+    const out = withCtx(orderedCards().filter((c) => cards.includes(c) || speak.includes(c)), cards.uses);
+    for (const p of speak) out.heard.add(p.id);
+    return out;
   }
   // beside the cards of a block: its bars, who is only heard there, and the recording that is its whole sound
   function withCtx(cards, uses) {
@@ -795,7 +808,9 @@
     const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" });
     const short = (t) => (t.length > 20 ? t.slice(0, 18) + "…" : t);
     const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
+    const bars = withCtx(cards.filter((c) => cards.uses.some((u) => u.card === c.id)), cards.uses);   // as typed: who speaks from away changes
     const paint = () => {
+      cards = withAway(bars, b);
       back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
       list.textContent = "";
       const ppl = people(cards), info = {};
