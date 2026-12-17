@@ -1167,6 +1167,42 @@ def steer_latent(vae, frames, latent_like):
     return z
 
 
+_STEER_MEMO = {}
+
+
+def steer_cutout(video, backdrop, who, w, h):
+    """The steer video at the take's size with only `who` kept (SAM3, as the structure lock tracks), over the
+    backdrop picture (or mid grey) -> (frames [N, h, w, 3] float, the preview file). The last two are kept."""
+    import comfy.utils
+    from comfy_extras.nodes_mask import GrowMask
+    from . import rolling_core
+    n = video.shape[0]
+    parts = []
+    for a in range(0, n, 32):
+        x = video[a:min(n, a + 32)][..., :3]
+        x = x.float() / 255 if x.dtype == torch.uint8 else x.float()
+        parts.append(comfy.utils.common_upscale(x.movedim(-1, 1), w, h, "bilinear", "center").movedim(1, -1).cpu())
+    frames = torch.cat(parts)
+    key = (_tensor_id(frames), who, None if backdrop is None else _tensor_id(backdrop))
+    if key in _STEER_MEMO:
+        return _STEER_MEMO[key]
+    while len(_STEER_MEMO) >= 2:
+        _STEER_MEMO.pop(next(iter(_STEER_MEMO)))
+    mask, checks, flagged = rolling_core.track_mask(frames, {"track": who, "max_objects": 1, "who": "steer cut out"})
+    mask = GrowMask.execute(mask=mask, expand=6, tapered_corners=True)
+    mask = (getattr(mask, "args", None) or mask.result)[0].cpu().float().clamp(0, 1).unsqueeze(-1)
+    if backdrop is None:
+        bg = torch.full((1, h, w, 3), 0.5)
+    else:
+        bg = comfy.utils.common_upscale(backdrop[:1, ..., :3].float().movedim(-1, 1), w, h, "bilinear", "center").movedim(1, -1).cpu()
+    out = frames * mask + bg * (1 - mask)
+    print(f"[H3 Rolling Timeline] steer cut out: '{who}' covers {float(mask.mean()) * 100:.1f}% of the frame on average, "
+          f"over {'the backdrop picture' if backdrop is not None else 'grey'}")
+    preview = rolling_core._write_lock_preview(frames, mask[..., 0], out, flagged, checks)
+    _STEER_MEMO[key] = (out, preview)
+    return out, preview
+
+
 def steer_cond(cond, z):
     """The piece's words with the steer video's latent added last of its guides, at its first frame."""
     import node_helpers
@@ -1944,6 +1980,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     cur = {"i": None}  # the piece being rendered: sample() asks model_of for its model
     st_on = steer if steer_video is not None else None
+    if st_on is not None and st_on.get("cutout"):
+        bd = st_on.get("backdrop") or 0
+        steer_video, steer_preview = steer_cutout(steer_video, pictures[bd - 1] if bd else None, st_on["cutout"], w, h)
+        print(f"{tag} steer cut out preview: {steer_preview}")
     steer_z = {}  # piece -> its stretch of the steer video, encoded
 
     def steer_part(p):

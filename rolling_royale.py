@@ -396,6 +396,10 @@ def apply_change(S, key, value, unets, loras, slots):
         S["steer_video" if key == "steer video" else "steer_steps"] = n
     elif key == "steer blocks":
         S["steer_blocks"] = ", ".join(rolling_timeline.steer_ranges(value))
+    elif key in ("steer cut out", "steer cutout"):
+        S["steer_cutout"] = " ".join(value.split())
+    elif key == "steer backdrop":
+        S["steer_backdrop"] = int(rolling_timeline.read_number(value, key, 0, 20))
     elif key == "seeds":
         S["seeds"], S["seeds_set"] = max(1, int(value)), True
     elif re.fullmatch(r"[a-z]", key):
@@ -970,7 +974,7 @@ def diff_lines(S, base):
         out.append(f"volume {S.get('volume', 'off')}")
     if (S.get("source") or "") != (base.get("source") or ""):
         out.append(f"source {S.get('source') or 'as wired'}")
-    for k in ("steer_video", "steer_steps", "steer_blocks"):
+    for k in ("steer_video", "steer_steps", "steer_blocks", "steer_cutout", "steer_backdrop"):
         if S.get(k) != base.get(k):
             out.append(f"{k.replace('_', ' ')} {S.get(k)}")
     if (S.get("lock") or "") != (base.get("lock") or ""):
@@ -1230,7 +1234,11 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             raise ValueError(f"steer video = {n}: the media loader has " + (f"{have} video(s)" if have else "no videos"))
         blocks = S.get("steer_blocks") or "0-19"
         rolling_timeline.steer_ranges(blocks)
-        return {"steps": int(S["steer_steps"]), "blocks": blocks}, refs["videos"][n - 1]
+        bd = int(S.get("steer_backdrop") or 0)
+        if bd and (bd > len(pictures) or pictures[bd - 1] is None):
+            raise ValueError(f"steer backdrop = {bd}: the media loader has no picture {bd}")
+        return ({"steps": int(S["steer_steps"]), "blocks": blocks, "cutout": S.get("steer_cutout") or "", "backdrop": bd},
+                refs["videos"][n - 1])
     mod_groups = rolling_refmods.groups(mods)
     base["refmods"] = rolling_refmods.state(mod_groups)
     for r in base["refmods"]:

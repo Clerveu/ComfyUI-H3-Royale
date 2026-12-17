@@ -183,6 +183,12 @@ FIELDS = [
     _f("steer_blocks", "text", "steer blocks", "0-19", "source",
        "Give the model's blocks that see the steer video (0 to 49), as ranges: 0-19, or 0-9, 30-34.",
        unless={"steer_steps": 0}),
+    _f("steer_cutout", "text", "steer cut out", "", "source",
+       "Give who to cut out of the steer video and put over the steer backdrop: a man in a white shirt. "
+       "Empty: the whole frame steers.", unless={"steer_steps": 0}),
+    _f("steer_backdrop", "int", "steer backdrop", 0, "source",
+       "Give the number of the media loader's picture to put behind the cut-out (2 is its second picture); 0 is grey.",
+       min=0, max=20, unless={"steer_steps": 0}),
     _f("shots", "int", "shots", 0, "long", "How many shots when the storyboard has no pieces in it (one bridge between each pair). "
        "0: as many as it takes to fill the reference video (under an edit, the source video) from its start to its "
        "end, at shot_seconds each; the last shot is cut to fit, so the take ends where the video does. With no "
@@ -363,6 +369,7 @@ def base_of(st):
         "audio": said(st["audio"]), "audio_2": said(st["audio_2"]), "sound": st["sound"], "volume": st["volume"],
         "source": said(st["source"]), "lock": said(st["lock"]), "model_kind": said(st["model_kind"]),
         "steer_video": st["steer_video"], "steer_steps": st["steer_steps"], "steer_blocks": st["steer_blocks"],
+        "steer_cutout": st["steer_cutout"].strip(), "steer_backdrop": st["steer_backdrop"],
         "eta": said(st["eta"]), "s_noise": said(st["s_noise"]), "pin_hold": said(st["pin_hold"]),
         "pin_hold_sound": said(st["pin_hold_sound"]), "sparse": said(st["sparse_attention"]),
         "lead_in": st["lead_in"], "bridge_color": st["bridge_color"], "bridge_method": st["bridge_method"],
@@ -392,6 +399,7 @@ def settings_of(S, take_seed=None):
         "model_kind": S.get("model_kind") or "reference", "sparse_attention": S.get("sparse") or "",
         "steer_video": int(S.get("steer_video") or 1), "steer_steps": int(S.get("steer_steps") or 0),
         "steer_blocks": S.get("steer_blocks") or "0-19",
+        "steer_cutout": S.get("steer_cutout") or "", "steer_backdrop": int(S.get("steer_backdrop") or 0),
         "lead_in": bool(S.get("lead_in", True)), "bridge_color": bool(S.get("bridge_color", True)),
         "bridge_method": S.get("bridge_method") or "mask",
         "encoder": S.get("encoder") or AUTO, "video_vae": S.get("video_vae") or AUTO, "audio_vae": S.get("audio_vae") or AUTO,

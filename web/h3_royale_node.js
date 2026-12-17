@@ -125,7 +125,7 @@ async function tplChange(fn) {
 const ARM_SETTINGS = ["steps", "shift", "audio shift", "sampler", "scheduler", "eta", "s noise", "model", "mp", "aspect", "size",
   "shot seconds", "bridge seconds", "hold", "keystone", "same seed", "lead in", "bridge colour", "bridge method", "upscale", "upscale mp", "upscale steps", "upscale denoise",
   "upscaler", "pictures", "attention", "sparse attention", "pin hold", "pin hold sound", "audio", "audio 2", "sound", "volume", "source",
-  "lock", "steer video", "steer steps", "steer blocks", "model kind", "encoder", "refmod pictures", "refmod 1", "refmod 1 look", "refmod 1 voice", "loras sound", "seeds",
+  "lock", "steer video", "steer steps", "steer blocks", "steer cut out", "steer backdrop", "model kind", "encoder", "refmod pictures", "refmod 1", "refmod 1 look", "refmod 1 voice", "loras sound", "seeds",
   "a", "b", "c", "control"];
 function armsRows(text) {
   const lines = String(text || "").split("\n").map((s) => s.trim()).filter(Boolean);

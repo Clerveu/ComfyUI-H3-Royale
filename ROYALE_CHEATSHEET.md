@@ -155,6 +155,8 @@ A video's movement, framing and camera steer the take; the prompt and references
 steer steps = 3          how many of the first steps the video is in. 0 = off
 steer video = 1          which of the media loader's videos steers. Not handed to H3 as a reference unless the storyboard names it
 steer blocks = 0-19      which of the model's 50 blocks see it (0-9, 30-34 works too)
+steer cut out = person   only who SAM3 finds steers, cut out of the video; empty = the whole frame
+steer backdrop = 2       the loader's picture put behind the cut-out. 0 = grey
 cross: steer steps = 2 | 3; steer blocks = 0-9 | 0-19 | 0-29
 ```
 
