@@ -53,7 +53,7 @@
   /* ---------------- the viewer */
   #view { min-height:0; min-width:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:10px; position:relative; background:var(--deep); }
   #view video { max-width:100%; max-height:calc(100% - 30px); background:#000; border-radius:4px; }
-  #view .cap { height:26px; line-height:26px; color:var(--dim); font-size:12px; }
+  #view .cap { height:26px; line-height:26px; color:var(--dim); font-size:12px; display:flex; gap:8px; } #view .cap .ct { flex:1; } #view .cap .useframe { padding:0 8px; height:22px; margin-top:2px; font-size:12px; }
   #trim { width:100%; max-width:1400px; height:100%; min-height:0; display:flex; flex-direction:column; justify-content:center; gap:8px; }
   #trim canvas { width:100%; height:110px; flex:none; background:var(--panel); border-radius:6px; cursor:pointer; touch-action:none; }
   #trim video { flex:0 1 auto; min-height:0; max-height:none; object-fit:contain; } #trim .row, #trim .dim { flex:none; }
@@ -122,6 +122,10 @@
   .blk.moving { opacity:.5; }
   .blk .pin { position:absolute; bottom:3px; width:24px; height:24px; border:2px solid var(--accent); border-radius:4px; overflow:hidden; cursor:ew-resize; z-index:2; background:#000; }
   .blk .pin img { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; } .blk .pin.drag { box-shadow:0 0 0 2px var(--b); }
+  .fgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:6px; max-height:60vh; overflow:auto; margin-top:10px; align-content:start; }
+  .fgrid .f { border:1px solid var(--line); border-radius:5px; overflow:hidden; cursor:pointer; background:var(--panel); }
+  .fgrid .f.on { outline:2px solid var(--accent); } .fgrid .f img, .fgrid .f .noimg { width:100%; height:84px; object-fit:cover; display:flex; align-items:center; justify-content:center; font-size:22px; }
+  .fgrid .f .n { font-size:11px; padding:2px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .pinrow { margin-top:5px; gap:6px; align-items:center; } .pthumb { width:36px; height:36px; object-fit:cover; border-radius:4px; }
   #dropmark { position:absolute; top:0; width:3px; height:64px; background:var(--accent); display:none; }
   #gridmarks i { position:absolute; top:24px; height:70px; border-left:1px dotted var(--dim); }
@@ -173,8 +177,10 @@
     <button id="bText" title="This film as storyboard text">Text</button>
     <a href="/h3royale" target="_blank" class="sm">Results</a>
     <span id="status" class="dim sm"></span>
+    <button id="bQueue" style="display:none" title="What is in Comfy's queue">Queue</button>
     <button id="bStop" style="display:none">Stop</button>
     <button id="bFilm">▶ Play film</button>
+    <button id="bExport" title="Download the film or its takes, or save them in Comfy's output folder">Export</button>
     <button id="bAll" class="go">Render what needs it</button>
   </div>
   <div id="bin"></div>

@@ -762,7 +762,8 @@
         el("button", { text: "Remove", onclick: () => edit(() => { sh.pins = sh.pins.filter((x) => x !== p); }) })));
       if (f > pinTop(sh)) out.append(el("div", { class: "sm warn", text: `The flow after this shot draws its last 17 frames itself, so this picture would never be seen. Move it to frame ${pinTop(sh)} or earlier, or have the flow hold 5 of this shot.` }));
     }
-    out.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(sh) })),
+    out.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(sh) }),
+      el("button", { text: "From Comfy's folders", style: "margin-left:6px", onclick: () => fromComfy("picture", false, (got) => addPin(sh, got[0], (sh.pins || []).some((p) => pinFrame(p, sh) === 0) ? pinTop(sh) : 0)) })),
       el("div", { class: "dim sm", style: "margin-top:4px", text: "Drag a picture's mark along the shot to move it. A picture file dropped on a shot lands on that frame." }));
     return out;
   }
@@ -1047,14 +1048,15 @@
       const snd = c.kind === "sound";
       box.append(el("div", { class: "lab", text: snd ? "The recording" : "The video" }));
       if (c.file) box.append(el("div", { class: "dim sm", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }));
-      box.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: c.file ? "Another file" : snd ? "+ sound file" : "+ video file", onclick: () => pickFiles(c, c.kind) })));
+      box.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: c.file ? "Another file" : snd ? "+ sound file" : "+ video file", onclick: () => pickFiles(c, c.kind) }),
+        el("button", { text: "From Comfy's folders", onclick: () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got)) })));
       if (c.file) box.append(el("div", { class: "lab", text: "From / to, in seconds (0 = its start / its end). Or drag the handles in the middle" }),
         el("div", { class: "row" }, field(c, "t0", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0", live: drawViewer }), "to", field(c, "t1", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0", live: drawViewer })));
       if (sel.type === "card") box.append(el("p", { class: "dim sm", text: "Drag it onto a shot, then click its bar on the timeline to say what it is for there. The same file can do different things on different shots." }));
     } else if (c.kind === "picture") {
       const pics = el("div", { class: "pics" });
       if ((c.pics || []).length) pics.append(el("div", { class: "p" }, el("img", { src: viewURL(c.pics[0]) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) })));
-      else pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c, "picture") }));
+      else pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c, "picture") }), el("div", { class: "add", text: "from Comfy", title: "A picture already in Comfy's input or output folder", onclick: () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got)) }));
       const lv = el("select", { title: "How closely H3 is told to keep to it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || "weak_reference"; lv.onchange = () => edit(() => { c.level = lv.value; });
       box.append(el("div", { class: "lab", text: "A picture H3 sees and you say what for" }), pics,
         el("div", { class: "lab", text: "What it is" }), field(c, "is", "textarea", { style: "min-height:50px", placeholder: "the color palette for the cups" }),
@@ -1064,7 +1066,7 @@
       const pics = el("div", { class: "pics" });
       (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: viewURL(f) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
       (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: f.split("/").pop() }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
-      pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c) }), el("div", { class: "add", text: "+ video", title: "They are someone or something in a video: say which under it (“the man in the blue shirt”)", onclick: () => pickFiles(c, "clip") }));
+      pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c) }), el("div", { class: "add", text: "from Comfy", title: "Pictures or videos already in Comfy's input or output folder", onclick: () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got)) }), el("div", { class: "add", text: "+ video", title: "They are someone or something in a video: say which under it (“the man in the blue shirt”)", onclick: () => pickFiles(c, "clip") }));
       box.append(el("div", { class: "lab", text: c.of ? "Pictures (none = the same pictures)" : c.kind === "thing" ? "Pictures (none = its description is all it is)" : "Pictures" }), pics);
       box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] + ((c.pics && c.pics.length) || (c.clips || []).length ? " (with a picture, “a woman” is sent as “the woman”: it means the one shown)" : "") }),
         field(c, "is", "textarea", { style: "min-height:60px", placeholder: { person: "a woman in a red coat", place: "a wooden pier at dusk", thing: "a black electric guitar with white tribal graphics" }[c.kind] }));
@@ -1080,7 +1082,7 @@
         box.append(el("div", { class: "lab", text: c.of ? "Voice (none = the same voice)" : "Voice" }));
         if (c.voice) { const au = el("audio", { src: viewURL(c.voice), controls: true, style: "width:100%;height:32px" });
           box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) }))); }
-        else box.append(el("div", { class: "row" }, el("button", { text: "+ voice sample", onclick: () => pickFiles(c, "voice") })));
+        else box.append(el("div", { class: "row", style: "gap:6px" }, el("button", { text: "+ voice sample", onclick: () => pickFiles(c, "voice") }), el("button", { text: "From Comfy's folders", onclick: () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)) })));
         box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Provide a clear 4-6 second voice sample starting and ending on a pause." }));
         box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "Describe their voice: a hoarse voice with a Scottish accent" }));
       }
@@ -1155,21 +1157,61 @@
     if (!has) try { const b = await (await fetch(url)).arrayBuffer(), a = new OfflineAudioContext(1, 1, 44100); has = (await a.decodeAudioData(b)).length > 0; } catch (e) { has = false; }
     return { dur, hasAudio: has };
   }
+  const kindOf = (what) => (what === "voice" || what === "sound" ? "sound" : what === "video" || what === "clip" ? "video" : "picture");
+  async function applyFiles(c, what, got) {   // files now in Comfy's input folder, put on the card
+    const info = got.length && (what === "sound" || what === "video") ? await probe({ kind: c.kind, file: got[0] }) : null;
+    if (got.length) edit(() => { if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
+  }
   function pickFiles(c, what) {
     const inp = $("#file"); inp.value = "";
     const single = ["voice", "sound", "video", "picture"].includes(what);
     inp.accept = what === "voice" || what === "sound" ? "audio/*,video/*" : what === "video" || what === "clip" ? "video/*" : "image/*"; inp.multiple = !single;
     inp.onchange = async () => {
       const got = [];
-      for (const f of inp.files) {
-        const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
-        try { const r = await getJSON("/upload/image", { method: "POST", body: fd }); got.push((r.subfolder ? r.subfolder + "/" : "") + r.name); }
-        catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); }
-      }
-      const info = got.length && (what === "sound" || what === "video") ? await probe({ kind: c.kind, file: got[0] }) : null;
-      if (got.length) edit(() => { if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
+      for (const f of inp.files) { try { got.push(await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }
+      applyFiles(c, what, got);
     };
     inp.click();
+  }
+  // files already on Comfy's machine, anywhere in its input or output folder, newest first. One from the output
+  // folder is copied into the input folder first, where the media loader takes its files from
+  function fromComfy(kind, multi, done) {
+    let where = "input", list = [], shown = 120;
+    const chosen = [], grid = el("div", { class: "fgrid" }), find = el("input", { type: "text", placeholder: "Type part of a name or folder", style: "flex:1" });
+    const tabs = [["input", "Input folder"], ["output", "Output folder"]].map(([w, t]) => el("button", { text: t, onclick: () => { where = w; chosen.length = 0; load(); } }));
+    const addB = el("button", { class: "go", text: "Add", disabled: true, onclick: () => take(chosen.slice()) });
+    const view = (f) => { const i = f.lastIndexOf("/"); return `/view?type=${where}&filename=${encodeURIComponent(f.slice(i + 1))}&subfolder=${encodeURIComponent(i < 0 ? "" : f.slice(0, i))}`; };
+    const paint = () => {
+      grid.textContent = ""; tabs.forEach((b, k) => b.classList.toggle("on", (k ? "output" : "input") === where));
+      const q = find.value.trim().toLowerCase(), hits = list.filter((x) => !q || x.file.toLowerCase().includes(q));
+      for (const x of hits.slice(0, shown)) {
+        const tile = el("div", { class: "f" + (chosen.includes(x.file) ? " on" : ""), title: x.file },
+          kind === "picture" ? el("img", { src: view(x.file), loading: "lazy", draggable: "false" }) : el("div", { class: "noimg", text: kind === "sound" ? "♪" : "▶" }),
+          el("div", { class: "n", text: x.file.split("/").pop() }));
+        tile.onclick = () => { if (!multi) return take([x.file]); const k = chosen.indexOf(x.file); if (k >= 0) chosen.splice(k, 1); else chosen.push(x.file); addB.disabled = !chosen.length; addB.textContent = chosen.length ? `Add ${chosen.length}` : "Add"; paint(); };
+        grid.append(tile);
+      }
+      if (hits.length > shown) grid.append(el("button", { text: `Show more (${hits.length - shown})`, onclick: () => { shown += 240; paint(); } }));
+      if (!hits.length) grid.append(el("div", { class: "dim sm", text: list.length ? "Nothing with that in its name." : "Nothing of this kind in this folder." }));
+    };
+    find.oninput = () => { shown = 120; paint(); };
+    const load = async () => {
+      grid.textContent = "Reading the folder…"; tabs.forEach((b, k) => b.classList.toggle("on", (k ? "output" : "input") === where));
+      try { list = await getJSON(`/h3royale/files?where=${where}&kind=${kind}`); } catch (e) { list = []; grid.textContent = "Couldn't read the folder: " + e.message; return; }
+      paint();
+    };
+    async function take(files) {
+      const got = [];
+      for (const f of files) {
+        if (where === "input") { got.push(f); continue; }
+        try { const blob = await (await fetch(view(f))).blob(); got.push(await upload(new File([blob], f.replace(/[\\/]/g, "_"), { type: blob.type }))); }
+        catch (e) { say("Couldn't bring in " + f + ": " + e.message, true); }
+      }
+      closeDialog(); if (got.length) done(got);
+    }
+    dialog(el("h2", { text: "From Comfy's folders" }), el("div", { class: "row", style: "gap:6px" }, el("div", { class: "seg" }, ...tabs), find), grid,
+      el("div", { class: "row", style: "margin-top:12px;gap:6px" }, el("span", { class: "grow" }), multi ? addB : null, el("button", { text: "Close", onclick: closeDialog })));
+    load(); find.focus();
   }
 
   // ---- a sound's or a video's from / to, on its waveform: the viewer while its card or bar is selected
@@ -1258,8 +1300,12 @@
     const v = $("#view"), takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`;
     const show = (src, cap, loop) => {
       let vid = $("video", v);
-      if (!vid || vid.dataset.src !== src) { v.textContent = ""; vid = el("video", { src, controls: true, "data-src": src }); vid.loop = !!loop; v.append(vid, el("div", { class: "cap" })); }
-      $(".cap", v).textContent = cap;
+      if (!vid || vid.dataset.src !== src) {
+        v.textContent = ""; vid = el("video", { src, controls: true, "data-src": src }); vid.loop = !!loop;
+        const from = mode === "film" ? null : sel.ids[0];
+        v.append(vid, el("div", { class: "cap" }, el("span", { class: "ct" }), el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => useFrame(vid, from) })));
+      }
+      $(".ct", v).textContent = cap;
     };
     if (mode === "film" && P.film) { show(takeURL(P.film.file), P.film.sig === filmSig() ? "The film" : "The film as it was last rendered. It has changed since.", false); return; }
     const one = sel.ids.length === 1 && (sel.type === "shot" || sel.type === "join") ? sel.ids[0] : null;
@@ -1275,6 +1321,24 @@
     } else if (!P.shots.length) g.append(el("div", { text: "An empty film. Add a shot on the timeline below." }));
     else g.append(el("div", { text: one ? "Not rendered yet" : "Select a shot to see it here." }));
     v.append(g);
+  }
+
+  // the frame on screen in the viewer, as a picture: on a card, or the first frame of the shot after the one shown
+  async function useFrame(vid, ref) {
+    vid.pause();
+    const f = Math.round(vid.currentTime * FPS), cv = el("canvas", { width: vid.videoWidth, height: vid.videoHeight });
+    cv.getContext("2d").drawImage(vid, 0, 0);
+    const blob = await new Promise((ok) => cv.toBlob(ok, "image/png"));
+    const k = ref && ref[0] === "s" ? P.shots.indexOf(shotOf(ref)) : -1, next = k >= 0 ? P.shots[k + 1] : null;
+    const cards = P.cards.filter((c) => !isWords(c) && !isFile(c));
+    let file = null;
+    const save = async () => file || (file = await upload(new File([blob], `frame_${uid()}.png`, { type: "image/png" })));
+    const to = el("select", {}, ...cards.map((c) => el("option", { value: c.id, text: cardName(c) })));
+    const what = ref ? `frame ${f} of ${ref[0] === "s" ? "shot " + (k + 1) : "this join"}` : `frame ${f} of the film`;
+    dialog(el("h2", { text: "Use this frame" }), el("img", { src: URL.createObjectURL(blob), style: "max-width:100%;max-height:40vh;display:block;margin:0 auto 10px" }), el("div", { class: "dim sm", text: what }),
+      next ? el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: `First frame of shot ${k + 2}`, onclick: async () => { const g = await save(); closeDialog(); addPin(next, g, 0); select("shot", sref(next)); } })) : null,
+      cards.length ? el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("span", { text: "Add it to the card" }), to, el("button", { text: "Add", onclick: async () => { const g = await save(), c = cardOf(to.value); closeDialog(); edit(() => { c.pics = c.kind === "picture" ? [g] : [...(c.pics || []), g]; }); } })) : null,
+      el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
   }
 
   // ---------------------------------------------------------------- rendering
@@ -1332,12 +1396,52 @@
     await render(roll.ref);
     if (!job) { roll = null; draw(); }
   }
+  // ---- Comfy's queue: what is running and waiting there, from anywhere; this film's job is the one that can be cancelled here
+  let queue = { running: [], pending: [] };
+  const qName = (x) => { const n = Object.values(x[2] || {}).find((v) => v && v.class_type === "H3RollingRoyale"); return n ? ((n.inputs || {}).settings || {}).name || "a Royale run" : "a workflow"; };
+  async function readQueue() {
+    const q = await getJSON("/queue");
+    queue = { running: q.queue_running || [], pending: (q.queue_pending || []).sort((a, b) => a[0] - b[0]) };
+    return queue;
+  }
+  async function watchQueue() {
+    try { await readQueue(); } catch (e) {}
+    drawQueue(); setTimeout(watchQueue, job ? 1500 : 4000);
+  }
+  function drawQueue() {
+    const b = $("#bQueue"), n = queue.running.length + queue.pending.length;
+    b.style.display = n ? "" : "none";
+    b.textContent = `Queue: ${queue.running.length ? "1 running" : "none running"}${queue.pending.length ? `, ${queue.pending.length} waiting` : ""}`;
+    const k = job ? queue.pending.findIndex((x) => x[1] === job.pid) : -1;
+    if (k >= 0) say(`In Comfy's queue, ${k + queue.running.length} ahead of this film`);
+    if ($("#veil").classList.contains("open") && $("#dlg .qlist")) queueDialog();
+  }
+  function queueDialog() {
+    const rows = [...queue.running.map((x) => [x, "running"]), ...queue.pending.map((x) => [x, "waiting"])];
+    const list = el("div", { class: "qlist" }, ...rows.map(([x, st]) => el("div", { class: "row sm", style: "gap:8px;margin-top:4px" },
+      el("span", { class: "grow", text: qName(x) + (job && x[1] === job.pid ? " (this film)" : "") }), el("span", { class: "dim", text: st }),
+      job && x[1] === job.pid ? el("button", { text: "Cancel", onclick: stopJob }) : null)));
+    if (!rows.length) list.append(el("div", { class: "dim sm", text: "Comfy's queue is empty." }));
+    dialog(el("h2", { text: "Comfy's queue" }), list, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
+  }
+  async function stopJob() {   // this film's job only: out of the queue if it is waiting, interrupted if it is running
+    roll = null;
+    const j = job; if (!j) return;
+    try { await readQueue(); } catch (e) {}
+    if (queue.pending.some((x) => x[1] === j.pid)) {
+      try { await post("/queue", { delete: [j.pid] }); } catch (e) {}
+      if (job === j) { job = null; say("Stopped."); save(); draw(); }
+    } else fetch("/interrupt", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt_id: j.pid }) });
+    drawQueue();
+  }
   async function poll() {
     if (!job) return;
     const j = job;
     try {
       const h = (await getJSON(`/history/${j.pid}`))[j.pid];
-      if (!j.run) { const r = (await getJSON("/h3royale/runs")).find((r) => r.status === "running"); if (r && Date.now() - j.t0 > 1500) j.run = r.id; }
+      if (!j.run && (await readQueue()).running.some((x) => x[1] === j.pid)) {   // the run in progress is this film's only once its job is the one running
+        const r = (await getJSON("/h3royale/runs")).find((r) => r.status === "running"); if (r && Date.now() - j.t0 > 1500) j.run = r.id;
+      }
       if (j.run && !h) {
         const man = await getJSON(`/h3royale/run/${j.run}/royale.json`);
         const take = ((man.arms || [])[0] || { takes: [] }).takes[0] || {}, ps = (take.progress || {}).pieces || [];
@@ -1412,6 +1516,28 @@
   const closeDialog = () => $("#veil").classList.remove("open");
   $("#veil").onpointerdown = (e) => { if (e.target.id === "veil") closeDialog(); };
 
+  // ---- getting the film out: the film, or each block's picked take, as files named after the film
+  const fileName = (t) => (t || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "film";
+  function exportDialog() {
+    const name = fileName(P.name), stale = P.film && P.film.sig !== filmSig(), blocks = [], missing = [], takes = [];
+    P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (i < P.shots.length - 1 && sh.join.kind === "flow") blocks.push([jref(sh), `flow ${i + 1}-${i + 2}`]); });
+    blocks.forEach(([ref, nm], k) => { const t = picked(ref), as = `${String(k + 1).padStart(2, "0")} ${nm}`; if (t) takes.push({ file: t.file, as, dl: `${name} - ${as}` }); else missing.push(nm); });
+    const film = P.film ? [{ file: P.film.file, as: name, dl: name }] : [];
+    const download = (list) => list.forEach((f, k) => setTimeout(() => { const a = el("a", { href: `/h3royale/sb/take/${P.id}/${f.file}`, download: f.dl + ".mp4" }); document.body.append(a); a.click(); a.remove(); }, k * 500));
+    const keep = async (list) => {
+      try { const r = await post("/h3royale/sb/export", { project: P.id, folder: name, files: list.map(({ file, as }) => ({ file, as })) }); closeDialog(); say(`Saved in ${r.folder}`); }
+      catch (e) { say("Couldn't save: " + e.message, true); }
+    };
+    const both = (list) => el("div", { class: "row", style: "gap:6px;margin-top:4px" }, el("button", { text: "Download", onclick: () => download(list) }), el("button", { text: "Save in Comfy's output folder", onclick: () => keep(list) }));
+    dialog(el("h2", { text: "Export" }),
+      el("div", { class: "lab", text: "The film" }),
+      film.length ? both(film) : el("div", { class: "dim sm", text: "Render the whole film first: Render what needs it." }),
+      stale ? el("div", { class: "sm warn", text: "This is the film as it was last rendered. It has changed since." }) : null,
+      el("div", { class: "lab", style: "margin-top:12px", text: `Each block's picked take, one file each (${takes.length})` }),
+      takes.length ? both(takes) : el("div", { class: "dim sm", text: "No block has a take yet." }),
+      takes.length && missing.length ? el("div", { class: "sm warn", text: `No take yet: ${listed(missing)}.` }) : null,
+      el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
+  }
   async function templates() {
     try { const r = await fetch(`/api/userdata/${TPL_FILE}`, { cache: "no-store" }); return r.ok ? (await r.json()).templates || {} : {}; } catch (e) { return {}; }
   }
@@ -1659,7 +1785,10 @@
   $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
   $("#bAll").onclick = () => render(null);
   $("#bFilm").onclick = () => { mode = "film"; drawViewer(); const v = $("#view video"); if (v) { v.currentTime = 0; v.play(); } };
-  $("#bStop").onclick = () => { roll = null; fetch("/interrupt", { method: "POST" }); };
+  $("#bExport").onclick = exportDialog;
+  $("#bStop").onclick = stopJob;
+  $("#bQueue").onclick = queueDialog;
+  watchQueue();
   $("#pname").onfocus = () => snap();
   $("#pname").oninput = (e) => { P.name = e.target.value; save(); };
   $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); } };

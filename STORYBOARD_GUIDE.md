@@ -24,7 +24,7 @@ One picture is in the media loader: a photo of the woman.
 
 The prompt:
 ```
-<Subject 1> is the 30 year old woman in <Picture 1>.
+<Subject 1> is the woman in <Picture 1>.
 A static, locked-off view of a small kitchen in morning light. <Subject 1> stands at the counter. {beat}
 ```
 
@@ -39,7 +39,7 @@ Each line starts with a marker: `>` is a **shot** and `~` is a **bridge**. A bri
 
 What H3 is sent for the first piece:
 ```
-<Subject 1> is the 30 year old woman in <Picture 1>.
+<Subject 1> is the woman in <Picture 1>.
 A static, locked-off view of a small kitchen in morning light. <Subject 1> stands at the counter. She fills the kettle at the tap and sets it on the stove.
 ```
 

@@ -15,6 +15,11 @@
                                       cache whatever the cache's size; answers {file}
   GET  /h3royale/sb/take/<project>/<file>    a clip kept that way
   POST /h3royale/sb/drop              {project, files or all}: removes kept clips (a deleted take or project)
+  GET  /h3royale/files?where=input|output&kind=picture|video|sound    the files of that kind anywhere in Comfy's
+                                      input or output folder, newest first: [{file: "sub/folder/name.png", t}]
+  POST /h3royale/sb/export            {project, folder, files: [{file, as}]}: kept clips copied into Comfy's output
+                                      folder, h3_storyboard/<folder>/<as>.mp4 (the film's name, the block's name);
+                                      answers {folder}
   GET  /h3royale/runs                 every v2 run in output/h3_royale, newest first, one row each (a run whose
                                       name an older run already has is given a number, kept in its page.json):
                                       id, name, started, finished, status, arms, seeds, takes, done, failed, mode,
@@ -588,6 +593,51 @@ def register(routes):
                 except OSError:
                     pass
         return _json({"ok": True})
+
+    KINDS = {"picture": (".png", ".jpg", ".jpeg", ".webp", ".bmp"), "video": (".mp4", ".webm", ".mov", ".mkv"),
+             "sound": (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus")}
+
+    @routes.get("/h3royale/files")
+    async def media_files(request):
+        where, kind = request.query.get("where", "input"), request.query.get("kind", "picture")
+        if where not in ("input", "output") or kind not in KINDS:
+            return _fail("where is input or output; kind is picture, video or sound")
+        root = folder_paths.get_input_directory() if where == "input" else folder_paths.get_output_directory()
+
+        def walk():
+            out = []
+            for dp, dns, fns in os.walk(root):
+                dns[:] = [d for d in dns if not d.startswith(".")]
+                for fn in fns:
+                    if fn.lower().endswith(KINDS[kind]) and not fn.startswith("."):
+                        path = os.path.join(dp, fn)
+                        try:
+                            out.append((os.path.getmtime(path), os.path.relpath(path, root).replace(os.sep, "/")))
+                        except OSError:
+                            pass
+            out.sort(reverse=True)
+            return [{"file": f, "t": int(t)} for t, f in out[:5000]]
+        return _json(await asyncio.get_running_loop().run_in_executor(None, walk))
+
+    @routes.post("/h3royale/sb/export")
+    async def sb_export(request):
+        def clean(t):
+            t = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(t or "")).strip(" .")
+            return re.sub(r"\s+", " ", t)[:80]
+        try:
+            b = await request.json()
+            d = sb_dir(b.get("project"))
+            folder = clean(b.get("folder")) or "film"
+            files = [(f["file"], clean(f["as"])) for f in b.get("files") or []]
+        except (ValueError, TypeError, AttributeError, KeyError):
+            return _fail("the request isn't in the shape expected")
+        out = os.path.join(folder_paths.get_output_directory(), "h3_storyboard", folder)
+        os.makedirs(out, exist_ok=True)
+        for name, to in files:
+            if not SB_FILE.match(name) or not to or not os.path.isfile(os.path.join(d, name)):
+                return _fail(f"there is no kept clip {name}")
+            shutil.copyfile(os.path.join(d, name), os.path.join(out, to + ".mp4"))
+        return _json({"folder": os.path.join(folder_paths.get_output_directory(), "h3_storyboard", folder)})
 
     @routes.get("/h3royale/page/{file}")
     async def page_file(request):
