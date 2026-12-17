@@ -1514,7 +1514,7 @@
       if (inp) { inp.value = opts.value; inp.focus(); inp.select(); inp.onkeydown = (e) => { if (e.key === "Enter") end(inp.value); }; } else d.querySelector("button.go").focus();
     });
   }
-  function dialog(...kids) { const d = $("#dlg"); d.textContent = ""; d.append(...kids); $("#veil").classList.add("open"); return d; }
+  function dialog(...kids) { const d = $("#dlg"); d.textContent = ""; d.append(...kids.filter((k) => k != null && k !== false)); $("#veil").classList.add("open"); return d; }
   const closeDialog = () => $("#veil").classList.remove("open");
   $("#veil").onpointerdown = (e) => { if (e.target.id === "veil") closeDialog(); };
 

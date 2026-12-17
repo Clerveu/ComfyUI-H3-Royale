@@ -512,11 +512,13 @@ Things the page will need that are not being worked on now. Added to as they com
 2  the audit                done 12-16: 78 films rated by the owner, then the fixes in section 17b (stops talking, narrators,
                             appears in, variants, voice notes, no movement copy). Next: 3
 3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
-                            places H3 draws; pins as markers on a shot
+                            places H3 draws; pins as markers on a shot (done 12-17: marks dragged along the shot, set from
+                            its panel, a file dropped on it, or a frame of another take)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
                             the footage lane, a film that loops, trimming a finished shot.
-                            The page only: the queue, getting the film out, pictures from Comfy's folders, the way back into
+                            The page only: the queue, getting the film out, pictures from Comfy's folders (those three done
+                            12-17: Queue and Stop for this film's job only; Export; From Comfy's folders, Use this frame), the way back into
                             the graph, saved cards and libraries, comparing settings from the page. In order of friction
 5  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
                             standard here first
@@ -530,7 +532,6 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
 
 **From section 15's second wave, not started**
 - Places H3 draws, and the two ways of using any place (that exact framing, or somewhere to stage shots in).
-- Pictures locked on frames (pins) as markers on a shot.
 - Comparing settings side by side from the page.
 - The music video page rebuilt around this one: last of all, after the page's polish (the owner, 12-17).
 
@@ -543,12 +544,12 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
 - Several takes of a block in one go: "roll 4" and pick. Built 12-16: Roll 4 beside New take.
 - A LoRA that belongs to a card: a character or style LoRA that rides with its person or look, on only the shots they are on. (LoRAs are per film today; per shot is engine work, section 7.10.)
 - Per-shot overrides of the film's settings: steps, sampler, shifts, LoRA strengths, for the one shot that needs them.
-- A picture as a shot's first or last frame, straight from the shot's panel. (Pins exist in the engine; the page has no way to set one.)
-- Pictures already on the machine: choose from Comfy's input and output folders, not only upload; send a finished frame of one shot to a card or to the next shot's first frame.
+- A picture as a shot's first or last frame, straight from the shot's panel. Built 12-17: Pictures on frames, any frame.
+- Pictures already on the machine: choose from Comfy's input and output folders, not only upload; send a finished frame of one shot to a card or to the next shot's first frame. Built 12-17 (sounds and videos too).
 - Draft then finish: work small and fast, then one button to run the upscale pass over the takes that were picked.
-- Getting the film out: save or download the finished file under the film's name, and each block's take as its own clip.
+- Getting the film out: save or download the finished file under the film's name, and each block's take as its own clip. Built 12-17: Export (output/h3_storyboard/<film>).
 - The way back into the graph: open a shot or the film as a workflow in Comfy, for anyone who wants to wire something the page doesn't offer.
-- The queue: see what is waiting in Comfy, and cancel only this film's job.
+- The queue: see what is waiting in Comfy, and cancel only this film's job. Built 12-17.
 
 **Idea pile** (the owner's, not weighed yet)
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused.
@@ -560,7 +561,3 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
-
-**Small**
-- Three older lines in the guides still put an age on a person ("the 30 year old woman in <Picture 1>").
-- The box's tooltip shows the last example edits after the next Comfy restart.
