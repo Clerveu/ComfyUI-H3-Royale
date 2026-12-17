@@ -261,6 +261,8 @@
       const inner = q.inner.replace(/[,;:]+$/, ""), ends = /[.!?]$/.test(inner) ? "" : /[.!?]/.test(text[q.z] || "") ? text[q.z] : ".";   // a line cut off with a comma ends on a full stop
       if (ends && ends === text[q.z]) at = q.z + 1;
       out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${inner}${ends}</d>`;
+      // narrated: what they go on to do in the same sentence ("... and walks out") gets them back as its subject
+      if (q.vo && q.who && !heardOnly(cards, q.who)) { const m = /^\s*,?\s*(?:and|then)\s+(?=[a-z])/.exec(text.slice(at)); if (m) { out += ` {${q.who.name}} `; at += m[0].length; } }
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
       if (many && !q.vo) return;   // two or more speak in this block: no "stops talking"
