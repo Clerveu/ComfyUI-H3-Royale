@@ -174,15 +174,15 @@ FIELDS = [
        "scene, framing and camera follow the source and the person is drawn freely. strength 0 to 10; start and end "
        "are the share of the steps it is on for; track says who (person if empty); grow widens the blank; people "
        "is how many. Needs the Fun ControlNet Union patch in models/model_patches."),
-    _f("steer_video", "int", "steer video", 0, "source",
-       "Experimental. Give the number of the media loader's video whose movement, framing and camera this take "
-       "follows (1 is its first video); 0 is off. It is not handed to H3 as a reference unless the storyboard names it.",
-       min=0, max=20),
-    _f("steer_steps", "int", "steer steps", 3, "source",
-       "Give how many of the first steps the steer video is in.", min=1, max=100, unless={"steer_video": 0}),
+    _f("steer_steps", "int", "steer steps", 0, "source",
+       "Experimental. Give how many of the first steps a video's movement, framing and camera steer the take; 0 is off.",
+       min=0, max=100),
+    _f("steer_video", "int", "steer video", 1, "source",
+       "Give the number of the media loader's video that steers (1 is its first video). It is not handed to H3 as a "
+       "reference unless the storyboard names it.", min=1, max=20, unless={"steer_steps": 0}),
     _f("steer_blocks", "text", "steer blocks", "0-19", "source",
        "Give the model's blocks that see the steer video (0 to 49), as ranges: 0-19, or 0-9, 30-34.",
-       unless={"steer_video": 0}),
+       unless={"steer_steps": 0}),
     _f("shots", "int", "shots", 0, "long", "How many shots when the storyboard has no pieces in it (one bridge between each pair). "
        "0: as many as it takes to fill the reference video (under an edit, the source video) from its start to its "
        "end, at shot_seconds each; the last shot is cut to fit, so the take ends where the video does. With no "
@@ -390,7 +390,7 @@ def settings_of(S, take_seed=None):
         "pins": S.get("pins") or [], "audio": S.get("audio") or AUTO, "audio_2": S.get("audio_2") or AUTO,
         "sound": bool(S.get("sound", True)), "volume": S.get("volume") or "off", "source": S.get("source") or "", "lock": S.get("lock") or "",
         "model_kind": S.get("model_kind") or "reference", "sparse_attention": S.get("sparse") or "",
-        "steer_video": int(S.get("steer_video") or 0), "steer_steps": int(S.get("steer_steps") or 3),
+        "steer_video": int(S.get("steer_video") or 1), "steer_steps": int(S.get("steer_steps") or 0),
         "steer_blocks": S.get("steer_blocks") or "0-19",
         "lead_in": bool(S.get("lead_in", True)), "bridge_color": bool(S.get("bridge_color", True)),
         "bridge_method": S.get("bridge_method") or "mask",

@@ -1120,7 +1120,7 @@ def draw_label(arr, n, pieces, starts):
 
 
 # ---------------------------------------------------------------- the steer (experimental, branch steer)
-# steer video 1, steer steps 3, steer blocks 0-19 (settings on the box)
+# steer steps 3 (0 = off), steer video 1, steer blocks 0-19 (settings on the box)
 #   The media loader's video, at the take's size and frame for frame with each piece, rides along with the piece as a
 #   guide (H3's keyframe rows at the same frames) for its first `steps` steps only, and only `blocks` of the model's
 #   blocks can see it; the others are kept from it. The method of H3 Latent Steer (github.com/randallvollen-boop/

@@ -392,7 +392,7 @@ def apply_change(S, key, value, unets, loras, slots):
     elif key == "lock":  # checked against what is wired when the plan is drawn up
         S["lock"] = " ".join(value.split())
     elif key in ("steer video", "steer steps"):  # experimental (branch steer); checked against what is wired later
-        n = int(rolling_timeline.read_number(value, key, 0 if key == "steer video" else 1, 100))
+        n = int(rolling_timeline.read_number(value, key, 1 if key == "steer video" else 0, 100))
         S["steer_video" if key == "steer video" else "steer_steps"] = n
     elif key == "steer blocks":
         S["steer_blocks"] = ", ".join(rolling_timeline.steer_ranges(value))
@@ -1222,15 +1222,15 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
         return (rest if rest.split()[:1] in (["on"], ["off"]) else ("on " + rest).strip()), refs["videos"][n - 1]
 
     def steer_for(S):
-        """S's steer settings -> ({"steps", "blocks"}, the steer video), or (None, None) when steer video is 0."""
-        n, have = int(S.get("steer_video") or 0), len(refs["videos"]) if refs else 0
-        if not n:
+        """S's steer settings -> ({"steps", "blocks"}, the steer video), or (None, None) when steer steps is 0."""
+        n, have = int(S.get("steer_video") or 1), len(refs["videos"]) if refs else 0
+        if not int(S.get("steer_steps") or 0):
             return None, None
         if n > have:
             raise ValueError(f"steer video = {n}: the media loader has " + (f"{have} video(s)" if have else "no videos"))
         blocks = S.get("steer_blocks") or "0-19"
         rolling_timeline.steer_ranges(blocks)
-        return {"steps": int(S.get("steer_steps") or 3), "blocks": blocks}, refs["videos"][n - 1]
+        return {"steps": int(S["steer_steps"]), "blocks": blocks}, refs["videos"][n - 1]
     mod_groups = rolling_refmods.groups(mods)
     base["refmods"] = rolling_refmods.state(mod_groups)
     for r in base["refmods"]:
@@ -1333,7 +1333,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
     refs = refs if refs and (refs.get("videos") or refs.get("sounds")) else None
     if refs:   # a loader video an arm's lock names as its control video isn't handed over unless the storyboard names it
         refs["skip"] = sorted({int(m.group(1)) - 1 for a in arms for m in [LOCK_VIDEO.search(TRACK.sub("", a["S"]["lock"] or ""))] if m}
-                              | {int(a["S"]["steer_video"]) - 1 for a in arms if a["S"].get("steer_video")})
+                              | {int(a["S"].get("steer_video") or 1) - 1 for a in arms if a["S"].get("steer_steps")})
     shape = rolling_timeline.refs_shape(refs)
     after = len(rolling_timeline.ref_sounds(shape))   # the node's own sounds are numbered after the loader's
 
