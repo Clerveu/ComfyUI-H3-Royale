@@ -120,6 +120,9 @@
   .blk.join .w { text-align:left; padding:0 3px; font-size:11px; line-height:1.25; }
   .blk.join.cut { background:transparent; border-style:dashed; color:var(--dim); }
   .blk.moving { opacity:.5; }
+  .blk .pin { position:absolute; bottom:3px; width:24px; height:24px; border:2px solid var(--accent); border-radius:4px; overflow:hidden; cursor:ew-resize; z-index:2; background:#000; }
+  .blk .pin img { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; } .blk .pin.drag { box-shadow:0 0 0 2px var(--b); }
+  .pinrow { margin-top:5px; gap:6px; align-items:center; } .pthumb { width:36px; height:36px; object-fit:cover; border-radius:4px; }
   #dropmark { position:absolute; top:0; width:3px; height:64px; background:var(--accent); display:none; }
   #gridmarks i { position:absolute; top:24px; height:70px; border-left:1px dotted var(--dim); }
   #add { position:absolute; top:0; height:64px; border-style:dashed; color:var(--dim); white-space:nowrap; }

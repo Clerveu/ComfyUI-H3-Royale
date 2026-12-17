@@ -98,6 +98,23 @@
     return out;
   }
   const shortNote = () => { const t = tooShort(); return t.length ? el("div", { class: "sm warn", style: "margin-top:6px", text: `Too short for what the flows hold: ${listed(t)}. Make them 3 seconds or longer, or hold 5.` }) : null; };
+  // ---- pictures locked on a shot's frames (pins): {id, file, where: "first" | "last" | a frame of the shot}
+  const flowDraws = (sh) => { const k = P.shots.indexOf(sh), j = sh.join; return k >= 0 && k < P.shots.length - 1 && j.kind === "flow" && +j.hin === 22 && j.ends !== "end" ? 17 : 0; };
+  const pinTop = (sh) => sh.frames - 1 - flowDraws(sh);   // a flow holding 22 of this shot draws its last 17 frames itself
+  const pinFrame = (p, sh) => (p.where === "first" ? 0 : p.where === "last" ? sh.frames - 1 : Math.max(0, Math.min(Math.round(+p.where || 0), sh.frames - 1)));
+  const pinWhere = (f, sh) => (f <= 0 ? "first" : f >= sh.frames - 1 ? "last" : Math.round(f));
+  const pinWords = (p, sh) => { const f = pinFrame(p, sh); return f === 0 ? "first" : f === sh.frames - 1 ? "last" : `frame ${f}`; };
+  const pinLabel = (f, sh) => (f === 0 ? "first frame" : f === sh.frames - 1 ? "last frame" : `frame ${f} · ${secs(f)}`);
+  function freeFrame(sh, f, me) {   // the nearest frame to f with no other picture on it (one picture a frame)
+    const taken = new Set((sh.pins || []).filter((p) => p !== me).map((p) => pinFrame(p, sh)));
+    for (let d = 0; d < sh.frames; d++) for (const g of [f - d, f + d]) if (g >= 0 && g <= pinTop(sh) && !taken.has(g)) return g;
+    return f;
+  }
+  const addPin = (sh, file, f) => edit(() => { sh.pins = sh.pins || []; sh.pins.push({ id: uid(), file, where: pinWhere(freeFrame(sh, f, null), sh) }); });
+  async function upload(f) {
+    const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
+    const r = await getJSON("/upload/image", { method: "POST", body: fd }); return (r.subfolder ? r.subfolder + "/" : "") + r.name;
+  }
   const newShot = () => ({ id: uid(), frames: 124, text: "", seed: newSeed(), keystone: "film", join: newJoin() });
 
   function blank(settings) {
@@ -346,6 +363,7 @@
   function compile(opt = {}) {
     const pics = [], num = new Map();
     for (const c of P.cards) if (!isWords(c)) for (const f of c.pics || []) if (!num.has(f)) { pics.push(f); num.set(f, pics.length); }
+    for (const s of P.shots) for (const p of s.pins || []) if (p.file && !num.has(p.file)) { pics.push(p.file); num.set(p.file, pics.length); }
     // videos: the ones a person, place or thing comes from (no sound), then each way a video card is used
     const vids = [], clipNo = new Map(), entries = fileEntries();
     for (const c of P.cards) if (isSubject(c)) for (const f of c.clips || []) if (!clipNo.has(f)) { vids.push({ file: f, key: f, snd: false }); clipNo.set(f, vids.length); }
@@ -437,6 +455,7 @@
       const [cards, names] = step(sref(sh));
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
+      for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
       lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
       refs.push(sref(sh));
@@ -643,9 +662,17 @@
           el("div", { class: "t", text: `${it.i + 1} · ${secs(it.sh.frames)}` }), el("div", { class: "w", text: it.sh.text || "" }),
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
         shotPointer(b, it);
-        b.ondragover = (e) => { if (dragCard) { e.preventDefault(); b.classList.add("over"); } };
+        for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
+        b.ondragover = (e) => { if (dragCard || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
         b.ondragleave = () => b.classList.remove("over");
-        b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over"); const id = e.dataTransfer.getData("text/h3card") || dragCard; if (!id) return;
+        b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over");
+          const file = [...(e.dataTransfer.files || [])].find((f) => f.type.startsWith("image/"));
+          if (file) {   // a picture from the computer: on the frame it was dropped at
+            const span = Math.max(1, it.w - 36), f = Math.round(Math.max(0, Math.min(1, (e.clientX - b.getBoundingClientRect().left - 13) / span)) * (it.sh.frames - 1));
+            try { addPin(it.sh, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
+            return;
+          }
+          const id = e.dataTransfer.getData("text/h3card") || dragCard; if (!id) return;
           addUse(id, sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id]); };
       } else {
         const j = it.sh.join;
@@ -701,6 +728,53 @@
     return best;
   }
   function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
+  function pinMark(p, it, b) {   // a picture on a frame, drawn where it lands on the shot and dragged along it
+    const sh = it.sh, span = Math.max(1, it.w - 36), at = (f) => 1 + Math.round(f / Math.max(1, sh.frames - 1) * span);
+    const m = el("div", { class: "pin", style: `left:${at(pinFrame(p, sh))}px`, title: `On the ${pinLabel(pinFrame(p, sh), sh)}. Drag along the shot to move it` }, el("img", { src: viewURL(p.file), draggable: "false" }));
+    m.onpointerdown = (e) => {
+      if (e.button) return;
+      e.stopPropagation(); m.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, f0 = pinFrame(p, sh), t = $(".t", b), was = t.textContent; let f = f0, moved = false;
+      m.onpointermove = (v) => {
+        if (!moved && Math.abs(v.clientX - x0) < 3) return;
+        moved = true; m.classList.add("drag");
+        f = freeFrame(sh, Math.max(0, Math.min(pinTop(sh), Math.round(f0 + (v.clientX - x0) / span * (sh.frames - 1)))), p);
+        m.style.left = at(f) + "px"; t.textContent = pinLabel(f, sh);
+      };
+      m.onpointerup = () => {
+        m.onpointermove = m.onpointerup = null; m.classList.remove("drag"); t.textContent = was;
+        if (!moved) { select("shot", it.ref); return; }
+        if (f !== f0) edit(() => { p.where = pinWhere(f, sh); });
+      };
+    };
+    return m;
+  }
+  function pinsRow(sh) {   // the shot's panel: its pictures on frames
+    const out = el("div", {});
+    for (const p of sh.pins || []) {
+      const f = pinFrame(p, sh), kind = f === 0 ? "first" : f === sh.frames - 1 ? "last" : "frame";
+      const where = el("select", {}, ...[["first", "first frame"], ["last", "last frame"], ["frame", "frame"]].map(([v, t]) => el("option", { value: v, text: t })));
+      where.value = kind; where.onchange = () => edit(() => { p.where = where.value === "frame" ? pinWhere(freeFrame(sh, Math.round(sh.frames / 2), p), sh) : where.value; });
+      const num = el("input", { type: "number", min: 1, max: sh.frames - 2, value: f, style: "width:64px" });
+      num.onchange = () => edit(() => { p.where = pinWhere(freeFrame(sh, Math.max(0, Math.min(sh.frames - 1, Math.round(+num.value || 0))), p), sh); });
+      out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), where, kind === "frame" ? num : null,
+        kind === "frame" ? el("span", { class: "dim", text: secs(f) }) : null, el("span", { class: "grow" }),
+        el("button", { text: "Remove", onclick: () => edit(() => { sh.pins = sh.pins.filter((x) => x !== p); }) })));
+      if (f > pinTop(sh)) out.append(el("div", { class: "sm warn", text: `The flow after this shot draws its last 17 frames itself, so this picture would never be seen. Move it to frame ${pinTop(sh)} or earlier, or have the flow hold 5 of this shot.` }));
+    }
+    out.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(sh) })),
+      el("div", { class: "dim sm", style: "margin-top:4px", text: "Drag a picture's mark along the shot to move it. A picture file dropped on a shot lands on that frame." }));
+    return out;
+  }
+  function pickPin(sh) {
+    const inp = $("#file"); inp.value = ""; inp.accept = "image/*"; inp.multiple = false;
+    inp.onchange = async () => {
+      const f = inp.files[0]; if (!f) return;
+      const first = !(sh.pins || []).some((p) => pinFrame(p, sh) === 0);
+      try { addPin(sh, await upload(f), first ? 0 : pinTop(sh)); } catch (x) { say("Couldn't add " + f.name + ": " + x.message, true); }
+    };
+    inp.click();
+  }
   function shotPointer(b, it) {
     b.onpointerdown = (e) => {
       if (e.button) return;
@@ -919,6 +993,7 @@
         box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
           el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left, or stretch a bar over it." }));
       }
+      if (isShot) box.append(el("div", { class: "lab", text: "Pictures on frames" }), pinsRow(sh));
       box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
       const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
       sent.ontoggle = () => { if (sent.open) fillSent(); };
