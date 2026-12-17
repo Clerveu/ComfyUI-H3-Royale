@@ -356,7 +356,13 @@
         continue;
       }
       if (oneLine(c.is)) head.push(`  is: ${oneLine(c.is)}`);
-      const keep = oneLine(c.keep), level = c.level && c.level !== "fully_preserved" ? c.level : "";
+      let keep = oneLine(c.keep), level = c.level && c.level !== "fully_preserved" ? c.level : "";
+      // a variant with no picture of its own changes the one it borrows: kept in part, as its box says (the owner, 12-16)
+      if (c.of && !(c.pics || []).length && !(c.clips || []).length && !c.level) {
+        const base = cardOf(c.of) || {}, is = oneLine(c.is).replace(/[.]+$/, "").replace(/^(?:an?)\s+/i, "the ");   // it means the one shown
+        level = "partially_preserved";
+        if (!keep && is) keep = (base.pics || []).length || (base.clips || []).length ? `${is}, from <Picture>` : is;
+      }
       if (keep || level) head.push(`  keep: ${level ? level + (keep ? " - " + keep : "") : keep}`);
       const voice = c.voice || (c.of && oneLine(c.voiceNote) && (cardOf(c.of) || {}).voice);   // a variant's note rides on its person's sample
       if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}${oneLine(c.voiceNote) ? ", " + oneLine(c.voiceNote) : ""}`);
@@ -968,7 +974,7 @@
       box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] + ((c.pics && c.pics.length) || (c.clips || []).length ? " (with a picture, “a woman” is sent as “the woman”: it means the one shown)" : "") }),
         field(c, "is", "textarea", { style: "min-height:60px", placeholder: { person: "a woman in a red coat", place: "a wooden pier at dusk", thing: "a black electric guitar with white tribal graphics" }[c.kind] }));
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
-      const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || "fully_preserved"; lv.onchange = () => edit(() => { c.level = lv.value; });
+      const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || (c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved"); lv.onchange = () => edit(() => { c.level = lv.value; });
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
       if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
