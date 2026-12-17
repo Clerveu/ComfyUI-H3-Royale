@@ -759,7 +759,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         text = _fill_beat(text, ((beat or "").strip() + "\n" + look).strip())
     # the people and places that are on: a subject each, numbered for this piece; {name} in the words is its tag
     card_defs, card_keeps = [], []
-    voiced, def_at, sheets = [], {}, []
+    voiced, def_at = [], {}
     for c in cards:
         if c["kind"] not in SUBJECTS:
             continue
@@ -787,10 +787,12 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         elif "<Picture>" in desc:   # the sentence says where the picture comes in
             line = f"<Subject {k}> is " + desc.replace("<Picture>", shown or "the picture")
         else:
-            sheet = c.get("sheet") and pics   # the owner's wording for a multi-view sheet, from his jobs that worked
-            if sheet:
-                sheets.append(c["sheet"])
-            line = f"<Subject {k}> is " + (desc or f"the {c['kind']}") + ((f" from the multi-view sheet{'s' if len(seen_in) > 1 else ''} {shown}" if sheet else f" in {shown}") if shown else "")
+            sheet = c.get("sheet") and pics   # the owner's wording for a multi-view sheet, from his jobs that worked, on its own subject's line
+            many = len(seen_in) > 1
+            line = f"<Subject {k}> is " + (desc or f"the {c['kind']}") + ((f" from the multi-view sheet{'s' if many else ''} {shown}" if sheet else f" in {shown}") if shown else "")
+            if sheet and shown:
+                n = c["sheet"]
+                line += f". The sheet{'s show' if many else ' shows'} several views of one {n}; there is one {n}"
         def_at[k] = len(card_defs)
         card_defs.append(line if line[-1] in ".!?" else line + ".")
         kept = (c["keep"] or "").strip()
@@ -809,9 +811,6 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         if c in spoken:
             voiced.append((k, c))
 
-    if sheets:
-        ones = [f"one {n}" for n in sheets]
-        card_defs.append("Each sheet shows several views of one subject; there is " + (ones[0] if len(ones) == 1 else ", ".join(ones[:-1]) + " and " + ones[-1]) + ".")
     # someone heard and not seen: "A calm, deep-voiced narrator (S1) says ...", and "The calm ..." from then on
     def phrase(c, first, opens):
         d = (c.get("heard") or c["desc"] or "").strip().rstrip(".")
