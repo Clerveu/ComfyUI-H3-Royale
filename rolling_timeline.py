@@ -1946,6 +1946,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     st_on = steer if steer_video is not None else None
     steer_z = {}  # piece -> its stretch of the steer video, encoded
 
+    def steer_part(p):
+        """The stretch of the steer video that goes with this piece, frame for frame, held on its last frame past its end."""
+        return steer_video[torch.arange(p["astart"], p["astart"] + p["render"]).clamp(0, steer_video.shape[0] - 1)]
+
     def model_of(i):
         """The model piece i is sampled with: under a lock, a copy patched with the control net and the piece's own
         stretch of the control video (Comfy's own Apply node); otherwise the model as handed in."""
@@ -2203,6 +2207,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                         g["cid"] = _tensor_id(source_video[g["clip"][0]:g["clip"][0] + g["clip"][1]])
                 if lk is not None:  # by the frames the piece is steered with, wherever they came from
                     p["ctl"] = _tensor_id(ctrl_part(p))
+                if st_on is not None:  # by the frames the piece is steered by
+                    p["stid"] = _tensor_id(steer_part(p))
                 if edit:
                     p["eid"] = [_tensor_id(source_video[p["astart"]:p["astart"] + p["render"]]), _tensor_id(mask_part(p))]
         except Exception as e:
@@ -2263,6 +2269,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                             for g in p["fpins"]]]
         if lk is not None:  # a model patch: the model's own fingerprint is taken before it goes on
             lo += ["control", LOCK_PATCH, p["ctl"], lk["strength"], lk["start"], lk["end"]]
+        if st_on is not None:  # the steer: its frames, its steps and its blocks (a model patch, like the lock)
+            lo += ["steer", p["stid"], st_on["steps"], ", ".join(steer_ranges(st_on["blocks"]))]
         if edit:  # the stretch and its mask, and how the mask is shaped. The size is in `common`; paste comes after decoding
             lo += ["edit", p["eid"], sv["grow"], sv["feather"], sv["invert"]]
         bridge = p["kind"] == "bridge"
@@ -2360,8 +2368,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             z = steer_z.get(cur["i"])
             if z is None:
                 p = pieces[cur["i"]]
-                idx = torch.arange(p["astart"], p["astart"] + p["render"]).clamp(0, steer_video.shape[0] - 1)
-                z = steer_z[cur["i"]] = steer_latent(vae, steer_video[idx], latent_samples.unbind()[0])
+                z = steer_z[cur["i"]] = steer_latent(vae, steer_part(p), latent_samples.unbind()[0])
                 print(f"{tag} steer: {p['name']} is guided by frames {p['astart']} to {p['astart'] + p['render'] - 1} of "
                       f"the steer video for its first {st_on['steps']} step(s), seen by blocks {st_on['blocks']}")
             cond = steer_cond(cond, z)
