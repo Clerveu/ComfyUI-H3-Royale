@@ -511,13 +511,17 @@ Things the page will need that are not being worked on now. Added to as they com
 1  what the audit needs     a seed on every block (in), what every block is sent before rendering (in), Roll 4 (built 12-16)
 2  the audit                done 12-16: 78 films rated by the owner, then the fixes in section 17b (stops talking, narrators,
                             appears in, variants, voice notes, no movement copy). Next: 3
-3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator); places H3 draws; pins as markers on a shot; then the music video page
-                            rebuilt around this one (its copied-song wording waits on the audit)
+3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
+                            places H3 draws; pins as markers on a shot
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
                             the footage lane, a film that loops, trimming a finished shot.
                             The page only: the queue, getting the film out, pictures from Comfy's folders, the way back into
                             the graph, saved cards and libraries, comparing settings from the page. In order of friction
+5  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
+                            standard here first
+last  the music video page  rebuilt around this one, only after 5 (the owner, 12-17: stretch polish at the very end; it should
+                            never have sat in step 3). Its copied-song wording waits on the audit
 ```
 
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
@@ -528,7 +532,7 @@ Things the page will need that are not being worked on now. Added to as they com
 - Places H3 draws, and the two ways of using any place (that exact framing, or somewhere to stage shots in).
 - Pictures locked on frames (pins) as markers on a shot.
 - Comparing settings side by side from the page.
-- The music video page rebuilt around this one.
+- The music video page rebuilt around this one: last of all, after the page's polish (the owner, 12-17).
 
 **Found in use, not built**
 - Whether a spoken line fits its shot's length.
