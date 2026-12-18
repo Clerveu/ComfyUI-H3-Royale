@@ -511,7 +511,8 @@ Things the page will need that are not being worked on now. Added to as they com
 ```
 1  what the audit needs     a seed on every block (in), what every block is sent before rendering (in), Roll 4 (built 12-16)
 2  the audit                done 12-16: 78 films rated by the owner, then the fixes in section 17b (stops talking, narrators,
-                            appears in, variants, voice notes, no movement copy). Next: 3, done 12-18; next: 4
+                            appears in, variants, voice notes, no movement copy). Next: 3, done 12-18; 4's engine half done
+                            12-18 (below, "Stage 4, the engine half, as built"); next: 4's page-only items
 3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
                             places H3 draws (done 12-18: Draw four on a place card, one clicked becomes its picture;
                             a place's bar is somewhere to stage shots in, or that exact framing: its picture on each shot's
@@ -570,6 +571,21 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
   until the video is covered; what was on the last shot carries on. Call: the lane is the Videos lane with this
   button, not a lane of its own. Rendered through the page: a 4.5 s clip remade around one person over two shots and
   a flow, every block on its own stretch, all three kept as rendered takes.
+- **A film that loops (done 12-18).** "Loop to shot 1" at the end of the timeline (greyed out where shot 1 or the
+  last shot can't give a flow its frames) adds a flow after the last shot that arrives back at shot 1. It is drawn and
+  handled like any flow (grips on the last shot and on shot 1, its own panel), and its panel's "End here" takes it
+  away. The engine draws it after the last shot from its frames and shot 1's own and ends the file where shot 1
+  begins, so the file plays seamlessly on repeat; nothing else renders again. Calls: "Render this join" on it renders
+  the whole film (the rest from the cache); the film plays round in the viewer. The sound across the seam is H3's own,
+  arriving on shot 1's first frames as any flow arrives on a shot's. Text: `loop` on a last `~` line. Rendered: two
+  shots, a flow and the loop flow (119 frames as laid out); a second pass came back whole from the cache.
+- **Trimming a finished shot (done 12-18).** A shot with a cut on both sides has "Frames to cut off its start and its
+  end" under Length. The film shows it without them; the shot itself is not made again (its cache name is unchanged),
+  only the film is put together again, from the cache. The block is drawn at its trimmed length and pictures on frames
+  count from what is shown. Calls: a trimmed shot can't take a flow on either side (the Flow button is greyed out), and
+  dragging its edge is a new length, so the trim goes; a trimmed block shows "needs rendering" until the film is put
+  together again, and that take keeps its trim (picking an older take puts its trim back). Text: `trim 5 12`.
+  Rendered: shot 1 trimmed 5 and 12, then 17 and 0: the second pass rendered nothing.
 
 **The timeline shows each block as long as it is on screen, by whose words made each frame (decided with the owner
 and built, 12-17).** A first build drew a flow from where its render starts; the frames it holds of the shot before
