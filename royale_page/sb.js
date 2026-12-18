@@ -1435,6 +1435,7 @@
         if (!len) break;
         const sh = Object.assign(newShot(), { len, frames: len });
         P.shots.push(sh); derive();
+        for (const x of P.uses) if (x.b === sref(last)) x.b = sref(sh);   // what was on the last shot is on the new one too
         u.b = sref(sh);
       }
     });

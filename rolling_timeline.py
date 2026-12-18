@@ -2086,10 +2086,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     if refs and not image:
         nm = refs.get("names") or {}
         vn, sn = nm.get("videos") or [], nm.get("sounds") or []
-        said = [f"<Video {v + 1}> = {vn[v] if v < len(vn) else 'video ' + str(v + 1)}" for v in range(shape["videos"])]
+        along = {j for p in pieces for j in (p.get("vrolled") or {})}
+        said = [f"<Video {v + 1}> = {vn[v] if v < len(vn) else 'video ' + str(v + 1)}" + (" (where it runs along, the stretch that falls on the piece)" if v in along else "")
+                for v in range(shape["videos"])]
         said += [f"<Audio {n + 1}> = " + ((vn[j] if j < len(vn) else f"video {j + 1}") + "'s soundtrack" if k == "t" else
                                            (sn[j] if j < len(sn) else f"sound {j + 1}")) for n, (k, j) in enumerate(ref_sounds(shape))]
-        notes.append("from the media loader, each handed to H3 whole: " + "; ".join(said))
+        notes.append("from the media loader, each handed to H3 whole unless said: " + "; ".join(said))
     keystone = any(p["key"] for p in pieces)
     if keystone and pieces[0]["gi"] != 0:
         keystone = any(p.update(key=False) for p in pieces)
