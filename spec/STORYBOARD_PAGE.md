@@ -613,8 +613,8 @@ rendering (holds, keystone, carried-on clip, pins, model kind, lengths). The fil
 to combinations a run refuses; not in this round.
 
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
-- A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot.
-- The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15.
+- A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
+- The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15. Built 12-18.
 
 **From section 15's second wave, not started**
 - Comparing settings side by side from the page.
@@ -627,8 +627,8 @@ to combinations a run refuses; not in this round.
 
 **What a long-time Comfy user would reach for and not find** (the reviewer's, 12-15, asked for by the owner; not weighed with him yet)
 - Several takes of a block in one go: "roll 4" and pick. Built 12-16: Roll 4 beside New take.
-- A LoRA that belongs to a card: a character or style LoRA that rides with its person or look, on only the shots they are on. (LoRAs are per film today; per shot is engine work, section 7.10.)
-- Per-shot overrides of the film's settings: steps, sampler, shifts, LoRA strengths, for the one shot that needs them.
+- A LoRA that belongs to a card: a character or style LoRA that rides with its person or look, on only the shots they are on. Built 12-18.
+- Per-shot overrides of the film's settings: steps, sampler, shifts, LoRA strengths, for the one shot that needs them. Built 12-18.
 - A picture as a shot's first or last frame, straight from the shot's panel. Built 12-17: Pictures on frames, any frame.
 - Pictures already on the machine: choose from Comfy's input and output folders, not only upload; send a finished frame of one shot to a card or to the next shot's first frame. Built 12-17 (sounds and videos too).
 - Draft then finish: work small and fast, then one button to run the upscale pass over the takes that were picked.
@@ -641,9 +641,9 @@ to combinations a run refuses; not in this round.
 - A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
 - Libraries: with the two above, people build and share collections of camera movements and looks.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
-- A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Today the engine refuses a storyboard that ends on a flow. Open: the sound across the seam.
+- A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
-- Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
+- Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.) The trim built 12-18; the rest of a video editor's tools not.
 
 - Basic and full toolsets (the owner, 12-17; long assumed, never discussed till now). Once what the page does is settled,
   go through the whole page and sort every control into what everyone needs to make a film (click a few things, fill
