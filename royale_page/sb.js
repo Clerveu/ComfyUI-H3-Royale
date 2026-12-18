@@ -1274,10 +1274,20 @@
     x.value = has ? v : "stage"; x.onchange = () => edit(() => on(x.value));
     return x;
   }
+  // the cards a place's draw can name: any with pictures. The same names colour the box and go along
+  const drawCards = (c) => P.cards.filter((x) => x !== c && !x.of && (isSubject(x) || x.kind === "picture") && (x.pics || []).length);
+  const drawNamed = (c) => { const cs = drawCards(c), rx = nameRx(cs), hit = new Set(((rx && (c.drawWords || "").match(rx)) || []).map((x) => x.toLowerCase())); return cs.filter((x) => hit.has(x.name)); };
   function drawRow(c) {   // a place H3 draws: four pictures from the words, one of them made the card's picture
     const lab = (t) => el("div", { class: "lab", text: t }), mine = job && job.place === c.id;
     const go = (more) => { if (!oneLine(c.drawWords)) { say("Describe the place to draw first.", true); return; } drawPlace(c, more); };
-    const out = [lab("Or have H3 draw it"), field(c, "drawWords", "textarea", { style: "min-height:60px", placeholder: "Describe the place, the light and where the camera sits; name any card that should be in it." }),
+    const back = el("div", { class: "back" }), ta = field(c, "drawWords", "textarea", { style: "min-height:60px", placeholder: "Describe the place, the light and where the camera sits; name any card that should be in it." });
+    const paint = () => {   // the cards it names coloured in, as in a shot's words
+      const cs = drawCards(c), rx = nameRx(cs), kind = new Map(cs.map((x) => [x.name, x.kind])), t = c.drawWords || "", esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      back.innerHTML = (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t)) + "\n ";
+      back.scrollTop = ta.scrollTop;
+    };
+    const typed = ta.oninput; ta.oninput = () => { typed(); paint(); }; ta.onscroll = () => { back.scrollTop = ta.scrollTop; }; paint();
+    const out = [lab("Or have H3 draw it"), el("div", { class: "hl" }, back, ta),
       el("div", { class: "row", style: "margin-top:5px;gap:6px" }, el("button", { text: mine ? "Drawing…" : "Draw four", disabled: !!job, onclick: () => go(false) }),
         c.draws && c.draws.list.length ? el("button", { text: "Four more", disabled: !!job, onclick: () => go(true) }) : null)];
     if (c.draws && c.draws.list.length) {
@@ -1294,9 +1304,7 @@
     const S = Object.assign({}, P.settings, { name: `${P.name || "Storyboard"} · place ${c.name}`, seed: 1, seeds_per_arm: 1, arms: "", mode: "places only", shots: 1, same_seed: false,
                                               place: true, place_prompt: c.drawWords.trim(), place_seed: c.drawSeed, more_places: [] });
     // a card with pictures named in the words is in the place: sent as a one-shot film with those cards on it would be
-    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    const named = P.cards.filter((x) => x !== c && (isSubject(x) || x.kind === "picture") && ((x.pics || []).length || (x.of && (cardOf(x.of) || {}).pics || []).length)
-      && new RegExp(`(^|[^\\w.])${esc(cardName(x))}(?![\\w.])`, "i").test(c.drawWords));
+    const named = drawNamed(c);
     let media = [];
     if (named.length) {
       const keep = P, sh = Object.assign(newShot(), { text: c.drawWords.trim() });
