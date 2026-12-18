@@ -526,6 +526,18 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
 
+**The timeline shows who draws each frame (the owner, 12-17).** A block on the timeline covers exactly the frames on
+screen that its piece's render supplies, and every frame number the page, the text and the log give for a moment is the
+same one. Today it doesn't: a flow is drawn only as what it adds, between its shots. What the engine actually lays in
+(shot 1, then the flow over it, then shot 2 over the flow): the flow supplies the film from its first rendered frame,
+which is its held frames of shot 1 (shot 1's own latents, decoded again by the flow: 5, or 22 with hold 22) and, with
+hold 22, the 17 it redraws at shot 1's end; shot 2 supplies all of its own frames, the flow's held end included. So
+shot 1's block ends where the flow's render starts, 5 or 39 frames before its rendered end, and the flow's block runs
+to shot 2's first frame. A picture on a flow's "frame 0" today lands on the first frame after shot 1's block, is
+"frame 5" (or 39) in the text and frame 101 of a film whose shot 1 is 100: three numbers for one moment, and the flow
+has already started. To be made right with the overlap handles (idea pile) in step 5; pins on flows then reach the 17
+redrawn frames too.
+
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15.
