@@ -1964,7 +1964,7 @@
         const [base, variant] = name.split("."), was = old.get(name), parent = variant ? byName.get(base) : null;
         const card = { id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.kind === "picture" ? (c.desc || "").replace(/^<Picture> is /, "") : c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
                        clips: was ? was.clips || [] : [], move: c.move || "", pron: was ? was.pron : undefined,
-                       voice: was ? was.voice || null : null, voiceNote: c.voice_note || "" };
+                       voice: was ? was.voice || null : null, voiceNote: c.voice_note || "", lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
         const lv = new RegExp(`^(${LEVELS.map(([l]) => l).join("|")})(?: - (.*))?$`).exec(card.keep);   // "partially_preserved - only his boots"
         if (lv) { card.level = lv[1]; card.keep = lv[2] || ""; }
         for (const k of ["is", "move", "keep"]) if (isWords(card) || card.kind === "picture") card[k] = card[k].replace(/\{([a-z]\w*)\}/gi, "$1");
@@ -1978,12 +1978,12 @@
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
-          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both" });
+          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: p.own || null });
           last.flowed = true;
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
           const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(),
-                                                keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film" });
+                                                keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: p.own || null });
           shots.push(sh);
         }
         const here = p.kind === "bridge" ? jref(shots[shots.length - 1]) : sref(shots[shots.length - 1]);
