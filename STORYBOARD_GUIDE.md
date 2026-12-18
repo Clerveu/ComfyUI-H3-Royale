@@ -76,6 +76,10 @@ Settings go right after the marker, in lowercase, before the words.
 - `hold 5 22` on a bridge: 5 frames of the shot before, 22 of the shot after (`hold 22 5` the other way round). For a join that starts still and silent and ends in movement or sound
 - `redraw 17` on a bridge: it draws the last 17 frames of the shot before again itself, after the ones it holds: 0, 17, 34 … `hold 22 redraw 17` when a movement has to keep its pace across the join
 - With a redraw, what happens at the very end of a shot may land in the frames the bridge after it draws again
+- `roll video 2` on a shot: from this shot on, each piece is handed its own stretch of the loader's video 2 (counted from this shot's first frame), not the whole video. `-video 2` stops it
+- `guide video 2 0.8` on a shot: from this shot on, video 2 steers each piece's layout and camera by its own stretch, at that strength (1 when left out). Under a video card, `guide: edges, people free` (the default: its edges with the people in it left out), `guide: edges`, or `guide: as is` (a video that is already a guide: edges, depth or a pose). `-video 2` stops it
+- `edit video 2` on a shot: from this shot on, each piece is its stretch of video 2 remade only where the card's `mask:` line says (`mask: the man in the pirate hat`, followed through the video); the rest of each frame is the video's own. With a card: `edit clip`
+- `continue video 2 22` on a shot: the shot opens on the last 22 frames of video 2 (5, 22, 39 ...) and goes on from there. With a card: `continue prev 22`
 - `steps 12`, `sampler euler`, `scheduler beta`, `shift 6`, `audio shift 3`: this piece renders with these in place of the node's
 - `lora "zara_v2.safetensors" 0.6`: a LoRA at that strength on this piece only (one the node already has takes this strength; 0 takes it off)
 

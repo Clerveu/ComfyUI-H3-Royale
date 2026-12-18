@@ -543,6 +543,33 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
   the block's line. A block whose LoRAs differ from the one rendered before it costs a re-patch of the model (seconds).
   Tested on the owner's Comfy: a card LoRA on shot 1 and its flow, shot 2 on 4 steps without it; changing shot 2 alone
   brought shot 1 back from the cache. Headless: both panels, the marks, the text out and back in.
+- **A video over part of the film (done 12-18).** A video's bar now always runs from a shot's first frame, and
+  every block under it is handed the stretch of the video that falls on it (frame f of the film is frame f of the
+  video, counted from the bar's start; a later shot's hidden run-up gets the video's first frame). A video can't be
+  dropped on a flow alone; a bar's left end lands only on shots; a bar stops at the end of its video as a sound's does.
+  Call: a swap ("put someone in it") always runs along like this now, where it used to hand every shot the whole
+  video; "my own words" asks whole or stretch by stretch. Text: `roll video 2` / `roll clip`.
+- **A structure guide on some shots (done 12-18).** A video bar's new use, "a structure guide: its layout and
+  camera steer the shots": each block under it is steered by its stretch, through H3's Fun ControlNet. What steers:
+  its edges with the people left out (the default, the drawn lock's own way), its edges with people, or the video as
+  it is (already edges, depth or a pose); and how hard (1 = fully). A guide on a block replaces the film's lock there.
+  Text: `guide video 2 0.8`, `guide: edges` under the card. Rendered (edges, 0.8, on one shot of three).
+- **A swap with a drawn mask (done 12-18).** On a swap bar, "Remake only around who they replace; the rest of each
+  frame stays the video's own" (ticked once "Who they replace" is filled in). Each block under it is an edit of its
+  stretch: who they replace is followed through the video (SAM3, as the drawn lock does) and only there is made again,
+  the rest pasted back from the video. Call: the mask is drawn by following the words in "Who they replace", not
+  painted; a stretch where nobody is found is left as the video's own (no refusal). The video is cropped about its
+  centre to the film's shape. The swap's words are the owner's, unchanged. The keystone is left off on those blocks.
+  Text: `edit clip` on a shot, `mask: the woman` under the card.
+- **Carrying on from a video past shot 1 (done 12-18).** "Carry on from where it ends" works on any shot: the shot
+  its bar starts on opens on the video's last 5, 22 or 39 frames, a picture can't go on those frames, and the shot
+  can't be made shorter than them. Shot 1 now goes the same way (a clip of the loader's video pinned on the shot)
+  instead of through the film's source video. Text: `continue video 2 22` / `continue prev 22`.
+- **The footage lane (done 12-18).** A swap or own-words bar that runs along and ends on the last shot offers "Add
+  shots to the end of the video": shots as long as the bar's first shot, flows between them, the last cut to fit,
+  until the video is covered; what was on the last shot carries on. Call: the lane is the Videos lane with this
+  button, not a lane of its own. Rendered through the page: a 4.5 s clip remade around one person over two shots and
+  a flow, every block on its own stretch, all three kept as rendered takes.
 
 **The timeline shows each block as long as it is on screen, by whose words made each frame (decided with the owner
 and built, 12-17).** A first build drew a flow from where its render starts; the frames it holds of the shot before

@@ -529,7 +529,7 @@ def _track_people(frames, lock):
         carry = nxt
         masks.append(m)
     n_win = len(masks)
-    print(f"[H3 Rolling] structure lock: {hits} of {n_win} tracking windows reused from cache, {n_win - hits} tracked"
+    print(f"[H3 Rolling] tracking '{track_text}': {hits} of {n_win} windows reused from cache, {n_win - hits} tracked"
           + ((f" ({carried} handed off from the window before" if carried else " (")
              + (f", {refilled} re-tracked after losing the person)" if refilled else ")")
              if carried or refilled else ""))
