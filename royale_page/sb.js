@@ -1277,7 +1277,7 @@
   function drawRow(c) {   // a place H3 draws: four pictures from the words, one of them made the card's picture
     const lab = (t) => el("div", { class: "lab", text: t }), mine = job && job.place === c.id;
     const go = (more) => { if (!oneLine(c.drawWords)) { say("Describe the place to draw first.", true); return; } drawPlace(c, more); };
-    const out = [lab("Or have H3 draw it"), field(c, "drawWords", "textarea", { style: "min-height:60px", placeholder: "Describe the place, the light and where the camera sits." }),
+    const out = [lab("Or have H3 draw it"), field(c, "drawWords", "textarea", { style: "min-height:60px", placeholder: "Describe the place, the light and where the camera sits; name any card that should be in it." }),
       el("div", { class: "row", style: "margin-top:5px;gap:6px" }, el("button", { text: mine ? "Drawing…" : "Draw four", disabled: !!job, onclick: () => go(false) }),
         c.draws && c.draws.list.length ? el("button", { text: "Four more", disabled: !!job, onclick: () => go(true) }) : null)];
     if (c.draws && c.draws.list.length) {
@@ -1293,8 +1293,27 @@
     c.drawSeed = more && c.drawSeed ? c.drawSeed + 4 : c.drawSeed || newSeed(); save();
     const S = Object.assign({}, P.settings, { name: `${P.name || "Storyboard"} · place ${c.name}`, seed: 1, seeds_per_arm: 1, arms: "", mode: "places only", shots: 1, same_seed: false,
                                               place: true, place_prompt: c.drawWords.trim(), place_seed: c.drawSeed, more_places: [] });
+    // a card with pictures named in the words is in the place: sent as a one-shot film with those cards on it would be
+    const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const named = P.cards.filter((x) => x !== c && (isSubject(x) || x.kind === "picture") && ((x.pics || []).length || (x.of && (cardOf(x.of) || {}).pics || []).length)
+      && new RegExp(`(^|[^\\w.])${esc(cardName(x))}(?![\\w.])`, "i").test(c.drawWords));
+    let media = [];
+    if (named.length) {
+      const keep = P, sh = Object.assign(newShot(), { text: c.drawWords.trim() });
+      let C;
+      try { P = Object.assign({}, keep, { shots: [sh], uses: named.map((x) => ({ id: uid(), card: x.id, a: sref(sh), b: sref(sh) })), takes: {}, picks: {} }); C = compile(); }
+      finally { P = keep; }
+      let r;
+      try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks() }); }
+      catch (e) { r = { error: e.message }; }
+      const pc = (r.pieces || [])[0];
+      if (r.error || !pc) { say("The place can't be drawn: " + (r.error || "nothing came back for it"), true); return; }
+      S.place_prompt = pc.prompt;
+      media = (pc.media || []).filter((m) => /^picture_\d+$/.test(m)).map((m) => C.pics[+m.slice(8) - 1]).map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }));
+    }
     const words = { prompt: "{place}", storyboard: "" };
     const G = { "10": { class_type: "H3RoyaleWords", inputs: { words } }, "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], settings: S } } };
+    if (media.length) { G["20"] = { class_type: "MiniMaxH3MediaLoader", inputs: { media_state: JSON.stringify(media) } }; G["50"].inputs.references = ["20", 0]; }
     let pid;
     try { pid = (await post("/prompt", { prompt: G })).prompt_id; }
     catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
