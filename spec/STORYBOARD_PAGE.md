@@ -513,7 +513,7 @@ Things the page will need that are not being worked on now. Added to as they com
                             appears in, variants, voice notes, no movement copy). Next: 3
 3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
                             places H3 draws; pins as markers on a shot (done 12-17: marks dragged along the shot, set from
-                            its panel, a file dropped on it, or a frame of another take)
+                            its panel, a file dropped on it, or a frame of another take; on a flow too, on what it adds)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
                             the footage lane, a film that loops, trimming a finished shot.

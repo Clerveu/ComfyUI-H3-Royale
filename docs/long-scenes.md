@@ -120,6 +120,7 @@ roll audio 4              on a shot: sound 4 runs along the take from there, eac
 mix audio 4 -8           on a shot: sound 4 laid under the finished take's sound, 8 dB below it; a later level glides across the bridge; -audio 4 stops it
 keystone on / off         on a shot: open the way shot 1 opened, or not
 pin image 3 first         on a shot: lock picture 3 onto its first frame (also last, or frame 48)
+pin image 3 frame 30      on a bridge: a frame it draws itself, counted from its own first frame
 ```
 
 A length a line doesn't give comes from `shot_seconds` and `bridge_seconds` on the box.
