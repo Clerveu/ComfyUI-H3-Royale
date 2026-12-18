@@ -2139,9 +2139,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 row += (f" | holds {p['hold']}" if ho == p["hold"] else f" | holds {p['hold']} in, {ho} out") \
                        + (f", re-makes the last {p['drop']} of the shot before" if p["drop"] else "")
             if not p["hout"]:
-                row += f" | holds {name(i - 1)} only: a hard cut to {name(i + 1)}"
+                row += f" | holds {name(i - 1)} only: a hard cut to {name(after(pieces, i))}"
             if not p["hin"]:
-                row += f" | holds {name(i + 1)} only: a hard cut in from {name(i - 1)}"
+                row += f" | holds {name(after(pieces, i))} only: a hard cut in from {name(i - 1)}"
             if pin_of(i) != pin_mode:
                 row += " | holds its shots " + ("as keyframe guides" if pin_of(i) != "mask" else "as their own frames")
         elif i and pieces[i - 1]["kind"] == "shot":
@@ -2171,10 +2171,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         rows.append(row)
     shot_lens = sorted({p["frames"] for p in pieces if p["kind"] == "shot"})
     bridge_lens = sorted({p["frames"] for p in pieces if p["kind"] == "bridge"})
-    B = P - N  # bridges; the other joins between shots are hard cuts
+    B = P - N  # bridges; the other joins between shots are hard cuts (a bridge back into shot 1 is no join between two of them)
+    cuts = N - 1 - (B - bool(pieces[-1].get("loop")))
     plan = (f"{N} shot(s) of {'/'.join(map(str, shot_lens))} frames"
             + (f" + {B} bridge(s) of {'/'.join(map(str, bridge_lens))} frames" if B else "")
-            + (f" + {N - 1 - B} hard cut(s)" if N - 1 - B else "")
+            + (f" + {cuts} hard cut(s)" if cuts else "")
             + f" at {w}x{h} -> {F} frames ({F / FPS:.2f}s)"
             # how a bridge grips its two shots. Not called pins: a pin is a picture locked onto a frame (plan_pins)
             + (f" | each bridge holds {hold} frames of the shot on each side"
@@ -2918,7 +2919,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         a_gain = (imgs[f0:f0 + k] - was_a).mean().item() * 255
         b_gain = (imgs[f1 - k:f1] - was_b).mean().item() * 255
         print(f"{tag} {name(i)} color eased onto its shots: {a_gain:+.2f} levels where it leaves {name(i - 1)}, "
-              f"{b_gain:+.2f} where it reaches {name(i + 1)}")
+              f"{b_gain:+.2f} where it reaches {name(after(pieces, i))}")
         return (imgs.clamp_(0, 1),) + tuple(br_dec[1:])
 
     def settle(upto):
