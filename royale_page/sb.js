@@ -894,7 +894,7 @@
     const keyf = KEYF();
     L.items.forEach((it, k) => {
       if (it.kind !== "join" || it.sh.join.kind !== "flow") return;
-      const j = it.sh.join, A = L.items[k - 1], Z = L.items[k + 1];
+      const j = it.sh.join, A = L.items[k - 1], Z = L.items[k + 1] || L.items[0];   // the flow back into shot 1 holds shot 1
       const box = (x) => $(`.blk[data-ref="${x.ref}"]`), ea = box(A), ef = box(it), ez = box(Z);
       const scale = (x, b) => { const on = Math.max(1, onScreen(b)), W = x.w - 2; return { px: (f) => Math.round(f / on * W), per: W / on }; };
       const sa = scale(A, A.sh), sf = scale(it, j), sz = scale(Z, Z.sh);
@@ -909,7 +909,7 @@
         if (grips.drop) grips.drop.style.left = Math.max(0, sf.px(r) - 5) + "px";
         if (grips.hout) grips.hout.style.left = sz.px(o) - 5 + "px";
       };
-      const words = { hin: (v) => `holds ${v} of shot ${it.i + 1}`, drop: (v) => `redraws ${v} of shot ${it.i + 1}`, hout: (v) => `holds ${v} of shot ${it.i + 2}` };
+      const words = { hin: (v) => `holds ${v} of shot ${it.i + 1}`, drop: (v) => `redraws ${v} of shot ${it.i + 1}`, hout: (v) => `holds ${v} of shot ${Z.i + 1}` };
       const grip = (key, on, sc, toLeft, cls, title) => {
         const g = el("div", { class: "grip " + cls, title }); grips[key] = g; on.append(g);
         g.onpointerdown = (e) => {
@@ -927,7 +927,7 @@
       };
       if (!keyf) {
         if (j.ends !== "end") { grip("hin", ea, sa, true, "top", `Drag to hold more of shot ${it.i + 1}`); grip("drop", ef, sf, false, "bot", `Drag to redraw more of shot ${it.i + 1}'s end`); }
-        if (j.ends !== "start") grip("hout", ez, sz, false, "top", `Drag to hold more of shot ${it.i + 2}`);
+        if (j.ends !== "start") grip("hout", ez, sz, false, "top", `Drag to hold more of shot ${Z.i + 1}`);
       }
       put();
     });
