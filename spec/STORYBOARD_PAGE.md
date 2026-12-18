@@ -602,3 +602,5 @@ to combinations a run refuses; not in this round.
 - A place card's two sources read as an either/or and should be one (the owner, 12-18): a picture, or one H3 draws.
   Today "What this place is" (sent with every shot) and "Or have H3 draw it" (sent only to the draw) are two boxes. The
   owner's idea: one box, with Draw four drawing from what is in it, so the place's description is already filled in.
+  Dropped the same day (the owner): the description goes with every shot, so the drawing's words (where the camera
+  sits, what else is in the picture) would too. The two boxes stay.
