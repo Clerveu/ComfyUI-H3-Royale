@@ -76,6 +76,8 @@ Settings go right after the marker, in lowercase, before the words.
 - `hold 5 22` on a bridge: 5 frames of the shot before, 22 of the shot after (`hold 22 5` the other way round). For a join that starts still and silent and ends in movement or sound
 - `redraw 17` on a bridge: it draws the last 17 frames of the shot before again itself, after the ones it holds: 0, 17, 34 … `hold 22 redraw 17` when a movement has to keep its pace across the join
 - With a redraw, what happens at the very end of a shot may land in the frames the bridge after it draws again
+- `steps 12`, `sampler euler`, `scheduler beta`, `shift 6`, `audio shift 3`: this piece renders with these in place of the node's
+- `lora "zara_v2.safetensors" 0.6`: a LoRA at that strength on this piece only (one the node already has takes this strength; 0 takes it off)
 
 ## Hard cuts
 A bridge flows one shot into the next. Where you want a cut instead, leave the bridge out, or let it hold one side only.
@@ -147,6 +149,7 @@ music score: slow solo piano, sparse
 - A card stays on, through bridges too, until `-zara` takes it off
 - `{zara}` in the words or the prompt is her subject tag in that piece
 - `zara.soaked` is a variant: it takes zara's place while it is on, one variant at a time. `-zara.soaked`, or `zara` again, gives her back. It uses zara's pictures, description and keep line where it has none of its own
+- `lora: zara_v2.safetensors, 0.8` under a person, place, thing, look or camera: that LoRA goes on every piece the card is on, bridges included (not where a person is only heard). A variant uses its own, or else the one it is a variant of
 - A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
 - The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, and closes the line with "stops talking" in a shot where only one person speaks
 

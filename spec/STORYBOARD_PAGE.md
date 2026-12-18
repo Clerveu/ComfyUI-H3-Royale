@@ -529,6 +529,21 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
 
+**Stage 4, the engine half, as built (12-18).** Each item: what was built, and any call made that the owner would see.
+- **A LoRA on a card (done 12-18).** A person, place, thing, look or camera card has "Pick a LoRA to use on every shot
+  this is on" and a strength. It goes on every block the card's bar covers, flows included, and not where a person is
+  only heard; a variant uses its own LoRA or else the one it is a variant of. Its bar says "· LoRA". Call: a flow
+  between a shot with the card and one without gets the LoRA when the bar covers the flow (the bar shows it, as it
+  does for the card's pictures; a bar dropped on a shot runs over the flow after it). Text: `lora: file, 0.8` under the card.
+- **One block's own settings (done 12-18).** Under More on a shot or a flow: steps, sampler, scheduler, shift, audio
+  shift, and a strength for each LoRA on that block (the film's and its cards'), each empty meaning the film's. The
+  block says "own settings" on the timeline. Call: a flow has its own settings like a shot and takes the film's
+  unless given some; it does not follow the shots either side. The film's eta and s noise go along only where the
+  block's sampler takes them. Text: `steps 12 sampler euler scheduler beta shift 6 audio shift 3 lora "file" 0.5` on
+  the block's line. A block whose LoRAs differ from the one rendered before it costs a re-patch of the model (seconds).
+  Tested on the owner's Comfy: a card LoRA on shot 1 and its flow, shot 2 on 4 steps without it; changing shot 2 alone
+  brought shot 1 back from the cache. Headless: both panels, the marks, the text out and back in.
+
 **The timeline shows each block as long as it is on screen, by whose words made each frame (decided with the owner
 and built, 12-17).** A first build drew a flow from where its render starts; the frames it holds of the shot before
 are that shot's own, made from that shot's words and only decoded again by the flow, so that drew shot 1's content as
