@@ -419,9 +419,41 @@ def _build_control(frames, lock):
     """Structure lock: SAM3 tracks the person being replaced, the rest of the frame becomes a Canny
     edge map, and the person's (grown) silhouette is blacked out of it. Fed to the H3 Fun ControlNet,
     it pins the background, framing and camera to the source while the person is drawn freely."""
-    import nodes
     from comfy_extras.nodes_canny import Canny
     from comfy_extras.nodes_mask import GrowMask
+
+    def first(out):
+        return (getattr(out, "args", None) or out.result)[0]
+
+    mask, checks, flagged = _track_people(frames, lock)
+    mask = first(GrowMask.execute(mask=mask, expand=int(lock.get("grow", 40)), tapered_corners=True))
+    lo, hi = lock.get("canny", [0.2, 0.5])
+    edges = torch.cat([first(Canny.execute(image=frames[i:i + 64], low_threshold=lo, high_threshold=hi)).cpu()
+                       for i in range(0, frames.shape[0], 64)])
+    m = mask.cpu().float().clamp(0, 1)
+    hole = float(lock.get("hole", 0.0))  # share of the source's own edges left inside the silhouette (0 = blank)
+    ctrl = edges * (1.0 - m * (1.0 - hole)).unsqueeze(-1)
+    covered = float(m.mean())
+    print(f"[H3 Rolling] structure lock: tracked '{lock.get('track', 'person')}', person mask covers "
+          f"{covered * 100:.1f}% of the frame on average (grown {lock.get('grow', 40)} px)")
+    lock["preview_file"] = _write_lock_preview(frames, m, ctrl, flagged, checks, lock.get("preview_dir"))
+    return ctrl, checks
+
+
+def edges_of(frames, canny=(0.2, 0.5)):
+    """A Canny edge drawing of every frame (Comfy's own node), as a control video: [N, H, W, 3] in 0..1."""
+    from comfy_extras.nodes_canny import Canny
+    out = []
+    for i in range(0, frames.shape[0], 64):
+        r = Canny.execute(image=frames[i:i + 64, ..., :3].float(), low_threshold=canny[0], high_threshold=canny[1])
+        out.append((getattr(r, "args", None) or r.result)[0].cpu())
+    return torch.cat(out)
+
+
+def _track_people(frames, lock):
+    """SAM3 follows what lock["track"] names through the frames -> (masks [N, H, W] in 0..1, not grown; the check
+    list; the frames flagged in it). Windows are cached on disk (see _build_control)."""
+    import nodes
     from comfy_extras.nodes_sam3 import SAM3_TrackToMask, SAM3_VideoTrack
 
     def first(out):
@@ -505,19 +537,8 @@ def _build_control(frames, lock):
     checks, flagged = _mask_checks(mask, win)
     lost = int((mask.flatten(1).amax(1) == 0).sum())
     if lost:
-        print(f"[H3 Rolling] structure lock: no person found in {lost} of {mask.shape[0]} frames")
-    mask = first(GrowMask.execute(mask=mask, expand=int(lock.get("grow", 40)), tapered_corners=True))
-    lo, hi = lock.get("canny", [0.2, 0.5])
-    edges = torch.cat([first(Canny.execute(image=frames[i:i + 64], low_threshold=lo, high_threshold=hi)).cpu()
-                       for i in range(0, frames.shape[0], 64)])
-    m = mask.cpu().float().clamp(0, 1)
-    hole = float(lock.get("hole", 0.0))  # share of the source's own edges left inside the silhouette (0 = blank)
-    ctrl = edges * (1.0 - m * (1.0 - hole)).unsqueeze(-1)
-    covered = float(m.mean())
-    print(f"[H3 Rolling] structure lock: tracked '{lock.get('track', 'person')}', person mask covers "
-          f"{covered * 100:.1f}% of the frame on average (grown {lock.get('grow', 40)} px)")
-    lock["preview_file"] = _write_lock_preview(frames, m, ctrl, flagged, checks, lock.get("preview_dir"))
-    return ctrl, checks
+        print(f"[H3 Rolling] tracking '{track_text}': nobody found in {lost} of {mask.shape[0]} frames")
+    return mask, checks, flagged
 
 
 def _mask_cache_dir():

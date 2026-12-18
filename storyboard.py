@@ -160,7 +160,10 @@ MARK = re.compile(r"(?m)(?:^[ \t]*|(?<=[ \t]))([>~])(?=[ \t\r\n]|$)|^[ \t]*([>~]
 SETTINGS = [
     ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|frame\s+-?\d+)\]?(?=[\s,]|$)")),
     ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
-    ("roll", re.compile(r"\[?roll\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
+    ("roll", re.compile(r"\[?roll\s+(audio|video)\s+(\d+)\]?(?=[\s,]|$)")),
+    ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
+    ("edit", re.compile(r"\[?edit\s+video\s+(\d+)\]?(?=[\s,]|$)")),
+    ("continue", re.compile(r"\[?continue\s+video\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("steps", re.compile(r"\[?steps\s+(\d+)\]?(?=[\s,]|$)")),
     ("sampler", re.compile(r"\[?sampler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
@@ -190,6 +193,8 @@ KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
+MASK_LINE = re.compile(r"(?i)^\s*mask\s*:\s*(.*)$")     # under a video card: who an edit of it makes again, tracked
+GUIDE_LINE = re.compile(r"(?i)^\s*guide\s*:\s*(as is|edges|edges, people free)\s*$")   # under a video card: what it steers by
 LORA_LINE = re.compile(r"(?i)^\s*lora\s*:\s*(.+?)(?:\s*,\s*([+-]?\d+(?:\.\d+)?))?\s*$")   # under a card: a LoRA that rides with it
 HEARD_LINE = re.compile(r"(?i)^\s*heard\s*:\s*(.*)$")                        # under a person: what they are while only heard
 SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
@@ -206,7 +211,7 @@ COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_time
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
-            "steps", "sampler", "scheduler", "shift", "lora"}
+            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -250,7 +255,7 @@ def parse(text):
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
-                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None}
+                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "guide": "edges, people free"}
             last = "desc"
             if kind in WORDS:
                 cur["desc"] = rest
@@ -279,6 +284,14 @@ def parse(text):
             # a file card's lines add up; a person's, place's or thing's second one counts
             said = m.group(1).strip()
             cur["desc"], last = (cur["desc"] + "\n" + said).strip() if cur["kind"] in FILES else said, "desc"
+            continue
+        m = MASK_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "video":
+            cur["mask"] = m.group(1).strip()
+            continue
+        m = GUIDE_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "video":
+            cur["guide"] = m.group(1).lower()
             continue
         m = LORA_LINE.match(line)
         if m and cur is not None and cur.get("kind") in SUBJECTS + WORDS + ("picture",):
@@ -361,11 +374,15 @@ def parse(text):
     voice_rx = re.compile(rf"voice[ \t]+({ppl})(?![\w.])(?=[ \t]*(?:,|\n|$))") if ppl else None   # heard, not seen
     sounds = {n: c["audio"] for n, c in cards.items() if c["audio"] is not None}
     snd_alt = "|".join(re.escape(n) for n in sorted(sounds, key=len, reverse=True))
+    vids = {n: c["video"] for n, c in cards.items() if c["video"] is not None}
+    vid_alt = "|".join(re.escape(n) for n in sorted(vids, key=len, reverse=True))
 
     def numbered(line):
         """copy rain, roll rain, mix rain -8, pin rain frame 48, pin zara first -> the same with the number."""
         if snd_alt:
             line = re.sub(rf"\b(copy|roll|mix|pin)\s+({snd_alt})(?![\w.])", lambda x: f"{x.group(1)} audio {sounds[x.group(2)]}", line)
+        if vid_alt:   # roll walk, guide walk 0.8, edit walk, continue walk 22
+            line = re.sub(rf"\b(roll|guide|edit|continue)\s+({vid_alt})(?![\w.])", lambda x: f"{x.group(1)} video {vids[x.group(2)]}", line)
         if alt:
             line = re.sub(rf"\bpin\s+({alt})(?![\w.])", lambda x: f"pin image {cards[x.group(1)]['images'][0]}"
                           if cards[x.group(1)]["images"] else x.group(0), line)
@@ -417,7 +434,13 @@ def parse(text):
                 elif key == "solo":
                     p["solo"] = True
                 elif key == "roll":
-                    p.setdefault("roll", []).append(int(s.group(1)))
+                    p.setdefault("roll" if s.group(1) == "audio" else "vroll", []).append(int(s.group(2)))
+                elif key == "guide":
+                    p["guide"] = (int(s.group(1)), float(s.group(2)) if s.group(2) else 1.0)
+                elif key == "edit":
+                    p["edit"] = int(s.group(1))
+                elif key == "continue":
+                    p.setdefault("pins", []).append({"what": f"video {int(s.group(1))}", "tail": int(s.group(2) or 22), "where": "first"})
                 elif key == "mix":
                     p.setdefault("mix", []).append((int(s.group(1)), float(s.group(2)) if s.group(2) else None))
                 elif key == "hold":
@@ -492,7 +515,7 @@ def read_pins(pins):
         clip = what in ("source", "source video", "clip")
         snd = re.fullmatch(r"audio ?(\d+)?", what)
         m = re.fullmatch(r"(?:(?:picture|image) ?)?(\d+)", what)
-        if not clip and not snd and (not m or int(m.group(1)) < 1):
+        if not clip and not snd and not re.fullmatch(r"video ?(\d+)", what) and (not m or int(m.group(1)) < 1):
             raise ValueError(f"pin {n}: \"what\" is a picture (picture 1, picture 2 ...), source, audio or audio 2, got {p['what']!r}")
         shot = p.get("shot")
         if shot is not None and (isinstance(shot, bool) or not isinstance(shot, int) or shot < 1):
@@ -500,6 +523,14 @@ def read_pins(pins):
         for k in ("ref", "on"):
             if not isinstance(p.get(k, True), bool):
                 raise ValueError(f"pin {n}: \"{k}\" is true or false, got {p[k]!r}")
+        vid = re.fullmatch(r"video ?(\d+)", what)
+        if vid:   # the media loader's video N, its last `tail` frames (or from `start`, `frames` of them), as a clip
+            tail = p.get("tail")
+            if tail is not None and (isinstance(tail, bool) or not isinstance(tail, int) or tail < 5 or (tail - 5) % 17):
+                raise ValueError(f"pin {n}: \"tail\" is 5, 22, 39, 56 ... frames (17k+5), got {tail!r}")
+            out.append({"what": f"video {int(vid.group(1))}", "where": read_where(p["where"], f"pin {n}"), "ref": True,
+                        "on": p.get("on", True), "shot": shot, "tail": tail, "start": p.get("start"), "frames": p.get("frames")})
+            continue
         if snd:
             out.append({"what": "audio" if int(snd.group(1) or 1) <= 1 else f"audio {int(snd.group(1))}", "where": read_where(p["where"], f"pin {n}"),
                         "ref": True, "on": p.get("on", True), "shot": shot})
@@ -543,6 +574,8 @@ def pin_slot(pin):
 def pin_words(pin):
     w = pin["where"]
     what = pin["what"]
+    if what.startswith("video"):
+        what = f"the last {pin['tail']} frames of {what}" if pin.get("tail") else what
     if what == "source":
         s, n = pin.get("start", 0), pin.get("frames")
         what = "the source video" + (f" from its frame {s}" if s else "") + (f", {n} frame{'s' if n != 1 else ''}" if n else "")
@@ -1113,6 +1146,14 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         mixing[n] = MIX_LEVEL if db is None else db
         mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"])
 
+    # roll / guide / edit video N: a loader video running along from the shot that names it (see the docstring, 3)
+    vrolling, guiding, editing = {}, None, None
+    vcard = {c["video"]: c for c in reversed(list(cards.values())) if c["video"] is not None}
+
+    def vid_check(n, what, where):
+        if not 1 <= n <= there["video"]:
+            raise ValueError(f"{where}: {what} video {n}: the media loader has " + (f"{there['video']} video(s)" if there["video"] else "no videos"))
+
     rolling = {}
     for n in sb["roll"]:
         roll_check(n, "")
@@ -1198,6 +1239,35 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             rolling[n] = i
             have_refs["audio"].add(n)
         rolling = {n: o for n, o in rolling.items() if n in have_refs["audio"]}   # -audio N stops a rolling sound
+        stops = {n for kind, n, on in p.get("refs") or () if kind == "video" and not on}   # -video N stops all it does
+        for what in ("vroll", "guide", "edit"):
+            said = p.get(what)
+            if said is None:
+                continue
+            for n in ([said] if what == "edit" else [said[0]] if what == "guide" else said):
+                vid_check(n, "roll" if what == "vroll" else what, where)
+            if p["kind"] != "shot":
+                notes.append(f"{where}: {'roll' if what == 'vroll' else what} video goes on a shot (>); on a bridge it does nothing")
+                continue
+            if what == "vroll":
+                for n in said:
+                    vrolling[n] = i
+                    have_refs["video"].add(n)
+                    if n in track_no:   # a video comes with its paired soundtrack
+                        have_refs["audio"].add(track_no[n])
+            elif what == "guide":
+                guiding = {"n": said[0], "origin": i, "strength": said[1], "how": (vcard.get(said[0]) or {}).get("guide") or "edges, people free"}
+            else:
+                track = ((vcard.get(said) or {}).get("mask") or "").strip()
+                if not track:
+                    raise ValueError(f"{where}: edit video {said}: say who is made again, on a mask: line under the video's card "
+                                     "(mask: the man in the pirate hat)")
+                editing = {"n": said, "origin": i, "track": track}
+        vrolling = {n: o for n, o in vrolling.items() if n in have_refs["video"] and n not in stops}
+        if guiding and guiding["n"] in stops:
+            guiding = None
+        if editing and editing["n"] in stops:
+            editing = None
         my_mix = list(mix_first) if i == 0 else []
         for kind, n, on in p.get("refs") or ():
             if kind == "audio" and n in mixed:
@@ -1274,13 +1344,20 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 raise ValueError(f"{where}: copy audio {n_copy}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
             out["copy"] = ({"audio": n_copy, "from": "take"} if copying[1] == "take" else
                            {"audio": n_copy, "from": "shot", "origin": copying[1]})
+        my_vrolls = [[n - 1, o, n] for n, o in sorted(vrolling.items()) if n in my_videos]
+        if my_vrolls:   # [loader video index, the index of the shot it started on, its number]
+            out["vroll"] = my_vrolls
+        if guiding:
+            out["guide"] = {"video": guiding["n"] - 1, "origin": guiding["origin"], "n": guiding["n"], "how": guiding["how"], "strength": guiding["strength"]}
+        if editing:
+            out["edit"] = {"video": editing["n"] - 1, "origin": editing["origin"], "n": editing["n"], "track": editing["track"]}
         my_rolls = [[ref_items[n - 1][1], o, n] for n, o in sorted(rolling.items()) if n in my_audio]
         if my_rolls:   # [loader sound index, where it started ("take" or a piece's index), its number]
             out["roll"] = my_rolls
         if my_mix:
             out["mix"] = my_mix
         if my_pins:
-            out["pins"] = [{k: g[k] for k in ("what", "where", "start", "frames") if k in g} for g in my_pins]
+            out["pins"] = [{k: g[k] for k in ("what", "where", "start", "frames", "tail") if g.get(k) is not None or k in ("what", "where")} for g in my_pins]
         if "frames" in p:
             out["frames"] = max(MIN_LEN, p["frames"])
         elif "seconds" in p:

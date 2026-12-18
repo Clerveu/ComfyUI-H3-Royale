@@ -107,7 +107,15 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "mix": p.get("mix"),
                     # {"loras": {file: strength}, "steps", "sampler", "scheduler", "shift", "audio_shift"}: what this
                     # piece renders with in place of the take's (see "a piece's own settings" in the run)
-                    "own": read_own(p.get("own"), f"piece {i + 1}")})
+                    "own": read_own(p.get("own"), f"piece {i + 1}"),
+                    # [[loader video index, the index of the shot it started on, its number]]: videos this piece is
+                    # handed its own stretch of, not the whole (see "a loader video running along" in the run)
+                    "vroll": p.get("vroll"),
+                    # {"video", "origin", "n", "how", "strength"}: a loader video steering this piece by its stretch
+                    "guide": p.get("guide"),
+                    # {"video", "origin", "n", "track"}: this piece is an edit of its stretch of a loader video, what
+                    # "track" names (followed by SAM3) made again and the rest put back
+                    "pedit": p.get("edit")})
     if out[-1]["kind"] == "bridge":
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
@@ -498,7 +506,7 @@ def keystone_clash(pieces, runup):
                              "run-up; turn one of them off")
 
 
-def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, False), shape=None):
+def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, False), shape=None, vlens=None):
     """Pins: a picture locked onto one frame of a shot, or a clip out of the source video locked onto a run of
     its frames (H3's keyframe guide, Comfy's Add Guide node).
 
@@ -561,7 +569,18 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
                                         "words": f"{name} from " + ("the first frame" if f == 0 else f"frame {f}") + " on"},
                                        **({"laud": n_snd} if k is None else {"aud": k})))
                 continue
-            if slot is None:  # a clip out of the source video
+            if g["what"].startswith("video"):   # a clip out of one of the media loader's videos (vlens: their frames)
+                j = int(g["what"].split()[-1]) - 1
+                if vlens is not None and not 0 <= j < len(vlens):
+                    raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the media loader has {len(vlens)} video(s)")
+                vn = vlens[j] if vlens is not None else (g.get("tail") or g.get("frames") or 1) + (g.get("start") or 0)
+                n = g["tail"] if g.get("tail") else (g.get("frames") or vn - (g.get("start") or 0))
+                s0 = vn - n if g.get("tail") else (g.get("start") or 0)
+                if s0 < 0 or s0 + n > vn:
+                    raise ValueError(f"{nm}: {storyboard.pin_words(g)}: video {j + 1} is {vn} frames")
+                n = 1 if n < 5 else (n - 5) // 17 * 17 + 5
+                clip, who = (s0, n), ("frame" if n == 1 else "frames") + f" {s0}" + ("" if n == 1 else f"-{s0 + n - 1}") + f" of video {j + 1}"
+            elif slot is None:  # a clip out of the source video
                 if sv is None:
                     raise ValueError(f"{nm}: {storyboard.pin_words(g)}: there is no source video: pick one on the node as the source video file")
                 if not sv["on"]:
@@ -598,6 +617,8 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
             p["fpins"].append({"slot": slot, "frame": base + f, "ref": g["ref"], "words": f"{who} at {where}"})
             if clip:
                 p["fpins"][-1]["clip"] = clip
+                if g["what"].startswith("video"):
+                    p["fpins"][-1]["vid"] = int(g["what"].split()[-1]) - 1
         p["fpins"].sort(key=lambda g: g["frame"])
         if not p.get("final") and any(not g["ref"] for g in p["fpins"]):
             # a pinned picture that isn't also a reference, and words that still name it: the same refusal the
@@ -1741,7 +1762,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     def snd_key(x):
         return [_tensor_id(x["waveform"]), x["sample_rate"]]
 
-    pin_lines = plan_pins(pieces, frame_pins, slot_at, sv=sv, wired=[x is not None for x in sounds], shape=shape)
+    pin_lines = plan_pins(pieces, frame_pins, slot_at, sv=sv, wired=[x is not None for x in sounds], shape=shape,
+                          vlens=[int(v.shape[0]) for v in refs["videos"]] if refs else [])
     pin_lines += set_kind(pieces, kind, runup, slot_at, had_video, wired_roles, had_mods)
     check_lengths(pieces)
     starts, F = layout(pieces)
@@ -1803,8 +1825,26 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 raise ValueError(f"{p['name']}: roll audio {n} has run out by here. Put -audio {n} on this piece's line "
                                  "(or the shot before it), or load a longer sound")
             p["rolled"][j] = (sl, off, n)
+        # a loader video running along from the shot that named it: this piece's stretch starts where its render
+        # does, counted from that shot's first frame on screen (its hidden run-up gets the video's first frame)
+        p["vrolled"] = {}
+        for j, o, n in ([] if image else p.get("vroll") or ()):
+            if not refs or j >= len(refs["videos"]):
+                raise ValueError(f"{p['name']}: roll video {n}: the media loader has no such video")
+            p["vrolled"][j] = p["astart"] - starts[o]
+        for k in ("guide", "pedit"):
+            if p.get(k):
+                if not refs or p[k]["video"] >= len(refs["videos"]):
+                    raise ValueError(f"{p['name']}: {'guide' if k == 'guide' else 'edit'} video {p[k]['n']}: the media loader has no such video")
+                p[k] = dict(p[k], off=p["astart"] - starts[p[k]["origin"]])
 
     ve = None
+    if any(p.get("pedit") for p in pieces):
+        ve = rolling_refmods.video_edit()
+        for p in pieces:
+            if p.get("pedit") and p.get("key"):
+                p["key"] = False
+                notes.append(f"keystone: left off on {p['name']}, a remake of its stretch of video {p['pedit']['n']}")
     if edit:
         # the take's size is the source video's shape at the node's pixel count (never enlarged), as the Fantastic
         # pack sizes an edit; every piece is the same size because every piece is cut from the one video
@@ -1830,14 +1870,102 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         seg = ctrl[idx][..., :3]
         return seg.float() / 255 if seg.dtype == torch.uint8 else seg
 
+    def stretch(frames, off, n):
+        """n frames of a video from its frame off on, held on its first frame before it and its last after it."""
+        return frames[torch.arange(off, off + n).clamp(0, frames.shape[0] - 1)]
+
+    def snd_stretch(snd, off, n):
+        """n frames' worth of a sound from video frame off, with silence ahead of its start; None where it has ended."""
+        if snd is None:
+            return None
+        if off >= 0:
+            return sound_slice(snd, off, n)
+        sr, quiet = snd["sample_rate"], round(-off / FPS * snd["sample_rate"])
+        rest = sound_slice(snd, 0, n + off) if n + off > 0 else None
+        z = torch.zeros(snd["waveform"].shape[:-1] + (quiet,), dtype=snd["waveform"].dtype)
+        return {"waveform": torch.cat([z, rest["waveform"]], -1) if rest is not None else z, "sample_rate": sr}
+
+    def clip_frames(g):
+        """The frames a clip pin locks on: the source video's, or a loader video's."""
+        v = refs["videos"][g["vid"]] if "vid" in g else source_video
+        return v[g["clip"][0]:g["clip"][0] + g["clip"][1]]
+
+    def guide_part(p):
+        """A piece's own structure guide: its stretch of the guide's control video, 0..1. The control video is made
+        once per video and way: the video itself, its edges, or its edges with the people in it blanked out."""
+        gd = p["guide"]
+        src = refs["videos"][gd["video"]]
+        key = ("guide", _tensor_id(src), gd["how"])
+        drawn = _LOCK_MEMO.setdefault("drawn", {})
+        if key not in drawn:
+            while len(drawn) >= 4:
+                drawn.pop(next(iter(drawn)))
+            from . import rolling_core
+            if gd["how"] == "as is":
+                ctrl = src[..., :3]
+            elif gd["how"] == "edges":
+                ctrl = rolling_core.edges_of(src)
+            else:
+                ctrl, _ = rolling_core._build_control(src, {"track": "person", "grow": 40, "max_objects": 2})
+            drawn[key] = ((ctrl[..., :3].float().clamp(0, 1) * 255).round().to(torch.uint8), "", None)
+        seg = stretch(drawn[key][0], gd["off"], p["render"])
+        return seg.float() / 255
+
+    def edits(i):
+        """Is piece i an edit: the whole take's (source = edit), or its own (a loader video remade around who it names)."""
+        return i is not None and (edit or bool(pieces[i].get("pedit")))
+
+    def pastes(i):
+        return edits(i) and (sv["paste"] if edit else True)
+
+    def eset(i):
+        """How piece i's edit mask is shaped: (grow, feather, invert)."""
+        return (sv["grow"], sv["feather"], sv["invert"]) if edit else (16, 0, False)
+
+    tracked = {}   # a loader video cropped to the take's shape, and the masks of who an edit of it makes again
+
+    def own_edit(j, track):
+        key = (j, track)
+        if key not in tracked:
+            from . import rolling_core
+            v = refs["videos"][j]
+            hh, ww = int(v.shape[1]), int(v.shape[2])   # cropped about the centre to the take's shape, so nothing is stretched
+            if ww * h > hh * w:
+                cw = max(1, round(hh * w / h)); x0 = (ww - cw) // 2; v = v[:, :, x0:x0 + cw]
+            elif ww * h < hh * w:
+                ch = max(1, round(ww * h / w)); y0 = (hh - ch) // 2; v = v[:, y0:y0 + ch]
+            m, _, _ = rolling_core._track_people(v[..., :3].float(), {"track": track, "max_objects": 2})
+            tracked[key] = (v, m.float())
+        return tracked[key]
+
+    def ex_frames(i):
+        """The frames piece i's edit starts from: its stretch of the source video, or of its own loader video."""
+        p = pieces[i]
+        if edit:
+            return source_video[p["astart"]:p["astart"] + p["render"]]
+        v, _ = own_edit(p["pedit"]["video"], p["pedit"]["track"])
+        return stretch(v, p["pedit"]["off"], p["render"])
+
+    def ex_mask(i):
+        p = pieces[i]
+        if edit:
+            return mask_part(p)
+        _, m = own_edit(p["pedit"]["video"], p["pedit"]["track"])
+        return stretch(m, p["pedit"]["off"], p["render"])
+
     cur = {"i": None}  # the piece being rendered: sample() asks model_of for its model
 
     def model_of(i):
         """The model piece i is sampled with: under a lock, a copy patched with the control net and the piece's own
         stretch of the control video (Comfy's own Apply node); otherwise the model as handed in."""
+        from comfy_extras.nodes_minimax_h3 import MiniMaxH3FunControlNetApply
+        if i is not None and pieces[i].get("guide"):   # its own guide, in place of the take's lock
+            gd = pieces[i]["guide"]
+            out = MiniMaxH3FunControlNetApply.execute(model=M(i), model_patch=lock_patch(), vae=vae, strength=gd["strength"],
+                                                      start_percent=0.0, end_percent=1.0, control_video=guide_part(pieces[i]))
+            return (getattr(out, "args", None) or out.result)[0]
         if lk is None or i is None:
             return M(i)
-        from comfy_extras.nodes_minimax_h3 import MiniMaxH3FunControlNetApply
         out = MiniMaxH3FunControlNetApply.execute(model=M(i), model_patch=lock_patch(), vae=vae, strength=lk["strength"],
                                                   start_percent=lk["start"], end_percent=lk["end"],
                                                   control_video=ctrl_part(pieces[i]))
@@ -1928,7 +2056,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                     raise ValueError(f"{name(i)}: {g['words']}: that sound is under {SOUND_MIN:g} seconds long")
                 continue
             if g.get("clip"):  # a clip of the source video, and its stretch of that video's sound when one is wired
-                g["snd"] = fitted(sounds[clip_k], *g["clip"]) if clip_k is not None and not edit else None
+                g["snd"] = fitted(sounds[clip_k], *g["clip"]) if clip_k is not None and not edit and "vid" not in g else None
 
     # Solo: only one piece of the timeline is rendered (a bridge brings its two shots). The piece keeps its
     # place in the whole timeline (seed, run-up, slice of the reference video), so what it renders is exactly
@@ -1974,7 +2102,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     upscaler, up_model, tiler = None, None, None
     if upscale_pass:
         upscaler, up_model = pick_upscaler(up_kind, upscale_model)
-        check_tiled(up_kind, P, edit)
+        check_tiled(up_kind, P, edit or any(p.get("pedit") or p.get("guide") for p in pieces))
         if up_kind == "tiled":
             tiler = [nodes.NODE_CLASS_MAPPINGS.get(n) for n in ("MMH3SplitUpscale", "MMH3TemporalSplitParamsV10", "MMH3SpatialSplitParamsV10")]
             if None in tiler:
@@ -2006,6 +2134,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             row += f" | media: {', '.join(got) or 'none'}"
         for j, (sl, off, n) in sorted((p.get("rolled") or {}).items()):
             row += f" | audio {n} rolls along: its stretch from {ts(off)}"
+        for j, off in sorted((p.get("vrolled") or {}).items()):
+            row += f" | video {j + 1} runs along: its stretch from its frame {off}"
+        if p.get("guide"):
+            row += f" | steered by its stretch of video {p['guide']['n']} ({p['guide']['how']}, strength {p['guide']['strength']:g})"
+        if p.get("pedit"):
+            row += f" | a remake of its stretch of video {p['pedit']['n']}: \"{p['pedit']['track']}\" made again, the rest the video's own"
         if p.get("copy") and p["cps"] is not None:
             row += f" | audio {p['copy']['audio']} is copied into it" + (", along the take" if p["copy"].get("from") == "take" else ", from its start" if p["copy"].get("origin", i) == i else f", running on from {name(p['copy']['origin'])}")
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
@@ -2143,11 +2277,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             for p in pieces:  # the source video by the frames a piece actually uses, so another video with those frames is a hit
                 for g in p["fpins"]:
                     if g.get("clip"):
-                        g["cid"] = _tensor_id(source_video[g["clip"][0]:g["clip"][0] + g["clip"][1]])
+                        g["cid"] = _tensor_id(clip_frames(g))
                 if lk is not None:  # by the frames the piece is steered with, wherever they came from
                     p["ctl"] = _tensor_id(ctrl_part(p))
-                if edit:
-                    p["eid"] = [_tensor_id(source_video[p["astart"]:p["astart"] + p["render"]]), _tensor_id(mask_part(p))]
         except Exception as e:
             print(f"{tag} piece cache off for this run: couldn't fingerprint the inputs ({e})")
             use_cache = False
@@ -2190,6 +2322,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                    [ref_ids["s"][j] for j in p["refs"][2]]]
         if p.get("rolled"):   # which stretch of a rolling sound this piece is handed
             lo += ["roll", [[j, off] for j, (_, off, _) in sorted(p["rolled"].items())]]
+        if p.get("vrolled"):   # which stretch of a loader video running along this piece is handed
+            lo += ["vroll", sorted([j, off] for j, off in p["vrolled"].items())]
+        if p.get("guide"):   # its own structure guide: the stretch it is steered by, and how hard
+            lo += ["guide", LOCK_PATCH, _tensor_id(guide_part(p)), p["guide"]["how"], p["guide"]["strength"]]
         if cond_tag:
             lo += ["cond", cond_tag]
         if p.get("own"):   # what it renders with in place of the take's
@@ -2206,10 +2342,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                             [p["lead"] + g["frame"], pic_ids[g["pic"]]] + ([g["i2v"]] if g.get("i2v") else []) if not g.get("clip") else
                             [p["lead"] + g["frame"], "clip", g["cid"], [aud_ids[clip_k], g["clip"][0]] if g["snd"] is not None else None]
                             for g in p["fpins"]]]
-        if lk is not None:  # a model patch: the model's own fingerprint is taken before it goes on
+        if lk is not None and not p.get("guide"):  # a model patch: the model's own fingerprint is taken before it goes on
             lo += ["control", LOCK_PATCH, p["ctl"], lk["strength"], lk["start"], lk["end"]]
-        if edit:  # the stretch and its mask, and how the mask is shaped. The size is in `common`; paste comes after decoding
-            lo += ["edit", p["eid"], sv["grow"], sv["feather"], sv["invert"]]
+        if edits(i):  # the stretch and its mask, and how the mask is shaped. The size is in `common`; paste comes after decoding
+            lo += ["edit", [_tensor_id(ex_frames(i)), _tensor_id(ex_mask(i))], *eset(i)]
         bridge = p["kind"] == "bridge"
         if bridge:  # the shots it holds; a side that is a hard cut has no say in what the bridge renders
             fa, fb = fps[i - 1] if p["hin"] else ("cut", "cut"), fps[i + 1] if p["hout"] else ("cut", "cut")
@@ -2237,7 +2373,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     # every piece's cache names before anything renders: shots first, then bridges (a bridge's includes its two
     # shots'). The still is identified by the render it was cut from, shot 1, so its name is known now too and a
     # cached shot 1 gives the same still fingerprint every run.
-    pasting = edit and sv["paste"]
+    pasting = pastes(0)   # shot 1's frames are pasted before the still is cut from them
     fingerprint(0)
     still_from = (([fps[0][0], "pasted"] if pasting else fps[0][0]) if use_cache else "the still") if use_still else None
     for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"] + [k for k in range(P) if pieces[k]["kind"] == "bridge"]:
@@ -2273,8 +2409,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                  if src is not None and video is not None else None)
         # the loader's come first, whole; then the reference video's stretch and the node's own sounds
         rv, rt, rs = p["refs"]
-        videos = [refs["videos"][v] for v in rv] + ([video] if video is not None else [])
-        tracks = [refs["tracks"][v] if v in rt else None for v in rv] + ([track] if video is not None else [])
+        vr = p.get("vrolled") or {}
+        videos = [stretch(refs["videos"][v], vr[v], p["render"]) if v in vr else refs["videos"][v] for v in rv] + ([video] if video is not None else [])
+        tracks = [(snd_stretch(refs["tracks"][v], vr[v], p["render"]) if v in vr else refs["tracks"][v]) if v in rt else None
+                  for v in rv] + ([track] if video is not None else [])
         voices = [p["rolled"][j][0] if j in p["rolled"] else refs["sounds"][j] for j in rs] + voices
         if refmod_encoder is not None:
             cond, ref_map, latent = refmod_encoder.encode(
@@ -2342,8 +2480,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 continue
             if "aud" in g or "laud" in g:  # a sound alone
                 kw = {"audio": g["snd"], "audio_vae": audio_vae}
-            elif g.get("clip"):  # a clip of the source video; with its own stretch of sound when that is wired
-                kw = {"image": source_video[g["clip"][0]:g["clip"][0] + g["clip"][1]]}
+            elif g.get("clip"):  # a clip of the source video (or a loader video); with its own stretch of sound when that is wired
+                kw = {"image": clip_frames(g)}
                 if g["snd"] is not None:
                     kw.update(audio=g["snd"], audio_vae=audio_vae)
             else:
@@ -2357,10 +2495,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         own function, the one its builder and its Edit Composite both use."""
         p = pieces[i]
         if "emask" not in p:
-            obj, _ = ve.shape(mask_part(p), p["render"], source_video.shape[2], source_video.shape[1], sv["grow"],
-                              sv["invert"], 0)
-            p["emask"] = ve.cell_mask(obj, None, source_video.shape[2], source_video.shape[1], w, h, sv["invert"],
-                                      sv["feather"])[0]
+            grow, feather, invert = eset(i)
+            fr = ex_frames(i)
+            obj, _ = ve.shape(ex_mask(i), p["render"], fr.shape[2], fr.shape[1], grow, invert, 0)
+            p["emask"] = ve.cell_mask(obj, None, fr.shape[2], fr.shape[1], w, h, invert, feather)[0]
         return p["emask"]
 
     def based(i, samples, big=False):
@@ -2368,16 +2506,16 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         mask as its noise mask, so the sampler makes the white area again and keeps the rest (the Fantastic pack's
         Video Edit Latent, called through its own builder). For the upscale pass (big) the first stage's result is
         already that, upscaled; it gets the same mask at its own size, so what was held stays held.
-        -> (samples, mask); (samples, None) when the take isn't an edit."""
-        if not edit:
+        -> (samples, mask); (samples, None) when the piece isn't an edit."""
+        if not edits(i):
             return samples, None
         p = pieces[i]
         v0, a0 = samples.unbind()[:2]
         if big:
             m = torch.nn.functional.interpolate(edit_mask(i)[0].float(), size=v0.shape[-2:], mode="nearest")[None]
             return samples, NT((m.to(v0), torch.ones_like(a0)))
-        video, vmask, _, _, _ = ve.build_latent(vae, source_video[p["astart"]:p["astart"] + p["render"]], mask_part(p),
-                                                sv["grow"], None, None, w, h, feather=sv["feather"], invert=sv["invert"])
+        grow, feather, invert = eset(i)
+        video, vmask, _, _, _ = ve.build_latent(vae, ex_frames(i), ex_mask(i), grow, None, None, w, h, feather=feather, invert=invert)
         if video.shape != v0.shape:
             raise ValueError(f"{p['name']}: the source video's stretch encodes to {tuple(video.shape)} and the piece is "
                              f"{tuple(v0.shape)}")
@@ -2389,8 +2527,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         cells' own (16 px, bilinear) plus 8 px of blur, as the pack's Edit Composite does it. imgs: the piece's
         decoded frames from its frame `at` on; changed in place."""
         from comfy.ldm.minimax.model import FRAME_PER_TOKEN
-        p, F_ = pieces[i], torch.nn.functional
+        F_ = torch.nn.functional
         cells = edit_mask(i)[0, 0].float()
+        src_all = ex_frames(i)
         latent_of = [t for t in range(cells.shape[0]) for _ in range(FRAME_PER_TOKEN[t % 5])]
         hh, ww = imgs.shape[1], imgs.shape[2]
         dev = comfy.model_management.get_torch_device()
@@ -2400,7 +2539,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             a = F_.interpolate(cells[latent_of[j:k]].to(dev)[:, None], size=(hh, ww), mode="bilinear", align_corners=False)
             a = F_.avg_pool2d(a, (1, 9), stride=1, padding=(0, 4), count_include_pad=False)
             a = F_.avg_pool2d(a, (9, 1), stride=1, padding=(4, 0), count_include_pad=False).movedim(1, -1)
-            s = source_video[p["astart"] + at + j:p["astart"] + at + k, ..., :3].to(dev).float().movedim(-1, 1)
+            s = src_all[at + j:at + k, ..., :3].to(dev).float().movedim(-1, 1)
             if s.shape[-2:] != (hh, ww):
                 small = hh * ww < s.shape[-2] * s.shape[-1]
                 s = (F_.interpolate(s, size=(hh, ww), mode="area") if small else
@@ -2669,7 +2808,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         imgs = nodes.VAEDecode().decode(vae, {"samples": samples})[0].float().cpu()
         aud = vae_decode_audio(audio_vae, {"samples": samples})
         wf, sr = aud["waveform"].float().cpu(), aud["sample_rate"]
-        if pasting and paste and r.get("i") is not None:
+        if paste and r.get("i") is not None and pastes(r["i"]):
             imgs = pasted(r["i"], imgs)
         lead = r.get("lead", 0)
         if lead:
@@ -2728,7 +2867,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
         # an edit that pastes: the shots' frames are already pasted and the bridge's aren't yet (the paste comes
         # after the ease, so the source's own pixels are never eased). The curves compare like with like.
-        like = (lambda x, at: pasted(i, x.clone(), at)) if pasting else (lambda x, at: x)
+        like = (lambda x, at: pasted(i, x.clone(), at)) if pastes(i) else (lambda x, at: x)
         ca = curve(like(imgs[f0:f0 + k], f0), st["sink"].get(b0 + f0 - k, b0 + f0)) if hin else None
         cb = curve(like(imgs[f1 - k:f1], f1 - k), b_imgs[:k]) if hout else None
         same = [(qs.numpy(), qs.numpy())] * 3  # a curve that changes nothing
@@ -2820,7 +2959,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             continue
         key = (p["text"], p["render"], tuple(p["pics"]), p["vstart"] if p["video"] else None, tuple(p["auds"]),
                p["astart"] if cp is not None and cp in p["auds"] else None,
-               tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")))
+               tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")),
+               tuple(sorted(p.get("vrolled", {}).items())), tuple((j, off) for j, (_, off, _) in sorted((p.get("rolled") or {}).items())))
         if key not in seen:  # pieces with the same words, length and media (the same stretch of the video) share one encode
             seen[key] = encode(p, still)
             _mark(f"encode piece {i + 1}/{P}")
@@ -2847,7 +2987,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             jt = joint(i)  # the shot waits while its bridge is decoded and eased: held small, its seam frames as they are
             cur_dec = (st["sink"].hold(cur_dec[0], max(3, PIN, jt[0] if jt else 0)),) + tuple(cur_dec[1:])
             br_dec = colorfix(i - 1, decode(br, paste=False), cur_dec[0])
-            if pasting:
+            if pastes(i - 1):
                 br_dec = (pasted(i - 1, br_dec[0]),) + tuple(br_dec[1:])
             place(i - 1, br, br_dec)
             del br_dec
