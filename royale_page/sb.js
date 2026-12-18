@@ -84,8 +84,11 @@
   const redraw = (j) => (j.ends === "end" || KEYF() ? 0 : +j.drop || 0);
   const armOut = (j) => (j.ends === "start" ? 0 : KEYF() ? 5 : +j.hout);
   const isFlow = (b) => !!b.kind;
-  const flowAfter = (sh) => { const k = P.shots.indexOf(sh); return k >= 0 && k < P.shots.length - 1 && sh.join.kind === "flow" ? sh.join : null; };
-  const flowBefore = (sh) => { const k = P.shots.indexOf(sh); return k > 0 && P.shots[k - 1].join.kind === "flow" ? P.shots[k - 1].join : null; };
+  // a shot's join: to the next shot, or after the last one a flow back to shot 1 when the film loops
+  const hasJoin = (k) => k >= 0 && (k < P.shots.length - 1 || (k === P.shots.length - 1 && !!P.loop));
+  const loopJoin = () => (P.loop && P.shots.length ? P.shots[P.shots.length - 1].join : null);
+  const flowAfter = (sh) => { const k = P.shots.indexOf(sh); return hasJoin(k) && sh.join.kind === "flow" ? sh.join : null; };
+  const flowBefore = (sh) => { const k = P.shots.indexOf(sh); return k > 0 && P.shots[k - 1].join.kind === "flow" ? P.shots[k - 1].join : k === 0 ? loopJoin() : null; };
   const shotBefore = (j) => P.shots.find((s) => s.join === j);
   const lead = (sh) => { const j = flowAfter(sh); return j ? redraw(j) : 0; };   // what a shot renders past its last frame on screen: what the flow after redraws
   const onScreen = (b) => (isFlow(b) ? b.frames - armIn(b) - armOut(b) : b.frames - lead(b));
@@ -180,7 +183,7 @@
   }
   // A card's stretch runs from one block to another, joins included: u.a and u.b are block refs ("s:id" a shot,
   // "j:id" the join after that shot). Blocks in film order: shot, its join, the next shot ...
-  function posMap() { const m = new Map(); P.shots.forEach((s, k) => { m.set(sref(s), 2 * k); if (k < P.shots.length - 1) m.set(jref(s), 2 * k + 1); }); return m; }
+  function posMap() { const m = new Map(); P.shots.forEach((s, k) => { m.set(sref(s), 2 * k); if (hasJoin(k)) m.set(jref(s), 2 * k + 1); }); return m; }
   function onAtRef(ref) {   // the cards on a block, as the storyboard names them, in the order they are written
     const pos = posMap(), at = pos.get(ref);
     const uses = at == null ? [] : P.uses.filter((u) => pos.get(u.a) <= at && at <= pos.get(u.b));
@@ -531,6 +534,16 @@
       lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
       refs.push(sref(sh));
       prev = i;
+      const lj = i === P.shots.length - 1 && flowAfter(sh);   // the flow back into shot 1: the film loops
+      if (lj && (!opt.only || opt.only.has(0))) {
+        const tok = [`${lj.frames}f`, `seed ${lj.seed}`, KEYF() ? "hold 5" : `hold ${lj.hin} ${lj.hout}`];
+        if (redraw(lj)) tok.push(`redraw ${redraw(lj)}`);
+        for (const p of lj.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, lj)}`);
+        tok.push(...ownTokens(lj), "loop");
+        const [jcards, jnames] = step(jref(sh));
+        lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(lj, jcards)}`.trim());
+        refs.push(jref(sh));
+      }
     });
     const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }))
       .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...(v.trim ? { trim: v.trim } : {}) })))
@@ -593,7 +606,7 @@
         const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
         sigs.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? sigs.get(first) : 0]));
       } });
-      C.refs.forEach((ref, k) => { if (ref[0] === "j") sigs.set(ref, hash([own(k), sigs.get(C.refs[k - 1]), sigs.get(C.refs[k + 1])])); });
+      C.refs.forEach((ref, k) => { if (ref[0] === "j") sigs.set(ref, hash([own(k), sigs.get(C.refs[k - 1]), sigs.get(C.refs[k + 1] || C.refs[0])])); });
     }
     drawStates();
   }
@@ -759,7 +772,7 @@
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
     if (!ks.length) return;
-    const end = (k) => (k < P.shots.length - 1 && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
+    const end = (k) => (hasJoin(k) && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
     guarded(() => {
       let a = ks[0];
       for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]), ...freshUse(cardOf(cardId)) }); a = ks[k + 1]; }
@@ -773,7 +786,7 @@
     P.shots.forEach((sh, i) => {
       const w = Math.max(46, onScreen(sh) / FPS * z);
       items.push({ ref: sref(sh), kind: "shot", x, w, sh, i, at: f }); x += w; f += onScreen(sh);
-      if (i < P.shots.length - 1) {
+      if (hasJoin(i)) {
         const j = sh.join, add = j.kind === "flow" ? onScreen(j) : 0;
         const jw = j.kind === "flow" ? Math.max(34, add / FPS * z) : 18;
         items.push({ ref: jref(sh), kind: "join", x, w: jw, sh, i, at: f }); x += jw; f += add;
@@ -827,6 +840,9 @@
     arms(L);
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
+    if (P.shots.length && !P.loop) track.append(el("button", { id: "addloop", style: `left:${L.width + 76}px`, text: "Loop to shot 1", title: "A flow after the last shot that arrives back at shot 1, so the film plays round and round",
+      onclick: () => { const last = P.shots[P.shots.length - 1]; if (!fits(() => { P.loop = true; last.join.kind = "flow"; })) { say("Shot 1 or the last shot is too short for a flow that holds their frames.", true); return; }
+        edit(() => { P.loop = true; last.join.kind = "flow"; derive(); }); select("join", jref(last)); } }));
     // lanes: one per kind of card in use; a bar per stretch of shots a card is on
     const at = new Map(L.items.map((i) => [i.ref, i]));
     for (const [kind, title] of KINDS) {
@@ -1180,8 +1196,11 @@
     if (sel.type === "shot" || sel.type === "join") {
       const ref = one, b = blockOf(ref), sh = shotOf(ref); if (!b) return;
       const n = P.shots.indexOf(sh) + 1, isShot = sel.type === "shot", [w, c] = STATE[stateOf(ref)];
-      box.append(el("h3", { text: isShot ? `Shot ${n}` : `Join after shot ${n}` }));
-      if (!isShot) {
+      const isLoop = !isShot && n === P.shots.length;
+      box.append(el("h3", { text: isShot ? `Shot ${n}` : isLoop ? "Flow back to shot 1" : `Join after shot ${n}` }));
+      if (isLoop) box.append(el("div", { class: "seg", style: "margin:6px 0" }, el("button", { class: "on", text: "Loop" }),
+        el("button", { text: "End here", title: "The film ends on the last shot", onclick: () => { edit(() => { P.loop = false; }); select("shot", sref(sh)); } })));
+      if (!isShot && !isLoop) {
         box.append(el("div", { class: "seg", style: "margin:6px 0" },
           el("button", { class: b.kind === "flow" ? "on" : "", text: "Flow", title: "One shot runs into the next with no cut", disabled: b.kind !== "flow" && !fits(() => { b.kind = "flow"; }), onclick: () => edit(() => { b.kind = "flow"; }) }),
           el("button", { class: b.kind === "cut" ? "on" : "", text: "Cut", title: "The next shot simply starts", onclick: () => edit(() => { b.kind = "cut"; }) })));
@@ -1221,7 +1240,7 @@
         const ends = el("select", {}, ...ENDS.map(([v, t]) => el("option", { value: v, text: t, disabled: v !== b.ends && !fits(() => { b.ends = v; }) })));
         ends.value = b.ends; ends.onchange = () => edit(() => { b.ends = ends.value; });
         if (!KEYF()) more.append(...(b.ends !== "end" ? [...amount("hin", `How much of shot ${n} it holds`), ...amount("drop", `How much of shot ${n}'s end it redraws`)] : []),
-          ...(b.ends !== "start" ? amount("hout", `How much of shot ${n + 1} it holds`) : []));
+          ...(b.ends !== "start" ? amount("hout", `How much of shot ${isLoop ? 1 : n + 1} it holds`) : []));
         more.append(el("div", { class: "lab", text: "It holds on to" }), ends);
       }
       more.append(ownBox(b, ref, isShot));
@@ -1677,7 +1696,7 @@
       }
       $(".ct", v).textContent = cap;
     };
-    if (mode === "film" && P.film) { show(takeURL(P.film.file), P.film.sig === filmSig() ? "The film" : "The film as it was last rendered. It has changed since.", false); return; }
+    if (mode === "film" && P.film) { show(takeURL(P.film.file), P.film.sig === filmSig() ? "The film" : "The film as it was last rendered. It has changed since.", !!P.loop); return; }
     const one = sel.ids.length === 1 && (sel.type === "shot" || sel.type === "join") ? sel.ids[0] : null;
     const t = one && picked(one);
     if (t) { const st = stateOf(one); show(takeURL(t.file), st === "ok" ? "" : st === "busy" ? "Rendering. This is the take from before." : "This take is from before your changes.", true); return; }
@@ -1721,6 +1740,7 @@
     if (plan.error) { say(plan.error, true); return; }
     if (!plan.refs.length) return;
     const opt = {};
+    if (ref && ref === jref(P.shots[P.shots.length - 1])) ref = null;   // the flow back into shot 1: with the whole film (the rest from the cache)
     if (ref) {
       const i = P.shots.indexOf(shotOf(ref));
       const needsFirst = P.settings.keystone || P.shots.some((s) => s.keystone === "on") || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join(""));
@@ -1933,7 +1953,7 @@
   const fileName = (t) => (t || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "film";
   function exportDialog() {
     const name = fileName(P.name), stale = P.film && P.film.sig !== filmSig(), blocks = [], missing = [], takes = [];
-    P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (i < P.shots.length - 1 && sh.join.kind === "flow") blocks.push([jref(sh), `flow ${i + 1}-${i + 2}`]); });
+    P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (hasJoin(i) && sh.join.kind === "flow") blocks.push([jref(sh), `flow ${i + 1}-${i + 2 > P.shots.length ? 1 : i + 2}`]); });
     blocks.forEach(([ref, nm], k) => { const t = picked(ref), as = `${String(k + 1).padStart(2, "0")} ${nm}`; if (t) takes.push({ file: t.file, as, dl: `${name} - ${as}` }); else missing.push(nm); });
     const film = P.film ? [{ file: P.film.file, as: name, dl: name }] : [];
     const download = (list) => list.forEach((f, k) => setTimeout(() => { const a = el("a", { href: `/h3royale/sb/take/${P.id}/${f.file}`, download: f.dl + ".mp4" }); document.body.append(a); a.click(); a.remove(); }, k * 500));
@@ -2052,7 +2072,7 @@
         for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name) && !!runs.get(name).voice === only.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here, ...(only.has(name) ? { voice: true } : {}) }; uses.push(u); runs.set(name, u); } }
       }
       shots.forEach((s) => delete s.flowed);
-      P.cards = cards; P.shots = shots; P.uses = uses; sel = { type: null, ids: [] };
+      P.cards = cards; P.shots = shots; P.uses = uses; P.loop = !!(pieces[pieces.length - 1] || {}).loop; sel = { type: null, ids: [] };
     });
     closeDialog();
     if ((r.notes || []).length) say(r.notes[0]);

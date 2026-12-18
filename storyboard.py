@@ -178,6 +178,7 @@ SETTINGS = [
     ("take", re.compile(r"\[?take\s+(\d+)\]?(?=[\s,]|$)")),
     ("seed", re.compile(r"\[?seed\s+(\d+)\]?(?=[\s,]|$)")),
     ("solo", re.compile(r"\[?solo\]?(?=[\s,]|$)")),
+    ("loop", re.compile(r"\[?loop\]?(?=[\s,]|$)")),
     ("hold", re.compile(r"\[?hold\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("redraw", re.compile(r"\[?redraw\s+(\d+)\]?(?=[\s,]|$)")),
     ("ends", re.compile(r"\[?hold\s+(start|end)\]?(?=[\s,]|$)")),
@@ -211,7 +212,7 @@ COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_time
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
-            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask"}
+            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -433,6 +434,8 @@ def parse(text):
                     p.setdefault("refs", []).append((key, int(s.group(2)), s.group(1) != "-"))
                 elif key == "solo":
                     p["solo"] = True
+                elif key == "loop":
+                    p["loop"] = True
                 elif key == "roll":
                     p.setdefault("roll" if s.group(1) == "audio" else "vroll", []).append(int(s.group(2)))
                 elif key == "guide":
@@ -1055,8 +1058,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             raise ValueError(
                 f"storyboard, piece {i + 1}: a bridge (~) " + ("opens the storyboard" if i == 0 else "straight after a bridge")
                 + f". A bridge sits between two shots (>). It begins: {p['text'][:50]!r}")
-    if raw[-1]["kind"] == "bridge":
-        raise ValueError("storyboard: it ends on a bridge (~). A bridge needs a shot (>) after it to arrive at.")
+    if raw[-1]["kind"] == "bridge" and not raw[-1].get("loop"):
+        raise ValueError("storyboard: it ends on a bridge (~). A bridge needs a shot (>) after it to arrive at, or loop on its line "
+                         "to arrive back at the first shot.")
     # names and seeds: shots count 1, 2, 3 ...; so do bridges. A piece's seed goes by the shots before it, so a
     # bridge turned into a hard cut (or back) leaves every other piece on the seed it had
     n_shots = n_bridges = 0
@@ -1399,6 +1403,11 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 own[k] = v
         if own:
             out["own"] = own
+        if p.get("loop"):
+            if p["kind"] == "bridge" and i == len(raw) - 1:
+                out["loop"] = True
+            else:
+                notes.append(f"{where}: \"loop\" goes on a last bridge (~), which then arrives back at the first shot; here it does nothing")
         if p.get("solo"):
             if solo is None:
                 solo = i

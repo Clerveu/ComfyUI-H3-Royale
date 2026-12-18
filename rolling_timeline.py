@@ -115,8 +115,10 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "guide": p.get("guide"),
                     # {"video", "origin", "n", "track"}: this piece is an edit of its stretch of a loader video, what
                     # "track" names (followed by SAM3) made again and the rest put back
-                    "pedit": p.get("edit")})
-    if out[-1]["kind"] == "bridge":
+                    "pedit": p.get("edit"),
+                    # the last piece only: a bridge from the last shot back into shot 1, so the film loops
+                    "loop": bool(p.get("loop")) and i == len(raw) - 1 and kind == "bridge"})
+    if out[-1]["kind"] == "bridge" and not out[-1]["loop"]:
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
 
@@ -174,8 +176,16 @@ def number(pieces):
 
 
 def bridge_at(pieces, i):
-    """The bridge at index i, or None when i is outside the list or a shot sits there."""
+    """The bridge at index i, or None when i is outside the list or a shot sits there. Before shot 1: the bridge
+    that loops back into it, if the timeline ends on one."""
+    if i == -1 and pieces and pieces[-1].get("loop"):
+        return pieces[-1]
     return pieces[i] if 0 <= i < len(pieces) and pieces[i]["kind"] == "bridge" else None
+
+
+def after(pieces, i):
+    """The index of the piece after piece i: the next one, or shot 1 after a bridge that loops."""
+    return 0 if pieces[i].get("loop") else i + 1
 
 
 def with_still(text, tag):
@@ -474,9 +484,9 @@ def check_lengths(pieces):
             need, why = p["hin"] + p["hout"] + p["drop"] + 5, f"holds {p['hin'] or p['hout']} frames at " + (
                 "each end" if p["hin"] and p["hout"] else "one end") + (f" and re-makes {p['drop']}" if p["drop"] else "")
         else:
-            before, after = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
+            before, nxt = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
             h_in = before["hout"] if before else 0
-            h_out, d_out = (after["hin"], after["drop"]) if after else (0, 0)
+            h_out, d_out = (nxt["hin"], nxt["drop"]) if nxt else (0, 0)
             need, why = h_in + h_out + d_out, "gives its bridges " + " + ".join(str(x) for x in (h_in, h_out, d_out) if x) + " frames"
         if p["frames"] < need:
             nm = p["name"]
@@ -1149,7 +1159,9 @@ def layout(pieces):
             elif q["kind"] == "bridge":  # a shot, placed against the bridge before it
                 pos -= q.get("hout", q.get("hold", PIN))
         starts.append(pos)
-    return starts, starts[-1] + pieces[-1]["frames"]
+    last = pieces[-1]
+    # a bridge that loops: its last frames are shot 1's first, which the film already opens on
+    return starts, starts[-1] + last["frames"] - (last.get("hout", last.get("hold", PIN)) if last.get("loop") else 0)
 
 
 def frame_label(n, pieces, starts):
@@ -2062,6 +2074,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     # place in the whole timeline (seed, run-up, slice of the reference video), so what it renders is exactly
     # what the full run would, and the full run then finds it in the piece cache.
     solo_line = ""
+    if solo is not None and 0 <= solo < P and pieces[solo].get("loop"):
+        notes.append(f"solo: {name(solo)} goes back into {name(0)}, so the whole film renders (the rest comes from the cache)")
+        solo = None
     if solo is not None and 0 <= solo < P:
         on_bridge = pieces[solo]["kind"] == "bridge"
         a, b = (solo - 1, solo + 1) if on_bridge else (solo, solo)
@@ -2147,6 +2162,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
             row += (" | the copied sound " if cp is not None or p.get("copy") else " | the source video's sound ") + ("has ended: H3 makes this piece's" if p["snd"] is None else
                                              f"ends {p['snd']['waveform'].shape[-1] / p['cps']['sample_rate']:.2f}s into this piece: H3 makes the rest")
+        if p.get("loop"):
+            row += f" | back into {name(0)}: the film loops, ending where {name(0)} begins"
         if p["seed"] is not None:
             row += f" | seed {p['seed']}"
         if p.get("own"):
@@ -2350,8 +2367,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             lo += ["edit", [_tensor_id(ex_frames(i)), _tensor_id(ex_mask(i))], *eset(i)]
         bridge = p["kind"] == "bridge"
         if bridge:  # the shots it holds; a side that is a hard cut has no say in what the bridge renders
-            fa, fb = fps[i - 1] if p["hin"] else ("cut", "cut"), fps[i + 1] if p["hout"] else ("cut", "cut")
-            lo += [pin_of(i), fa[0], fb[0]] + ([pieces[i + 1]["lead"]] if p["hout"] and pieces[i + 1]["lead"] else [])
+            nx = after(pieces, i)
+            fa, fb = fps[i - 1] if p["hin"] else ("cut", "cut"), fps[nx] if p["hout"] else ("cut", "cut")
+            lo += [pin_of(i), fa[0], fb[0]] + ([pieces[nx]["lead"]] if p["hout"] and pieces[nx]["lead"] else []) + (["loop"] if p.get("loop") else [])
             ho = p.get("hold_out", p["hold"])
             if (p["hold"], p["drop"]) != (PIN, 0) or ho != p["hold"]:
                 lo += ["hold", p["hold"], p["drop"]] + (["out", ho] if ho != p["hold"] else [])
@@ -2950,6 +2968,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         del src
         plan += f"\n  the still = frame {mid} of shot 1"
     place(0, prev, dec0)
+    loop_head = dec0[0][:max(3, PIN, pieces[-1]["hout"])].clone() if pieces[-1].get("loop") else None
     del dec0
 
     # every later piece that has to be rendered is encoded now, in one go, so the text encoder comes back
@@ -2974,8 +2993,18 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return enc[i]
 
     # each later shot, with the bridge before it when there is one (a shot straight after a shot: a hard cut)
-    for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"]:
+    for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"] + ([P - 1] if pieces[-1].get("loop") else []):
         comfy.model_management.throw_exception_if_processing_interrupted()
+        if pieces[i].get("loop"):   # the bridge back into shot 1, from the last shot's frames and shot 1's own
+            head = {"i": 0, "lo": first["lo"], "hi": first["hi"], "len": pieces[0]["frames"], "rlen": pieces[0]["render"], "lead": 0}
+            br = render_bridge(i, lambda: get_enc(i), prev, head)
+            br_dec = colorfix(i, decode(br, paste=False), loop_head) if color else decode(br, paste=False)
+            if pastes(i):
+                br_dec = (pasted(i, br_dec[0]),) + tuple(br_dec[1:])
+            place(i, br, br_dec)
+            del br_dec, br
+            print(f"{tag} rendered {name(i)}, back into {name(0)}: the film loops")
+            break
         cur = render_shot(i, lambda: get_enc(i))
         if pieces[i - 1]["kind"] != "bridge":
             place(i, cur)
