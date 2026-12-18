@@ -75,7 +75,7 @@ Settings go right after the marker, in lowercase, before the words.
 - `hold 5` / `hold 22` on a bridge: how many frames of its two shots it holds on to: 5, 22, 39, 56 …
 - `hold 5 22` on a bridge: 5 frames of the shot before, 22 of the shot after (`hold 22 5` the other way round). For a join that starts still and silent and ends in movement or sound
 - `redraw 17` on a bridge: it draws the last 17 frames of the shot before again itself, after the ones it holds: 0, 17, 34 … `hold 22 redraw 17` when a movement has to keep its pace across the join
-- What happens at the very end of a shot may carry into the bridge after it
+- With a redraw, what happens at the very end of a shot may land in the frames the bridge after it draws again
 
 ## Hard cuts
 A bridge flows one shot into the next. Where you want a cut instead, leave the bridge out, or let it hold one side only.
@@ -106,7 +106,7 @@ Pictures stay in play from piece to piece until you say otherwise. By number, as
 - The switch goes on the shot after the change. The bridge before it keeps the old picture and arrives at a shot made from the new one.
 - `video 2` / `-video 2` and `audio 4` / `-audio 4` do the same for the media loader's videos and sounds, by the numbers the loader shows. A video brings its paired soundtrack with it; `-audio 1` drops just the soundtrack. Each is handed to H3 whole, and the prompt says what it is for (edit, continue, structure; `fully_copy`, `reference`). H3 takes 3 videos and 3 sounds on their own in a piece
 - `pin image 3 first` on a shot: lock picture 3 onto that shot's first frame. Also last, or a frame number
-- `pin image 3 frame 30` on a bridge: lock picture 3 onto a frame the bridge draws itself, counted from its own first frame
+- `pin image 3 frame 30` on a bridge: lock picture 3 onto a frame the bridge draws itself, counted from the first one it draws (the frames it holds are its shots' own)
 - `pin source first` on a shot: the source video, starting on that shot's first frame
 - `pin audio 4 frame 48` on a shot: the media loader's sound 4, from its start, anchored from that frame on. H3 is steered to it there
 - `copy audio 4` on a shot: sound 4 is the sound from that shot on, the recording itself, running on through the pieces after it until it ends or `-audio 4` stops it. Above the first piece, on a line of its own: from the take's first frame

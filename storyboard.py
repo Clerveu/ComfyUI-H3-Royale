@@ -60,8 +60,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      hold start      this bridge holds the shot before it only, and ends on a hard cut to the next shot
      hold end        ... the shot after it only: a hard cut in from the shot before
    Without either a bridge holds both. Goes with hold 5 / hold 22 (hold 22 hold end).
-     pin image 3 frame 30    a picture on a frame the bridge draws itself, counted from the bridge's own first
-                             frame (the held frames of its shots can't take one: the shots' own frames are there)
+     pin image 3 frame 30    a picture on a frame the bridge draws itself, counted from the first one it draws
+                             (the frames it holds are its shots' own: a picture there goes on the shot)
    On a shot after the first only:
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
      keystone off    this shot doesn't

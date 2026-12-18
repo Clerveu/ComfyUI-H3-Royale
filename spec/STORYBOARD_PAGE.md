@@ -527,22 +527,24 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
 
-**The timeline shows each block as long as it is on screen (decided with the owner and built, 12-17).** A shot's length
-is what it shows; a flow's is from where its shot before stops being on screen to the shot after's first frame. What
-H3 renders is worked out from that and never shown: a shot before a flow renders its length plus what the flow holds
-and redraws of it, a flow its length plus what it holds of the shot after. So making a flow hold more of the shot
-before renders that shot again, and adding a shot after the last makes the old last one render what the new flow
-holds of it. The ruler, card bars, kept clips, pictures on frames and the frame labels all go by these lengths, and
-a moment has one frame number on the page, in the text and in the log (frame labels count from 0 and name the piece
-on screen). A flow's arms sit inside its block, each with a grip: what it holds of the shot before (hatched, those
-are that shot's own frames on screen), what it redraws of that shot's end (striped), and what it holds of the shot
-after (outlined: a gauge, those frames play as the shot after's). Steps of 17 frames; the same three amounts are in
-the flow's panel. A picture on the flow's held part goes onto the shot before, unseen. The text reads any hold
+**The timeline shows each block as long as it is on screen, by whose words made each frame (decided with the owner
+and built, 12-17).** A first build drew a flow from where its render starts; the frames it holds of the shot before
+are that shot's own, made from that shot's words and only decoded again by the flow, so that drew shot 1's content as
+the flow's. As built: a shot's length is its own frames on screen, the frames its flows hold of it included; a flow's
+block is what it draws itself, the end of the shot before drawn again (the redraw) and then its own frames, to the
+shot after's first frame. What H3 renders is worked out and never shown: a shot before a flow renders its length plus
+the redraw, a flow its length plus both holds. A hold changes only what the flow renders; a redraw makes the shot
+before render more (a new take), and so does adding a shot after the last when new flows redraw. The ruler, card
+bars, kept clips, pictures on frames and frame labels all go by these lengths: a picture on a flow is counted from
+the first frame it draws, on the page, in the text (the engine counts a bridge's pins that way since 12-17) and in the
+log, and frame labels name the piece whose content a frame is. A flow's grips: what it holds of the shot before, on
+the end of that shot's block; what it redraws, on the start of its own; what it holds of the shot after, on the start
+of that shot's block. Steps of 17 frames; the same three amounts are in the flow's panel. The text reads any hold
 (5, 22, 39 ...) and a redraw of its own: `hold 22 5 redraw 17`; `hold 22` alone redraws nothing; the node's
 bridge_hold "22 frames" and the page's "Flows hold 22" are still 22 + 17. Keyframe flows are drawn the same, their
 5-frame ends as fades, with no grips.
 Every stop is silent: a length, arm, flow/cut switch or move between shots that a run would refuse doesn't happen
-(too long for H3, shorter than what the flow before holds of it, a flow with no frames of its own between its arms,
+(too long for H3, shorter than what its flows hold of it, a flow with no frames of its own after its redraw,
 shot 1 shorter than the clip it carries on from, a sound past the end of its recording); a card, bar or picture that
 would hand a block more than H3 takes is taken back; frame 0 of a shot that gets the keystone with no lead-in, and
 the frames of the clip shot 1 carries on from, take no picture ("First frame of shot N" turns that shot's keystone

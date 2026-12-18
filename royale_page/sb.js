@@ -72,11 +72,12 @@
   const picked = (ref) => takesOf(ref).find((t) => t.id === P.picks[ref]) || null;
   const cardOf = (id) => P.cards.find((c) => c.id === id);
   const cardName = (c) => { const b = c.of && cardOf(c.of); return b ? `${b.name}.${c.name}` : c.name; };
-  // A block's length is what it is on screen (len); what H3 renders (frames, what the text says) is worked out from it.
-  // A flow starts where its shot before stops being on screen: it holds that shot's next frames (armIn, the shot's own
-  // frames, so the shot renders them too), redraws the ones after (redraw), then draws its own, and runs to the shot
-  // after's first frame. It also holds the shot after's first frames (armOut), which are that shot's on screen.
-  const newJoin = () => { const h = (P && P.flowHold) || 5, d = h === 22 ? 17 : 0, j = { kind: "flow", text: "", seed: newSeed(), hin: h, hout: h, drop: d, ends: "both", len: 63 + h + d }; j.frames = nearestLen(j.len + h); return j; };   // P.flowHold: the film's own 5 or 22
+  // A block's length is what it is on screen (len): a shot's own frames, a flow's own. What H3 renders (frames, what the
+  // text says) is worked out from it. A flow holds the last frames of the shot before (armIn) and the first of the shot
+  // after (armOut): those are the shots' own frames, made from their words, and they are on the shots' blocks. What the
+  // flow draws itself is its block: the end of the shot before drawn again (redraw), then its own frames. So a shot before
+  // a flow renders its length and the redraw; a flow renders its length and both holds.
+  const newJoin = () => { const h = (P && P.flowHold) || 5, d = h === 22 ? 17 : 0, j = { kind: "flow", text: "", seed: newSeed(), hin: h, hout: h, drop: d, ends: "both", len: 63 + d }; j.frames = nearestLen(h + j.len + h); return j; };   // P.flowHold: the film's own 5 or 22
   const KEYF = () => !!P && P.settings.bridge_method === "keyframe";   // keyframe flows hold 5 of each shot and redraw nothing
   const armIn = (j) => (j.ends === "end" ? 0 : KEYF() ? 5 : +j.hin);
   const redraw = (j) => (j.ends === "end" || KEYF() ? 0 : +j.drop || 0);
@@ -85,11 +86,11 @@
   const flowAfter = (sh) => { const k = P.shots.indexOf(sh); return k >= 0 && k < P.shots.length - 1 && sh.join.kind === "flow" ? sh.join : null; };
   const flowBefore = (sh) => { const k = P.shots.indexOf(sh); return k > 0 && P.shots[k - 1].join.kind === "flow" ? P.shots[k - 1].join : null; };
   const shotBefore = (j) => P.shots.find((s) => s.join === j);
-  const lead = (sh) => { const j = flowAfter(sh); return j ? armIn(j) + redraw(j) : 0; };   // what a shot renders past its last frame on screen
-  const onScreen = (b) => (isFlow(b) ? b.frames - armOut(b) : b.frames - lead(b));
+  const lead = (sh) => { const j = flowAfter(sh); return j ? redraw(j) : 0; };   // what a shot renders past its last frame on screen: what the flow after redraws
+  const onScreen = (b) => (isFlow(b) ? b.frames - armIn(b) - armOut(b) : b.frames - lead(b));
   const blockLen = (ref) => { const b = blockOf(ref); return !b ? 0 : !isFlow(b) ? onScreen(b) : b.kind === "flow" ? onScreen(b) : 0; };
   function derive() {   // what H3 renders, from what is on screen
-    for (const s of P.shots) { s.frames = nearestLen(s.len + lead(s)); const j = s.join; if (j && j.kind === "flow") j.frames = nearestLen(j.len + armOut(j)); }
+    for (const s of P.shots) { s.frames = nearestLen(s.len + lead(s)); const j = s.join; if (j && j.kind === "flow") j.frames = nearestLen(armIn(j) + j.len + armOut(j)); }
   }
   const keyed = (sh) => P.shots.indexOf(sh) > 0 && (sh.keystone === "on" || (sh.keystone === "film" && !!P.settings.keystone));
   const carryTail = () => { const o = carriesOn(); return o ? +o.u.tail || 22 : 0; };
@@ -104,11 +105,12 @@
     P.shots.forEach((s, i) => {
       if (off(s.frames, s.len + lead(s))) out.add("len:" + s.id);
       const fb = flowBefore(s), on = onScreen(s);
-      if (on < Math.max(1, fb ? armOut(fb) : 0)) out.add("short:" + s.id);   // shorter than what the flow before holds of it
+      const fa = flowAfter(s);
+      if (on < Math.max(1, (fb ? armOut(fb) : 0) + (fa ? armIn(fa) : 0))) out.add("short:" + s.id);   // shorter than what its flows hold of it
       if (i === 0 && carryTail() && on < carryTail()) out.add("tail");
       const j = flowAfter(s);
-      if (j && off(j.frames, j.len + armOut(j))) out.add("len:j" + s.id);
-      if (j && onScreen(j) - armIn(j) - redraw(j) < 5) out.add("own:" + s.id);   // a flow keeps frames of its own between its arms
+      if (j && off(j.frames, armIn(j) + j.len + armOut(j))) out.add("len:j" + s.id);
+      if (j && onScreen(j) - redraw(j) < 5) out.add("own:" + s.id);   // a flow keeps frames of its own after what it redraws
     });
     for (const u of P.uses) if (overruns(u)) out.add("snd:" + u.id);
     return out;
@@ -132,7 +134,7 @@
   const HOLDS = [[5, "5 frames"], [22, "22 frames (carries pace)"]];
   const holdPatch = (h) => ({ hin: h, hout: h, drop: h === 22 ? 17 : 0 });
   // ---- pictures locked on frames (pins): {id, file, where}. On a shot: "first" | "last" | a frame of it on screen. On a
-  // flow: a frame of it on screen, from its first; one on the frames it holds of the shot before goes to that shot
+  // flow: a frame it draws, from its first (the text counts the same way)
   const pinCount = (b) => onScreen(b);
   const pinTop = (b) => onScreen(b) - 1;
   // the frames before a shot's first free one: the keystone's frame 0 (no lead-in), the clip shot 1 carries on from
@@ -165,7 +167,7 @@
   const newShot = () => ({ id: uid(), len: 124, frames: 124, text: "", seed: newSeed(), keystone: "film", join: newJoin() });
 
   function blank(settings) {
-    return { v: 1, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
+    return { v: 2, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
              takes: {}, picks: {}, film: null, zoom: 40, language: "English", about: "" };
   }
 
@@ -495,7 +497,7 @@
           const tok = [`${j.frames}f`, `seed ${j.seed}`, KEYF() ? "hold 5" : `hold ${j.hin} ${j.hout}`];
           if (redraw(j)) tok.push(`redraw ${redraw(j)}`);
           if (j.ends !== "both") tok.push(`hold ${j.ends}`);
-          for (const p of j.pins || []) if (num.has(p.file) && pinFrame(p, j) >= armIn(j)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, j)}`);
+          for (const p of j.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, j)}`);
           if (opt.solo === jref(before)) tok.push("solo");
           const [jcards, jnames] = step(jref(before));
           lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(j, jcards)}`.trim());
@@ -506,8 +508,6 @@
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
-      const fa = flowAfter(sh);   // a picture on the frames the flow after holds of this shot: they are this shot's own
-      if (fa) for (const p of fa.pins || []) if (num.has(p.file) && pinFrame(p, fa) < armIn(fa)) tok.push(`pin image ${num.get(p.file)} frame ${onScreen(sh) + pinFrame(p, fa)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
       lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
       refs.push(sref(sh));
@@ -598,16 +598,22 @@
   function tidy() {   // card bars follow the blocks they sit on
     P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); if (s.join.drop == null) s.join.drop = +s.join.hin === 22 ? 17 : 0; });
     // a film from before lengths were what is on screen: the same renders, and a flow's pictures counted from its first frame
-    const moved = P.shots.filter((s) => s.len == null);
-    for (const s of moved) s.len = s.frames - lead(s);
-    for (const s of P.shots) {
-      const j = s.join;
-      if (j.len == null) { j.len = j.frames - armOut(j); for (const p of j.pins || []) p.where = Math.round(+p.where || 0) + (j.ends === "end" ? 0 : +j.hin + (+j.hin === 22 ? 17 : 0)); }
+    if ((P.v || 1) < 2) {   // a film from before lengths were what is on screen: the same renders, its pictures on the same moments
+      for (const s of P.shots) {
+        const j = s.join, fa = flowAfter(s), was = j.len;
+        // a flow's pictures as frames it renders: counted from what it added (never opened since), or from its first held frame (12-17)
+        const at = (j.pins || []).map((p) => [p, Math.round(+p.where || 0) + (was == null ? (j.ends === "end" ? 0 : +j.hin + (+j.hin === 22 ? 17 : 0)) : 0)]);
+        s.len = s.frames - (fa ? redraw(fa) : 0);
+        j.len = j.frames - armIn(j) - armOut(j);
+        if (!fa) continue;
+        j.pins = [];
+        for (const [p, f] of at) if (f < armIn(j)) (s.pins = s.pins || []).push(Object.assign(p, { where: s.len - armIn(j) + f })); else j.pins.push(Object.assign(p, { where: f - armIn(j) }));
+      }
+      P.v = 2;
     }
-    for (const s of moved) {   // a picture on a frame that is now on the flow's block (the frames it holds) goes with the flow
-      const j = flowAfter(s); if (!j) continue;
-      const out = (s.pins || []).filter((p) => typeof p.where === "number" && p.where >= s.len);
-      if (out.length) { s.pins = s.pins.filter((p) => !out.includes(p)); j.pins = [...(j.pins || []), ...out.map((p) => Object.assign(p, { where: p.where - s.len }))]; }
+    for (const s of P.shots) {   // a film read in from text: lengths from what it renders
+      if (s.len == null) s.len = s.frames - lead(s);
+      if (s.join.len == null) s.join.len = s.join.frames - armIn(s.join) - armOut(s.join);
     }
     derive();
     P.shots.forEach((s) => { tidyPins(s); if (s.join.pins) tidyPins(s.join); });
@@ -751,7 +757,6 @@
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
         if (j.kind === "flow") {   // a card can go on a flow by itself: someone who arrives or leaves during it
-          arms(b, it);
           for (const p of j.pins || []) b.append(pinMark(p, it, b));
           const dropPic = pinDrop(it, b);
           b.ondragover = (e) => { if (dragCard || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
@@ -764,6 +769,7 @@
       }
       track.append(b);
     }
+    arms(L);
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
     // lanes: one per kind of card in use; a bar per stretch of shots a card is on
@@ -803,40 +809,48 @@
     return best;
   }
   function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
-  function arms(b, it) {   // a flow's arms, inside its block: what it holds of the shot before, what it redraws of that shot's end, what it holds of the shot after
-    const j = it.sh.join, on = Math.max(1, onScreen(j)), W = it.w - 2, px = (f) => Math.round(f / on * W), keyf = KEYF();
-    const part = (cls) => { const d = el("div", { class: "arm " + cls + (keyf ? " fade" : "") }); b.append(d); return d; };
-    const parts = { held: part("held"), redo: part("redo"), out: part("out") }, grips = {};
-    const put = () => {
-      const a = armIn(j), r = redraw(j), o = armOut(j);
-      Object.assign(parts.held.style, { left: "0px", width: px(a) + "px" });
-      Object.assign(parts.redo.style, { left: px(a) + "px", width: px(r) + "px" });
-      Object.assign(parts.out.style, { left: px(on - o) + "px", width: px(o) + "px" });
-      if (grips.hin) grips.hin.style.left = px(a) - 5 + "px";
-      if (grips.drop) grips.drop.style.left = px(a + r) - 5 + "px";
-      if (grips.hout) grips.hout.style.left = px(on - o) - 5 + "px";
-    };
-    const words = { hin: (v) => `holds ${v} of shot ${it.i + 1}`, drop: (v) => `redraws ${v} of shot ${it.i + 1}`, hout: (v) => `holds ${v} of shot ${it.i + 2}` };
-    const grip = (key, cls, title) => {
-      const g = el("div", { class: "grip " + cls, title }); grips[key] = g; b.append(g);
-      g.onpointerdown = (e) => {
-        if (e.button) return;
-        e.stopPropagation(); g.setPointerCapture(e.pointerId);
-        const x0 = e.clientX, v0 = +j[key] || 0, lo = key === "drop" ? 0 : 5, t = $(".t", b), was = t.textContent; let v = v0;
-        g.onpointermove = (m) => {
-          const steps = Math.round((key === "hout" ? x0 - m.clientX : m.clientX - x0) * on / W / 17);
-          let c = Math.max(lo, v0 + 17 * steps);
-          while (c !== v0 && !fits(() => { j[key] = c; })) c += c > v0 ? -17 : 17;
-          v = c; j[key] = c; put(); j[key] = v0; t.textContent = words[key](c);
-        };
-        g.onpointerup = () => { g.onpointermove = g.onpointerup = null; t.textContent = was; if (v !== v0) edit(() => { j[key] = v; }); else put(); };
+  function arms(L) {   // each flow's arms: what it holds of the shot before (that shot's last frames), what it redraws (the start of
+    // its own block), what it holds of the shot after (that shot's first frames). Each dragged by its grip
+    const keyf = KEYF();
+    L.items.forEach((it, k) => {
+      if (it.kind !== "join" || it.sh.join.kind !== "flow") return;
+      const j = it.sh.join, A = L.items[k - 1], Z = L.items[k + 1];
+      const box = (x) => $(`.blk[data-ref="${x.ref}"]`), ea = box(A), ef = box(it), ez = box(Z);
+      const scale = (x, b) => { const on = Math.max(1, onScreen(b)), W = x.w - 2; return { px: (f) => Math.round(f / on * W), per: W / on }; };
+      const sa = scale(A, A.sh), sf = scale(it, j), sz = scale(Z, Z.sh);
+      const part = (e, cls) => { const d = el("div", { class: "arm " + cls + (keyf ? " fade" : "") }); e.append(d); return d; };
+      const parts = { held: part(ea, "held"), redo: part(ef, "redo"), out: part(ez, "out") }, grips = {};
+      const put = () => {
+        const a = armIn(j), r = redraw(j), o = armOut(j), la = onScreen(A.sh);
+        Object.assign(parts.held.style, { left: sa.px(la - a) + "px", width: sa.px(a) + "px" });
+        Object.assign(parts.redo.style, { left: "0px", width: sf.px(r) + "px" });
+        Object.assign(parts.out.style, { left: "0px", width: sz.px(o) + "px" });
+        if (grips.hin) grips.hin.style.left = sa.px(la - a) - 5 + "px";
+        if (grips.drop) grips.drop.style.left = Math.max(0, sf.px(r) - 5) + "px";
+        if (grips.hout) grips.hout.style.left = sz.px(o) - 5 + "px";
       };
-    };
-    if (!keyf) {
-      if (j.ends !== "end") { grip("hin", "top", `Drag to hold more of shot ${it.i + 1}`); grip("drop", "bot", `Drag to redraw more of shot ${it.i + 1}'s end`); }
-      if (j.ends !== "start") grip("hout", "top", `Drag to hold more of shot ${it.i + 2}`);
-    }
-    put();
+      const words = { hin: (v) => `holds ${v} of shot ${it.i + 1}`, drop: (v) => `redraws ${v} of shot ${it.i + 1}`, hout: (v) => `holds ${v} of shot ${it.i + 2}` };
+      const grip = (key, on, sc, toLeft, cls, title) => {
+        const g = el("div", { class: "grip " + cls, title }); grips[key] = g; on.append(g);
+        g.onpointerdown = (e) => {
+          if (e.button) return;
+          e.stopPropagation(); g.setPointerCapture(e.pointerId);
+          const x0 = e.clientX, v0 = +j[key] || 0, lo = key === "drop" ? 0 : 5, t = $(".t", ef), was = t.textContent; let v = v0;
+          g.onpointermove = (m) => {
+            const steps = Math.round((toLeft ? x0 - m.clientX : m.clientX - x0) / sc.per / 17);
+            let c = Math.max(lo, v0 + 17 * steps);
+            while (c !== v0 && !fits(() => { j[key] = c; })) c += c > v0 ? -17 : 17;
+            v = c; j[key] = c; put(); j[key] = v0; t.textContent = words[key](c);
+          };
+          g.onpointerup = () => { g.onpointermove = g.onpointerup = null; t.textContent = was; if (v !== v0) edit(() => { j[key] = v; }); else put(); };
+        };
+      };
+      if (!keyf) {
+        if (j.ends !== "end") { grip("hin", ea, sa, true, "top", `Drag to hold more of shot ${it.i + 1}`); grip("drop", ef, sf, false, "bot", `Drag to redraw more of shot ${it.i + 1}'s end`); }
+        if (j.ends !== "start") grip("hout", ez, sz, false, "top", `Drag to hold more of shot ${it.i + 2}`);
+      }
+      put();
+    });
   }
   function pinMark(p, it, el_) {   // a picture on a frame, drawn where it lands on its block and dragged along it
     const b = it.kind === "shot" ? it.sh : it.sh.join, span = Math.max(1, it.w - 36), n = pinCount(b), at = (f) => 1 + Math.round(f / Math.max(1, n - 1) * span);
@@ -1040,8 +1054,8 @@
     ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
       onclick: () => edit(() => {
         P.picks[ref] = t.id; const b = blockOf(ref); if (!t.snap) return;
-        const { on, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit
-        const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, ends: "both" } : {}, was); if (was.len == null) b.len = b.frames - (b.kind ? armOut(b) : lead(b)); };
+        const { on, skip, v, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit
+        const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text });
       }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
@@ -1514,7 +1528,7 @@
     const want = ref ? (ref[0] === "j" ? [C.refs[C.refs.indexOf(ref) - 1], ref, C.refs[C.refs.indexOf(ref) + 1]] : [ref]) : C.refs;
     job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, film: filmSig(),
             busy: new Set(want.filter((r) => r && (r === ref || stateOf(r) !== "ok"))),
-            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { seed: b.seed, frames: b.frames, len: b.len, on: onScreen(b), text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : {}) }]; })) };
+            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { v: 2, seed: b.seed, frames: b.frames, len: b.len, on: onScreen(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : {}) }]; })) };
     say("In Comfy's queue…");
     drawTimeline(); drawInspector();
     poll();
@@ -1655,7 +1669,7 @@
       const have = takesOf(ref).find((t) => t.sig === sig);
       if (have) { P.picks[ref] = have.id; continue; }
       try {
-        const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: take.file, start: p.start, frames: Math.min(p.frames, (j.snaps.get(ref) || {}).on || p.frames), cache: p.cache || [] });
+        const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: take.file, start: p.start + ((j.snaps.get(ref) || {}).skip || 0), frames: Math.min(p.frames, (j.snaps.get(ref) || {}).on || p.frames), cache: p.cache || [] });
         const t = { id: uid(), file: r.file, sig, at: Date.now(), snap: j.snaps.get(ref) };
         takesOf(ref).push(t); P.picks[ref] = t.id; made++;
       } catch (e) { return done("Rendered, but a take couldn't be kept: " + e.message, true); }
@@ -1788,8 +1802,7 @@
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
-          Object.assign(last.join, { kind: "flow", frames, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both" });
-          last.join.len = frames - armOut(last.join);   // what it renders less what the shot after shows of it
+          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both" });
           last.flowed = true;
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";

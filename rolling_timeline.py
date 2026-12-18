@@ -539,13 +539,12 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
                 who = f"picture {slot}"
                 if slot not in loaded:
                     raise ValueError(f"{nm}: {storyboard.pin_words(g)}: there is no picture {slot} in the media loader")
-            f = 0 if w == "first" else ln - n if w == "last" else w if w >= 0 else ln + w
-            if not 0 <= f < ln or f + n > ln:
-                raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the shot is {ln} frames, 0 to {ln - 1}"
-                                 + (f", and the clip is {n}" if n > 1 else ""))
-            if bridge and not (free[0] <= f and f + n <= free[1]):
-                raise ValueError(f"{nm}: {storyboard.pin_words(g)}: a bridge's frames {free[0]} to {free[1] - 1} are its own; "
-                                 f"the rest are its shots' held frames, shown as the shots' own. Pin a frame from {free[0]} to {free[1] - n}")
+            # a bridge's frames are counted from the first one it draws itself (its held frames are its shots' own)
+            base, span = free[0], free[1] - free[0]
+            f = 0 if w == "first" else span - n if w == "last" else w if w >= 0 else span + w
+            if not 0 <= f < span or f + n > span:
+                raise ValueError(f"{nm}: {storyboard.pin_words(g)}: " + (f"the bridge draws {span} frames of its own, 0 to {span - 1}" if bridge else
+                                 f"the shot is {ln} frames, 0 to {ln - 1}") + (f", and the clip is {n}" if n > 1 else ""))
             if f + n > ln - drop:
                 raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the bridge after this shot draws its last {drop} "
                                  f"frames itself{' (hold 22)' if (nxt.get('hold'), drop) == (22, 17) else ''}, so a pin there would never be "
@@ -553,12 +552,12 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
             for k in range(f, f + n):
                 if k in at:
                     raise ValueError(f"{nm}: {at[k]} and {who} are both pinned at frame {k}"
-                                     + (" (its first frame)" if k == 0 else " (its last frame)" if k == ln - 1 else "")
+                                     + (" (its first frame)" if k == 0 else " (its last frame)" if k == span - 1 else "")
                                      + "; a frame holds one picture")
             at.update({k: who for k in range(f, f + n)})
-            where = ("the first frame" if f == 0 else f"the last frame ({f})" if f == ln - 1 else f"frame {f}") if n == 1 else (
-                f"frames {f}-{f + n - 1}" + (" (from its first frame)" if f == 0 else " (to its last frame)" if f + n == ln else ""))
-            p["fpins"].append({"slot": slot, "frame": f, "ref": g["ref"], "words": f"{who} at {where}"})
+            where = ("the first frame" if f == 0 else f"the last frame ({f})" if f == span - 1 else f"frame {f}") if n == 1 else (
+                f"frames {f}-{f + n - 1}" + (" (from its first frame)" if f == 0 else " (to its last frame)" if f + n == span else ""))
+            p["fpins"].append({"slot": slot, "frame": base + f, "ref": g["ref"], "words": f"{who} at {where}"})
             if clip:
                 p["fpins"][-1]["clip"] = clip
         p["fpins"].sort(key=lambda g: g["frame"])
@@ -1095,14 +1094,15 @@ def layout(pieces):
 
 
 def frame_label(n, pieces, starts):
-    """(text, color) for the top-left label of global frame n: the piece that put it on screen (each piece is laid
-    over the one before, so the last one to start at or before n), its frame counted from 0, and the film's time."""
-    i = max((k for k, s in enumerate(starts) if s <= n), default=None)
+    """(text, color) for the top-left label of global frame n: the piece whose content it is, its frame counted the
+    way the storyboard counts it (a shot from its first frame, a bridge from the first frame it draws itself; the
+    frames a bridge holds are its shots' own), and the film's time."""
+    own = [s + (p.get("hin", 0) if p["kind"] == "bridge" else 0) for p, s in zip(pieces, starts)]
+    i = max((k for k, s in enumerate(own) if s <= n), default=None)
     if i is None:
         return "", (255, 255, 255)
-    p = pieces[i]
-    shot = p["kind"] == "shot"
-    return (f"{'SHOT' if shot else 'FLOW'} {p['no']}  {n / FPS:.2f} s  f {n - starts[i]}",
+    shot = pieces[i]["kind"] == "shot"
+    return (f"{'SHOT' if shot else 'FLOW'} {pieces[i]['no']}  {n / FPS:.2f} s  f {n - own[i]}",
             (255, 255, 255) if shot else (255, 165, 0))
 
 
