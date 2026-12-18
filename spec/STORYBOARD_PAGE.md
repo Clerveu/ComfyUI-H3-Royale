@@ -511,9 +511,11 @@ Things the page will need that are not being worked on now. Added to as they com
 ```
 1  what the audit needs     a seed on every block (in), what every block is sent before rendering (in), Roll 4 (built 12-16)
 2  the audit                done 12-16: 78 films rated by the owner, then the fixes in section 17b (stops talking, narrators,
-                            appears in, variants, voice notes, no movement copy). Next: 3
+                            appears in, variants, voice notes, no movement copy). Next: 3, done 12-18; next: 4
 3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
-                            places H3 draws; pins as markers on a shot (done 12-17: marks dragged along the shot, set from
+                            places H3 draws (done 12-18: Draw four on a place card, one clicked becomes its picture;
+                            a place's bar is somewhere to stage shots in, or that exact framing: its picture on each shot's
+                            first frame, the card saying which by default); pins as markers on a shot (done 12-17: marks dragged along the shot, set from
                             its panel, a file dropped on it, or a frame of another take; on a flow too, anywhere on it)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
@@ -557,7 +559,6 @@ to combinations a run refuses; not in this round.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15.
 
 **From section 15's second wave, not started**
-- Places H3 draws, and the two ways of using any place (that exact framing, or somewhere to stage shots in).
 - Comparing settings side by side from the page.
 - The music video page rebuilt around this one: last of all, after the page's polish (the owner, 12-17).
 
