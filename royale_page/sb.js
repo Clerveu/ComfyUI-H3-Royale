@@ -214,6 +214,9 @@
     : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
+  // a place is somewhere to stage shots in, or that exact framing: its picture on the first frame of each shot under the bar
+  const placePic = (c) => (c.pics || [])[0] || (c.of && (cardOf(c.of) || {}).pics || [])[0] || null;
+  const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
   const freshUse = (c) => (c.kind === "sound" ? { use: "copy", who: [] } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
 
   // ---- the lines a sound or a video sends, by what its bar is for. The wording is the owner's, from jobs of his that
@@ -642,6 +645,17 @@
       }
     }
     P.cards = P.cards.filter((c) => !c.of || cardOf(c.of));
+    const want = new Map();   // a place used for its exact framing: its picture opens each shot under the bar
+    for (const u of P.uses) {
+      const c = cardOf(u.card), file = c && c.kind === "place" && framingOf(u) === "frame" && placePic(c);
+      if (file) for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b)) want.set(sh, [u.id, file]);
+    }
+    for (const sh of P.shots) {
+      const w = want.get(sh), had = (sh.pins || []).find((x) => x.from), rest = (sh.pins || []).filter((x) => !x.from);
+      if (!w && !had) continue;
+      sh.pins = w ? [Object.assign(had || { id: uid() }, { from: w[0], file: w[1], where: "first" }), ...rest] : rest;
+      tidyPins(sh);
+    }
   }
   function say(text, bad) { if (roll && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
 
@@ -800,6 +814,7 @@
                  video: [["swap", "put someone in it", "swap"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
   function useNote(u) {
     const c = cardOf(u.card); if (u.voice) return " · narrator";
+    if (c.kind === "place") return framingOf(u) === "frame" && placePic(c) ? " · exact framing" : "";
     const x = isFile(c) && USES[c.kind].find(([k]) => k === u.use);
     return x ? " · " + x[2] + (u.use === "under" ? ` ${u.db == null ? -8 : u.db} dB` : "") : "";
   }
@@ -857,6 +872,7 @@
     const m = el("div", { class: "pin", style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "flow" : "shot"} to move it` }, el("img", { src: viewURL(p.file), draggable: "false" }));
     m.onpointerdown = (e) => {
       if (e.button) return;
+      if (p.from) { e.stopPropagation(); select(it.kind, it.ref); return; }   // a place's framing: it opens the shot
       e.stopPropagation(); m.setPointerCapture(e.pointerId);
       const x0 = e.clientX, f0 = pinFrame(p, b), t = $(".t", el_), was = t.textContent; let f = f0, moved = false;
       m.onpointermove = (v) => {
@@ -884,6 +900,10 @@
   function pinsRow(b) {   // a block's panel: its pictures on frames
     const out = el("div", {}), flow = isFlow(b);
     for (const p of b.pins || []) {
+      if (p.from) { const u = P.uses.find((x) => x.id === p.from), c = u && cardOf(u.card);
+        out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), el("span", { text: `first frame: ${c ? cardName(c) : "the place"}, its exact framing` }), el("span", { class: "grow" }),
+          el("button", { text: "Stage shots in it", title: "Use the place as somewhere to stage shots in, on every shot of its bar", onclick: () => edit(() => { if (u) u.framing = "stage"; }) })));
+        continue; }
       const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === pinTop(b) ? "last" : "frame";
       const where = flow ? null : el("select", {}, ...[["first", "first frame"], ["last", "last frame"], ["frame", "frame"]].map(([v, t]) => el("option", { value: v, text: t })));
       if (where) { where.value = kind; where.onchange = () => { const g = where.value === "frame" ? freeFrame(b, Math.round(pinCount(b) / 2), p) : 0; if (g != null) edit(() => { p.where = where.value === "frame" ? pinWhere(g, b) : where.value; }); }; }
@@ -1173,6 +1193,9 @@
       const u = P.uses.find((x) => x.id === one);
       box.append(el("div", { class: "row", style: "margin:6px 0" }, el("button", { text: "Take it off these shots", onclick: removeSelected })));
       if (c.kind === "person" || isFile(c)) box.append(el("div", { class: "usebox" }, ...useFields(u, c)));
+      if (c.kind === "place") box.append(el("div", { class: "usebox" }, el("div", { class: "lab", text: "On these shots it is" }), framingPick(framingOf(u), c, (v) => {
+        u.framing = v; const pos = posMap();   // the picture is what each shot opens on now, not shot 1's first frame
+        if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; })));
     }
     const nm = field(c, "name", "input", { type: "text", live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
     nm.onblur = () => {
@@ -1223,6 +1246,10 @@
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
       const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || (c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved"); lv.onchange = () => edit(() => { c.level = lv.value; });
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
+      if (c.kind === "place") {
+        box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
+        box.append(...drawRow(c));
+      }
       if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
@@ -1241,6 +1268,47 @@
     box.append(el("div", { class: "row", style: "margin-top:16px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
   }
   // what a bar is for: the choices on a character's, a sound's or a video's stretch
+  function framingPick(v, c, on) {
+    const has = !!placePic(c), x = el("select", { style: "max-width:100%" }, el("option", { value: "stage", text: "somewhere to stage shots in" }),
+      el("option", { value: "frame", text: has ? "that exact framing: each shot opens on its picture" : "that exact framing (give it a picture first)", disabled: !has }));
+    x.value = has ? v : "stage"; x.onchange = () => edit(() => on(x.value));
+    return x;
+  }
+  function drawRow(c) {   // a place H3 draws: four pictures from the words, one of them made the card's picture
+    const lab = (t) => el("div", { class: "lab", text: t }), mine = job && job.place === c.id;
+    const go = (more) => { if (!oneLine(c.drawWords)) { say("Describe the place to draw first.", true); return; } drawPlace(c, more); };
+    const out = [lab("Or have H3 draw it"), field(c, "drawWords", "textarea", { style: "min-height:60px", placeholder: "Describe the place, the light and where the camera sits." }),
+      el("div", { class: "row", style: "margin-top:5px;gap:6px" }, el("button", { text: mine ? "Drawing…" : "Draw four", disabled: !!job, onclick: () => go(false) }),
+        c.draws && c.draws.list.length ? el("button", { text: "Four more", disabled: !!job, onclick: () => go(true) }) : null)];
+    if (c.draws && c.draws.list.length) {
+      const g = el("div", { class: "pics draws" });
+      for (const d of c.draws.list) g.append(el("div", { class: "p" + (c.drawn && c.drawn.seed === d.seed && (c.pics || []).includes(c.drawn.file) ? " on" : ""), title: `Seed ${d.seed}. Click to make it the place's picture`, onclick: () => pickDraw(c, d) },
+        el("img", { src: `/h3royale/run/${c.draws.run}/${d.file}` })));
+      out.push(lab("Click one to make it the place's picture"), g);
+    }
+    return out;
+  }
+  async function drawPlace(c, more) {
+    if (job) return;
+    c.drawSeed = more && c.drawSeed ? c.drawSeed + 4 : c.drawSeed || newSeed(); save();
+    const S = Object.assign({}, P.settings, { name: `${P.name || "Storyboard"} · place ${c.name}`, seed: 1, seeds_per_arm: 1, arms: "", mode: "places only", shots: 1, same_seed: false,
+                                              place: true, place_prompt: c.drawWords.trim(), place_seed: c.drawSeed, more_places: [] });
+    const words = { prompt: "{place}", storyboard: "" };
+    const G = { "10": { class_type: "H3RoyaleWords", inputs: { words } }, "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], settings: S } } };
+    let pid;
+    try { pid = (await post("/prompt", { prompt: G })).prompt_id; }
+    catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
+    job = { pid, place: c.id, refs: [], names: [], sigs: new Map(), snaps: new Map(), busy: new Set(), t0: Date.now(), run: null };
+    say("Drawing the place: in Comfy's queue…");
+    draw(); poll();
+  }
+  async function pickDraw(c, d) {
+    try {
+      const blob = await (await fetch(`/h3royale/run/${c.draws.run}/${d.file}`)).blob();
+      const f = await upload(new File([blob], `place_${c.name}_${d.seed}.png`, { type: "image/png" }));
+      edit(() => { const was = c.drawn && (c.pics || []).indexOf(c.drawn.file); c.pics = c.pics || []; if (was >= 0) c.pics[was] = f; else c.pics.unshift(f); c.drawn = { seed: d.seed, file: f }; });
+    } catch (e) { say("Couldn't keep that picture: " + e.message, true); }
+  }
   function useFields(u, c) {
     const lab = (text) => el("div", { class: "lab", text }), out = [];
     const pick = (opts, v, on) => { const x = el("select", { style: "max-width:100%" }, ...opts.map(([k, t]) => el("option", { value: k, text: t }))); x.value = v == null ? "" : v; x.onchange = () => edit(() => on(x.value)); return x; };
@@ -1654,6 +1722,12 @@
   async function finish(j, error, text) {
     const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); if (roll) nextTake(bad || msg === "Stopped."); };
     if (error === "Stopped.") return done(error);
+    if (j.place && !error) {   // a place drawn: its four pictures on the card
+      const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || ""), c = cardOf(j.place);
+      try { const man = await getJSON(`/h3royale/run/${m[1]}/royale.json`); if (c) c.draws = { run: m[1], list: (man.places || []).map((x) => ({ seed: x.seed, file: x.file })) }; }
+      catch (e) { return done("The place was drawn, but its pictures couldn't be read.", true); }
+      return done("Drawn. Click one to make it the place's picture.");
+    }
     if (error) return done(error.split("\n")[0].slice(0, 400), true);
     const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || "");
     if (!m) return done(st(text) || "The run ended without a result.", true);

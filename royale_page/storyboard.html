@@ -91,6 +91,8 @@
   .pics { display:flex; flex-wrap:wrap; gap:6px; }
   .pics .p { position:relative; }
   .pics img, .pics .p video { width:86px; height:86px; object-fit:cover; border-radius:5px; display:block; }
+  .pics.draws img { width:132px; height:auto; aspect-ratio:auto; object-fit:contain; cursor:pointer; }
+  .pics.draws .p.on img { outline:2px solid var(--accent, #6af); }
   .pics .p button { position:absolute; top:2px; right:2px; padding:0 6px; background:#000a; }
   .pics .add { width:86px; height:86px; border:1px dashed var(--line); border-radius:5px; display:flex; align-items:center; justify-content:center; color:var(--dim); cursor:pointer; text-align:center; font-size:12px; }
   pre.sent { white-space:pre-wrap; background:var(--deep); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px/1.4 ui-monospace, Consolas, monospace; user-select:text; max-height:340px; overflow:auto; }
