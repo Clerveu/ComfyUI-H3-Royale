@@ -126,6 +126,9 @@
   .fgrid .f { border:1px solid var(--line); border-radius:5px; overflow:hidden; cursor:pointer; background:var(--panel); }
   .fgrid .f.on { outline:2px solid var(--accent); } .fgrid .f img, .fgrid .f .noimg { width:100%; height:84px; object-fit:cover; display:flex; align-items:center; justify-content:center; font-size:22px; }
   .fgrid .f .n { font-size:11px; padding:2px 4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .qprog { margin:2px 0 8px; } .qprog .strip { display:flex; gap:3px; height:8px; margin-bottom:3px; }
+  .qprog .strip i { flex:1; border-radius:2px; background:var(--line); } .qprog .strip i.rendering { background:var(--accent); animation:pulse 1.2s ease-in-out infinite; }
+  .qprog .strip i.done { background:var(--good); } .qprog .strip i.cached { background:var(--b); } .qprog .strip i.shared { background:var(--b); opacity:.45; }
   .pinrow { margin-top:5px; gap:6px; align-items:center; } .pthumb { width:36px; height:36px; object-fit:cover; border-radius:4px; }
   #dropmark { position:absolute; top:0; width:3px; height:64px; background:var(--accent); display:none; }
   #gridmarks i { position:absolute; top:24px; height:70px; border-left:1px dotted var(--dim); }
