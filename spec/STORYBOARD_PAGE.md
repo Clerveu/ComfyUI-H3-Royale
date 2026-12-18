@@ -597,3 +597,8 @@ to combinations a run refuses; not in this round.
   so it can live with the advanced controls without changing what the basic timeline shows.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
+
+**UI/UX pile** (the owner's, 12-18: how the page reads and handles, not what it can do; not weighed yet)
+- A place card's two sources read as an either/or and should be one (the owner, 12-18): a picture, or one H3 draws.
+  Today "What this place is" (sent with every shot) and "Or have H3 draw it" (sent only to the draw) are two boxes. The
+  owner's idea: one box, with Draw four drawing from what is in it, so the place's description is already filled in.
