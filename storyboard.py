@@ -162,6 +162,11 @@ SETTINGS = [
     ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
     ("roll", re.compile(r"\[?roll\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
     ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
+    ("steps", re.compile(r"\[?steps\s+(\d+)\]?(?=[\s,]|$)")),
+    ("sampler", re.compile(r"\[?sampler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
+    ("scheduler", re.compile(r"\[?scheduler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
+    ("shift", re.compile(r"\[?(audio\s+)?shift\s+(\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
+    ("lora", re.compile(r"\[?lora\s+(\"[^\"]+\"|[^\s\"]+)\s+([+-]?\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
     ("seconds", re.compile(r"\[?(\d+(?:\.\d+)?)s\]?(?=[\s,]|$)")),
     ("frames", re.compile(r"\[?(\d+)f\]?(?=[\s,]|$)")),
     ("image", re.compile(r"\[?([+-]?)image\s+(\d+)\]?(?=[\s,]|$)")),
@@ -185,6 +190,7 @@ KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
+LORA_LINE = re.compile(r"(?i)^\s*lora\s*:\s*(.+?)(?:\s*,\s*([+-]?\d+(?:\.\d+)?))?\s*$")   # under a card: a LoRA that rides with it
 HEARD_LINE = re.compile(r"(?i)^\s*heard\s*:\s*(.*)$")                        # under a person: what they are while only heard
 SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
 WORDS = ("look", "camera", "summary", "soundscape", "music")       # cards that are words
@@ -199,7 +205,8 @@ JOBS = ("video editing", "video continuation", "reference generation", "keyframe
 COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_timeline gives it the number after those it is
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
-            "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice"}
+            "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
+            "steps", "sampler", "scheduler", "shift", "lora"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -243,7 +250,7 @@ def parse(text):
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
-                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None}
+                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None}
             last = "desc"
             if kind in WORDS:
                 cur["desc"] = rest
@@ -272,6 +279,10 @@ def parse(text):
             # a file card's lines add up; a person's, place's or thing's second one counts
             said = m.group(1).strip()
             cur["desc"], last = (cur["desc"] + "\n" + said).strip() if cur["kind"] in FILES else said, "desc"
+            continue
+        m = LORA_LINE.match(line)
+        if m and cur is not None and cur.get("kind") in SUBJECTS + WORDS + ("picture",):
+            cur["lora"] = [m.group(1).strip().strip('"'), float(m.group(2)) if m.group(2) else 1.0]
             continue
         m = MOVE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "camera":
@@ -422,6 +433,14 @@ def parse(text):
                     p["seconds"] = float(s.group(1))
                 elif key == "keystone":
                     p["keystone"] = s.group(1) == "on"
+                elif key in ("sampler", "scheduler"):
+                    p.setdefault("own", {})[key] = s.group(1)
+                elif key == "steps":
+                    p.setdefault("own", {})["steps"] = int(s.group(1))
+                elif key == "shift":
+                    p.setdefault("own", {})["audio_shift" if s.group(1) else "shift"] = float(s.group(2))
+                elif key == "lora":
+                    p.setdefault("own", {}).setdefault("loras", {})[s.group(1).strip('"')] = float(s.group(2))
                 else:
                     p[key] = int(s.group(1))
                 body = body[s.end():]
@@ -623,7 +642,8 @@ def active_cards(cards, on):
         if base:
             own = c["images"] or c["clips"]
             c = dict(c, images=c["images"] if own else base["images"], clips=c["clips"] if own else base["clips"], desc=c["desc"] or base["desc"], keep=c["keep"] if c["keep"] is not None else base["keep"],
-                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"], heard=c.get("heard") or base.get("heard", ""))
+                     voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"], heard=c.get("heard") or base.get("heard", ""),
+                     lora=c.get("lora") or base.get("lora"))
         out.append(c)
     return out
 
@@ -1290,6 +1310,18 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             else:
                 notes.append(f"{where}: \"keystone\" is for a shot after the first (it gets shot 1's first frame); "
                              "here it does nothing")
+        # its own settings: the LoRAs of the cards on it that are seen, then what its line says
+        own = {}
+        for c in mine_cards:
+            if c.get("lora") and not c.get("offscreen"):
+                own.setdefault("loras", {})[c["lora"][0]] = c["lora"][1]
+        for k, v in (p.get("own") or {}).items():
+            if k == "loras":
+                own.setdefault("loras", {}).update(v)
+            else:
+                own[k] = v
+        if own:
+            out["own"] = own
         if p.get("solo"):
             if solo is None:
                 solo = i

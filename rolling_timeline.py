@@ -104,10 +104,48 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "roll": p.get("roll"),
                     # [[loader sound index, its number, "start" | "level" | "stop", dB, "take" or None]]: a sound laid
                     # under the finished take's own sound from this piece (see mix_under)
-                    "mix": p.get("mix")})
+                    "mix": p.get("mix"),
+                    # {"loras": {file: strength}, "steps", "sampler", "scheduler", "shift", "audio_shift"}: what this
+                    # piece renders with in place of the take's (see "a piece's own settings" in the run)
+                    "own": read_own(p.get("own"), f"piece {i + 1}")})
     if out[-1]["kind"] == "bridge":
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
+
+
+OWN_KEYS = ("loras", "steps", "sampler", "scheduler", "shift", "audio_shift")
+
+
+def read_own(own, where):
+    """A piece's own settings, checked -> the same dict with only what was said, or None."""
+    if not own:
+        return None
+    if not isinstance(own, dict) or set(own) - set(OWN_KEYS):
+        raise ValueError(f"{where}: its own settings are " + ", ".join(OWN_KEYS) + f" (got {own!r})")
+    o = {}
+    if own.get("loras"):
+        if not isinstance(own["loras"], dict):
+            raise ValueError(f"{where}: its own LoRAs are {{file: strength}}")
+        o["loras"] = {str(f): round(float(v), 4) for f, v in sorted(own["loras"].items())}
+    if own.get("steps") is not None:
+        o["steps"] = read_number(own["steps"], f"{where}: steps", 1, 200)
+        if o["steps"] != int(o["steps"]):
+            raise ValueError(f"{where}: steps is a whole number")
+        o["steps"] = int(o["steps"])
+    for k in ("sampler", "scheduler"):
+        if own.get(k):
+            o[k] = str(own[k])
+    for k in ("shift", "audio_shift"):
+        if own.get(k) is not None:
+            o[k] = read_number(own[k], f"{where}: {k.replace('_', ' ')}", 0.01, 100)
+    return o or None
+
+
+def own_line(o):
+    """A piece's own settings in a few words, for the plan."""
+    parts = [f"{k.replace('_', ' ')} {o[k]:g}" if isinstance(o[k], float) else f"{k} {o[k]}" for k in OWN_KEYS[1:] if k in o]
+    parts += [f"LoRA {os.path.splitext(os.path.basename(f))[0]} {v:g}" for f, v in (o.get("loras") or {}).items()]
+    return ", ".join(parts)
 
 
 def number(pieces):
@@ -1601,7 +1639,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                  same_seed=False, frame_pins=None, source_video=None, source_mask=None, source=None,
                  model_kind=None, eta=None, s_noise=None, pin_hold=None, pin_hold_sound=None, upscaler=None,
                  control_video=None, lock=None, upscale_model=None, runup=17, bridge_color=True,
-                 names_only=False, refs=None):
+                 names_only=False, refs=None, own_model=None):
+    # own_model: a function handed a piece's own settings ({"loras", "shift", "audio_shift"}, see read_own) that
+    # returns the model that piece is sampled with: the take's chain with those LoRAs at those strengths, those
+    # shifts. A piece with own LoRAs or shifts and no such function is refused.
     # runup: frames every shot after the first renders ahead of the ones that are shown (0 or a multiple of 17).
     # bridge_color: ease each bridge's free frames onto the colours of its two shots, after decoding.
     # pin_mode: how a bridge holds its shots, mask or keyframe (read_bridge_method).
@@ -1795,9 +1836,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         """The model piece i is sampled with: under a lock, a copy patched with the control net and the piece's own
         stretch of the control video (Comfy's own Apply node); otherwise the model as handed in."""
         if lk is None or i is None:
-            return model
+            return M(i)
         from comfy_extras.nodes_minimax_h3 import MiniMaxH3FunControlNetApply
-        out = MiniMaxH3FunControlNetApply.execute(model=model, model_patch=lock_patch(), vae=vae, strength=lk["strength"],
+        out = MiniMaxH3FunControlNetApply.execute(model=M(i), model_patch=lock_patch(), vae=vae, strength=lk["strength"],
                                                   start_percent=lk["start"], end_percent=lk["end"],
                                                   control_video=ctrl_part(pieces[i]))
         return (getattr(out, "args", None) or out.result)[0]
@@ -1972,6 +2013,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                              f"ends {p['snd']['waveform'].shape[-1] / p['cps']['sample_rate']:.2f}s into this piece: H3 makes the rest")
         if p["seed"] is not None:
             row += f" | seed {p['seed']}"
+        if p.get("own"):
+            row += f" | its own settings: {own_line(p['own'])}"
         rows.append(row)
     shot_lens = sorted({p["frames"] for p in pieces if p["kind"] == "shot"})
     bridge_lens = sorted({p["frames"] for p in pieces if p["kind"] == "bridge"})
@@ -2018,6 +2061,61 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     if upscaler:
         total = max(upscale_steps, int(upscale_steps / max(upscale_denoise, 1e-3)))
         up_sigmas = comfy.samplers.calculate_sigmas(model_sampling, "linear_quadratic", total).cpu()[-(upscale_steps + 1):]
+
+    # ---- a piece's own settings: LoRAs and their strengths, steps, sampler, scheduler, shifts in place of the
+    # take's (read_own). The model is the take's chain with them, from own_model, made the first time a piece needs
+    # it and shared by the pieces that ask for the same; the sigmas and the sampler are worked out here, the film's
+    # eta / s noise going along where the sampler takes them. Each change of model between pieces re-patches the
+    # weights on the card.
+    take_res = {"sigmas": sigmas, "up": up_sigmas, "sampler": sampler, "fp": None, "o": None}
+    res_by, own_models = {}, {}
+
+    def needs_model(o):
+        return bool(o.get("loras")) or "shift" in o or "audio_shift" in o
+
+    def R(i):
+        """What piece i is sampled with: {"sigmas", "up", "sampler", "fp" (for its cache name), "o"}."""
+        o = pieces[i]["own"] if i is not None else None
+        if not o:
+            return take_res
+        key = json.dumps(o, sort_keys=True)
+        if key in res_by:
+            return res_by[key]
+        if needs_model(o) and own_model is None:
+            raise ValueError(f"{name(i)} has LoRAs or shifts of its own, and this run can't put them on (the Royale node does)")
+        sn = o.get("sampler", sampler_name)
+        if sn not in comfy.samplers.KSampler.SAMPLERS:
+            raise ValueError(f"{name(i)}: there is no sampler called {sn}")
+        sch = o.get("scheduler", scheduler)
+        if sch not in comfy.samplers.SCHEDULER_NAMES:
+            raise ValueError(f"{name(i)}: there is no scheduler called {sch}")
+        # the sigmas go by the model's sampling, which the shifts change and LoRAs don't
+        ms = (own_model({k: v for k, v in o.items() if k != "loras"}) if "shift" in o or "audio_shift" in o else model).get_model_object("model_sampling")
+        sg = comfy.samplers.calculate_sigmas(ms, sch, o.get("steps", steps)).cpu()
+        try:
+            d = sampler_dials(sn, eta, s_noise)
+        except ValueError:   # the film's eta / s noise, on a sampler that has no such number
+            d = {}
+        smp = dialed_sampler(sn, d) if (sn, d) != (sampler_name, dials) else sampler
+        up = None
+        if upscaler:
+            tot = max(upscale_steps, int(upscale_steps / max(upscale_denoise, 1e-3)))
+            up = comfy.samplers.calculate_sigmas(ms, "linear_quadratic", tot).cpu()[-(upscale_steps + 1):]
+        res_by[key] = {"sigmas": sg, "up": up, "sampler": smp, "o": o,
+                       "fp": [key, sampler_id(smp, sn), sorted(d.items()), [round(float(x), 6) for x in sg]]
+                             + ([[round(float(x), 6) for x in up]] if up is not None else [])}
+        return res_by[key]
+
+    def M(i):
+        """The model piece i is sampled with, before any lock goes on."""
+        o = pieces[i]["own"] if i is not None else None
+        if not o or not needs_model(o):
+            return model
+        key = json.dumps({k: o[k] for k in ("loras", "shift", "audio_shift") if k in o}, sort_keys=True)
+        if key not in own_models:
+            own_models.clear()   # one patched copy at a time
+            own_models[key] = own_model(o)
+        return own_models[key]
 
     # ---- fingerprints (see "the piece cache" above)
     use_cache = royale_config.size("cache_gb") > 0 if piece_cache is None else bool(piece_cache)
@@ -2094,6 +2192,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             lo += ["roll", [[j, off] for j, (_, off, _) in sorted(p["rolled"].items())]]
         if cond_tag:
             lo += ["cond", cond_tag]
+        if p.get("own"):   # what it renders with in place of the take's
+            lo += ["own", R(i)["fp"]]
         if p["cps"] is not None and p["snd"] is not None:  # the sound itself and which stretch of it this piece holds
             lo += ["copy", aud_ids[hk] if p["cpid"] is None else p["cpid"], p["cat"], "whole latents"]
         if src is not None and p["video"]:  # the stretch is the video's, already above
@@ -2210,7 +2310,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             ticks.append(time.perf_counter())
             return show(*a, **k)
 
-        result = guider.sample(noise, latent_samples, sampler, sig, denoise_mask=mask, callback=callback,
+        result = guider.sample(noise, latent_samples, R(cur["i"])["sampler"], sig, denoise_mask=mask, callback=callback,
                                disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=noise_seed)
         # the steps alone: first step's end to the last one's, plus one step's worth for the first. Loading the
         # model onto the card happens before the first step ends, so it isn't in this number.
@@ -2361,13 +2461,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         Upscale with its own two param nodes at their defaults. That sampler makes its own masks and keeps the
         sound it is given; check_tiled has refused the takes where a mask of ours would be lost."""
         if tiler is None:
-            return sample(cond, big, up_sigmas, noise_seed, mask)
+            return sample(cond, big, R(cur["i"])["up"], noise_seed, mask)
         from comfy_extras.nodes_custom_sampler import Noise_RandomNoise
         split, t_par, s_par = tiler
         if holds:
             cond = node_helpers.conditioning_set_values(cond, holds)
-        out = split.execute(latent={"samples": big}, conditioning=cond, model=model, noise=Noise_RandomNoise(noise_seed),
-                            sampler=sampler, sigmas=up_sigmas,
+        out = split.execute(latent={"samples": big}, conditioning=cond, model=M(cur["i"]), noise=Noise_RandomNoise(noise_seed),
+                            sampler=R(cur["i"])["sampler"], sigmas=R(cur["i"])["up"],
                             temporal_split_param=t_par.execute(73, 22, 0.999, "22", 24).args[0],
                             spatial_split_param=s_par.execute(512, 512, 0.25, 0.50, 256, 1.0).args[0])
         timing["secs"] = None
@@ -2483,7 +2583,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if pieces[i]["key"]:
                 start, mask = keyed(start, first["lo"], mask)
             start, mask = sounded(i, start, mask)
-            lo = sample(cond, start, sigmas, s_lo, mask)
+            lo = sample(cond, start, R(i)["sigmas"], s_lo, mask)
             keep(f_lo, lo)
             fresh = fresh_lo = True
             _mark(f"{name(i)} sample")
@@ -2529,11 +2629,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if masked:
                 start, mask = based(i, latent["samples"])
                 start, mask = sounded(i, *held(start, a["lo"], a["rlen"], b["lo"], bl, b["lead"], hd, mask, ends))
-                lo = sample(cond, start, sigmas, s_lo, mask)
+                lo = sample(cond, start, R(i)["sigmas"], s_lo, mask)
             else:
                 at = latent["samples"].unbind()[1].shape[-1]
                 start, mask = sounded(i, *based(i, latent["samples"]))
-                lo = sample(pins(cond, a["lo"], a["rlen"], b["lo"], bl, at, b["lead"], ends), start, sigmas, s_lo, mask)
+                lo = sample(pins(cond, a["lo"], a["rlen"], b["lo"], bl, at, b["lead"], ends), start, R(i)["sigmas"], s_lo, mask)
             keep(f_lo, lo)
             fresh = fresh_lo = True
             _mark(f"{name(i)} sample")
@@ -2552,11 +2652,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 cond = guided(i, cond, big)
                 if masked:
                     big, mask = sounded(i, *held(big, a["hi"], a["rlen"], b["hi"], bl, b["lead"], hd, based(i, big, True)[1], ends))
-                    hi = sample(cond, big, up_sigmas, s_hi, mask)
+                    hi = sample(cond, big, R(i)["up"], s_hi, mask)
                 else:
                     at = latent["samples"].unbind()[1].shape[-1]
                     big, mask = sounded(i, *based(i, big, True))
-                    hi = sample(pins(cond, a["hi"], a["rlen"], b["hi"], bl, at, b["lead"], ends), big, up_sigmas, s_hi, mask)
+                    hi = sample(pins(cond, a["hi"], a["rlen"], b["hi"], bl, at, b["lead"], ends), big, R(i)["up"], s_hi, mask)
                 keep(f_hi, hi)
                 fresh = True
                 _mark(f"{name(i)} upscale+polish")

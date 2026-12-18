@@ -532,7 +532,7 @@ def register(routes):
             return _fail("the request isn't in the shape expected")
         for p in built["pieces"]:   # a copied sound's tag, numbered as the engine will
             p["prompt"] = p["prompt"].replace(storyboard.COPIED, f"<Audio {sum(m[:5] in ('track', 'sound') for m in p['media']) + 1}>")
-        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends")} for p in built["pieces"]],
+        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends", "own")} for p in built["pieces"]],
                       "notes": built["notes"]})
 
     @routes.post("/h3royale/sb/read")

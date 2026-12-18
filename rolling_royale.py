@@ -1706,6 +1706,34 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             m.set_model_optimized_attention(fn)
         return with_sparse(m, ch[3])
 
+    def own_builder(S):
+        """-> the function run_timeline asks for a piece's own model (rolling_timeline.read_own): S's chain with the
+        piece's LoRAs at its strengths (a LoRA already in the chain takes the piece's strength; 0 takes it off) and
+        its shifts. Patched copies of the loaded base model: nothing new is loaded but the LoRA files."""
+        made = {}
+
+        def build(o):
+            S2 = copy.deepcopy(S)
+            for f, v in (o.get("loras") or {}).items():
+                f = _match(f, loras, "LoRA")
+                row = next((l for l in S2["loras"] if l["file"] == f), None)
+                if row is None:
+                    row = {"file": f, "strength": 1.0, "on": True, "sound": 1.0, "picture": 1.0, "words": 1.0, "blocks": None, "live": False}
+                    S2["loras"].append(row)
+                row["strength"], row["on"] = float(v), float(v) != 0
+            if "shift" in o:
+                S2["shift"] = _shift(o["shift"], "shift")
+            if "audio_shift" in o:
+                S2["audio_shift"] = _shift(o["audio_shift"], "audio shift")
+            key = (chain_of(S2), S2["shift"], S2["audio_shift"])
+            if key not in made:
+                if model_cache["base"] is None or model_cache["unet"] != S["model"]:
+                    model_for(S)
+                m = model_cache["model"] if model_cache["chain"] == chain_of(S2) else chained(S2, model_cache["base"])
+                made[key] = with_shift(m, S2)
+            return made[key]
+        return build
+
     def draw_place(s, used, pl=None):
         """One place on seed s, with the baseline's model and settings; its picture is copied into the run folder.
         pl: which place (None: the first)."""
@@ -1788,7 +1816,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             model_kind=S["model_kind"], eta=S["eta"], s_noise=S["s_noise"], pin_hold=S["pin_hold"],
             pin_hold_sound=S["pin_hold_sound"], upscaler=S["upscaler"], upscale_model=S.get("upscale_model"),
             mods=rolling_refmods.rows(mod_groups, S["refmods"]) if mods is not None else None,
-            stack_pictures=S.get("refmod_pictures", "every 4th"), cond_tag=cond_tag(S), refs=refs, **more)
+            stack_pictures=S.get("refmod_pictures", "every 4th"), cond_tag=cond_tag(S), refs=refs, own_model=own_builder(S), **more)
 
     # ---- which pieces of the waiting takes will come from the cache, for the page's strips and its time left.
     # A take is named once its model file and text encoder are loaded (its LoRAs go onto a copy, nothing new is

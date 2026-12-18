@@ -23,7 +23,8 @@
   // settings the page sets itself on every run, so they aren't on its settings page
   // words the storyboard text uses, which can't be a card's name (storyboard.RESERVED)
   const RESERVED = new Set(["beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
-                            "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice"]);
+                            "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
+                            "steps", "sampler", "scheduler", "shift", "lora"]);
   const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
   // not on the settings page: the page's own, and what every block says for itself (length, hold, seed)
   const HIDE = new Set([...OWN, "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed"]);
@@ -430,13 +431,16 @@
     for (const c of orderedCards()) {
       const nm = cardName(c);
       if (isFile(c)) continue;
+      const lora = c.lora && c.lora.file && c.lora.file !== "none" ? `  lora: ${c.lora.file}, ${+c.lora.strength || 0}` : "";
       if (isWords(c)) {
         head.push(`${c.kind} ${nm}: ${wrapNames(oneLine(c.is))}`);
+        if (lora) head.push(lora);
         if (c.kind === "camera" && oneLine(c.move)) head.push(`  move: ${wrapNames(oneLine(c.move))}`);
         continue;
       }
       const n = (c.pics || []).map((f) => num.get(f)), v = isSubject(c) ? (c.clips || []).map((f) => clipNo.get(f)) : [];
       head.push(`${c.kind} ${nm}:${n.length ? " image " + n.join(", ") : ""}${v.length ? (n.length ? ", " : " ") + "video " + v.join(", ") : ""}`);
+      if (lora) head.push(lora);
       if (c.kind === "picture") {   // in the person's own words: what it is, and what to take from it
         const is = oneLine(c.is), keep = oneLine(c.keep), typed = (t) => /^[<{(]/.test(t) || t.includes("<Picture>");
         if (is) head.push(`  is: ${wrapNames(typed(is) ? is : "<Picture> is " + stopped(is), c)}`);
@@ -500,6 +504,7 @@
           const tok = [`${j.frames}f`, `seed ${j.seed}`, KEYF() ? "hold 5" : `hold ${j.hin} ${j.hout}`];
           if (redraw(j)) tok.push(`redraw ${redraw(j)}`);
           if (j.ends !== "both") tok.push(`hold ${j.ends}`);
+          tok.push(...ownTokens(j));
           for (const p of j.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, j)}`);
           if (opt.solo === jref(before)) tok.push("solo");
           const [jcards, jnames] = step(jref(before));
@@ -510,6 +515,7 @@
       const [cards, names] = step(sref(sh));
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
+      tok.push(...ownTokens(sh));
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
       lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
@@ -525,6 +531,28 @@
   // The slots are filled per block by the node: the kind of job, the looks, soundscape and music that are on.
   const layoutText = () => ["subject_definitions:", "", "summary:", ["{task}", oneLine(P.about) + (oneLine(P.about) && P.cards.some((c) => c.kind === "summary") && /[^.!?]$/.test(oneLine(P.about)) ? "." : ""), P.cards.some((c) => c.kind === "summary") ? "{summary}" : ""].filter(Boolean).join(" "), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
                             "", "overall_soundscape:", "{soundscape}", "", "non_diegetic_music:", "{music}"].join("\n");
+  // a block's own settings, in place of the film's: steps, sampler, scheduler, shifts, LoRA strengths
+  const OWN_SET = [["steps", "steps"], ["sampler", "sampler"], ["scheduler", "scheduler"], ["shift", "shift"], ["audio_shift", "audio shift"]];
+  const said = (v) => v != null && v !== "";
+  const hasOwn = (b) => !!b.own && (OWN_SET.some(([k]) => said(b.own[k])) || Object.values(b.own.loras || {}).some(said));
+  function ownTokens(b) {
+    const o = b.own || {}, t = OWN_SET.filter(([k]) => said(o[k])).map(([k, w]) => `${w} ${o[k]}`);
+    for (const [f, v] of Object.entries(o.loras || {})) if (said(v)) t.push(`lora "${f}" ${+v}`);
+    return t;
+  }
+  // the LoRAs a block is rendered with, and the strength each has there before its own settings: the film's that are
+  // on, then those of the cards on it that are seen (a variant's, or the one it is a variant of)
+  function lorasOn(ref) {
+    const out = new Map();
+    for (const l of P.settings.loras || []) if (l.on && l.file && l.file !== "none" && +l.strength) out.set(l.file, { s: +l.strength, from: "the film" });
+    const cs = onAtRef(ref);
+    for (const c of cs) {
+      if (cs.heard.has(c.id) || cs.some((x) => x.of === c.id)) continue;
+      const l = (c.lora && c.lora.file && c.lora.file !== "none") ? c.lora : c.of && (cardOf(c.of) || {}).lora;
+      if (l && l.file && l.file !== "none") out.set(l.file, { s: +l.strength || 0, from: cardName(c) });
+    }
+    return out;
+  }
   function namesOf(refs) { let s = 0, b = 0; return refs.map((r) => (r[0] === "s" ? `shot ${++s}` : `bridge ${++b}`)); }
 
   // ---------------------------------------------------------------- what each block would be sent, and whether it is rendered
@@ -544,7 +572,7 @@
       const S = hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k)).sort());
       const still = /\{still/.test(C.prompt + C.storyboard);
       const first = C.refs[0];
-      const own = (k) => { const p = plan.pieces[k]; return [p.prompt, (p.media || []).map((m) => (/^picture_(\d+)$/.test(m) ? C.pics[+m.slice(8) - 1] : /^sound_(\d+)$/.test(m) ? C.soundKeys[+m.slice(6) - 1] : /^(clip|track)_/.test(m) ? m[0] + ":" + C.vids[+m.split("_")[1] - 1].key : m)), p.frames, p.seed, p.hold, p.ends, S, ...runsAlong(k)]; };
+      const own = (k) => { const p = plan.pieces[k]; return [p.prompt, (p.media || []).map((m) => (/^picture_(\d+)$/.test(m) ? C.pics[+m.slice(8) - 1] : /^sound_(\d+)$/.test(m) ? C.soundKeys[+m.slice(6) - 1] : /^(clip|track)_/.test(m) ? m[0] + ":" + C.vids[+m.split("_")[1] - 1].key : m)), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k)]; };
       // what its words don't show: a sound that runs along the film, by the stretch of it that falls here, and a carried-on clip
       const begins = startsAt(), on0 = carriesOn();
       const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && cardOf(u.card).file)
@@ -600,6 +628,10 @@
   }
   function tidy() {   // card bars follow the blocks they sit on
     P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); if (s.join.drop == null) s.join.drop = +s.join.hin === 22 ? 17 : 0; });
+    // a block's own strength for a LoRA that is no longer on it goes: it would put the LoRA back on
+    for (const s of P.shots) for (const [b, ref] of [[s, sref(s)], [s.join, jref(s)]]) if (b && b.own && b.own.loras) {
+      const ls = lorasOn(ref); for (const f of Object.keys(b.own.loras)) if (!ls.has(f)) delete b.own.loras[f];
+    }
     // a film from before lengths were what is on screen: the same renders, and a flow's pictures counted from its first frame
     if ((P.v || 1) < 2) {   // a film from before lengths were what is on screen: the same renders, its pictures on the same moments
       for (const s of P.shots) {
@@ -751,7 +783,7 @@
       if (it.kind === "shot") {
         ruler.append(el("i", { style: `left:${it.x}px`, text: secs(it.at) }));
         b = el("div", { class: "blk" + (isSel ? " sel" : ""), "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px` },
-          el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}` }), el("div", { class: "w", text: it.sh.text || "" }),
+          el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${hasOwn(it.sh) ? " · own settings" : ""}`, title: hasOwn(it.sh) ? "Rendered with settings of its own: " + ownTokens(it.sh).join(", ") : "" }), el("div", { class: "w", text: it.sh.text || "" }),
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
         shotPointer(b, it);
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
@@ -766,7 +798,7 @@
       } else {
         const j = it.sh.join;
         b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A flow from one shot into the next. Click to change it" },
-          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(onScreen(j))}` : "~" }),
+          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(onScreen(j))}${hasOwn(j) ? " · own settings" : ""}` : "~" }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
@@ -799,7 +831,7 @@
         for (const u of mine) {
           const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
           const bar = el("div", { class: `bar ${kind}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: "Drag an end to stretch it over more shots and joins" },
-            el("div", { class: "h l" }), cardName(c) + useNote(u), el("div", { class: "h r" }));
+            el("div", { class: "h l" }), cardName(c) + useNote(u) + (c.lora && c.lora.file && c.lora.file !== "none" ? " · LoRA" : ""), el("div", { class: "h r" }));
           bar.onclick = () => select("use", u.id);
           barPointer(bar, u, L);
           row.append(bar);
@@ -1182,6 +1214,7 @@
           ...(b.ends !== "start" ? amount("hout", `How much of shot ${n + 1} it holds`) : []));
         more.append(el("div", { class: "lab", text: "It holds on to" }), ends);
       }
+      more.append(ownBox(b, ref, isShot));
       box.append(more);
       return;
     }
@@ -1217,6 +1250,7 @@
         add.onchange = () => edit(() => { c.move = ((c.move || "").trim() + " " + add.value).trim(); });
         box.append(el("div", { class: "lab", text: "Framing and movement. It opens the shot's words" }), field(c, "move", "textarea", { style: "min-height:60px", placeholder: "The camera pushes in at slow speed toward zara." }), el("div", { style: "margin-top:5px" }, add));
       }
+      if (c.kind === "look" || c.kind === "camera") box.append(loraRow(c));
     } else if (isFile(c)) {
       const snd = c.kind === "sound";
       box.append(el("div", { class: "lab", text: snd ? "The recording" : "The video" }));
@@ -1246,6 +1280,7 @@
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
       const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || (c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved"); lv.onchange = () => edit(() => { c.level = lv.value; });
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
+      box.append(loraRow(c));
       if (c.kind === "place") {
         box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
         box.append(...drawRow(c));
@@ -1266,6 +1301,46 @@
       if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
     }
     box.append(el("div", { class: "row", style: "margin-top:16px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
+  }
+  // a block's own settings: empty = the film's. Filled in once the box's own lists are in
+  function ownBox(b, ref, isShot) {
+    const wrap = el("div", { class: "ownbox" });
+    panelInfo().then((pn) => {
+      const S = P.settings, f = (k) => pn.fields.find((x) => x.key === k) || {}, o = () => (b.own = b.own || {});
+      const film = { steps: S.steps ?? f("steps").default, sampler: S.sampler_name ?? f("sampler_name").default, scheduler: S.scheduler ?? f("scheduler").default,
+                     shift: S.shift ?? f("shift").default, audio_shift: S.audio_shift ?? f("audio_shift").default };
+      const put = (k, v) => edit(() => { if (said(v)) o()[k] = v; else if (b.own) delete b.own[k]; });
+      const num = (k, lo, hi, step) => { const i = el("input", { type: "number", min: lo, max: hi, step, placeholder: `${film[k]} (the film's)`, style: "width:130px" });
+        i.value = b.own && said(b.own[k]) ? b.own[k] : "";
+        i.onchange = () => { let v = i.value === "" ? "" : Math.min(hi, Math.max(lo, +i.value)); if (k === "steps" && v !== "") v = Math.round(v); put(k, v); };
+        return i; };
+      const pick = (k, opts) => { const x = el("select", {}, el("option", { value: "", text: `${film[k]} (the film's)` }), ...(opts || []).map((v) => el("option", { value: v, text: v })));
+        x.value = (b.own && b.own[k]) || ""; x.onchange = () => put(k, x.value); return x; };
+      const row = (lab, c) => el("div", { class: "row sm", style: "margin-top:4px" }, el("span", { style: "width:90px", text: lab }), c);
+      wrap.append(el("div", { class: "lab", text: isShot ? "This shot's own settings (empty: the film's)" : "This flow's own settings (empty: the film's)" }),
+        row("steps", num("steps", 1, 200, 1)), row("sampler", pick("sampler", f("sampler_name").opts)), row("scheduler", pick("scheduler", f("scheduler").opts)),
+        row("shift", num("shift", 0.01, 100, 0.5)), row("audio shift", num("audio_shift", 0.01, 100, 0.5)));
+      const ls = lorasOn(ref), own = (b.own && b.own.loras) || {};
+      for (const [fl, { s, from }] of ls) {
+        const i = el("input", { type: "number", step: 0.05, min: -4, max: 4, placeholder: `${s} (${from})`, style: "width:130px" });
+        i.value = said(own[fl]) ? own[fl] : "";
+        i.onchange = () => edit(() => { const L = (o().loras = o().loras || {}); if (i.value === "") delete L[fl]; else L[fl] = Math.min(4, Math.max(-4, +i.value)); });
+        wrap.append(row("LoRA " + fl.split(/[\\/]/).pop().replace(/\.safetensors$/, ""), i));
+      }
+    });
+    return wrap;
+  }
+  // a LoRA that goes with a card: on every block the card is on (where it is seen)
+  function loraRow(c) {
+    const wrap = el("div", {});
+    panelInfo().then((pn) => {
+      const l = c.lora || {}, x = el("select", { style: "max-width:100%" }, el("option", { value: "", text: c.of ? "none (the same as theirs)" : "none" }), ...(pn.loras || []).filter((n) => n !== "none").map((n) => el("option", { value: n, text: n })));
+      x.value = l.file || ""; x.onchange = () => edit(() => { c.lora = x.value ? { file: x.value, strength: said(l.strength) ? l.strength : 1 } : null; });
+      const st = el("input", { type: "number", step: 0.05, min: -4, max: 4, style: "width:80px", disabled: !l.file });
+      st.value = l.file ? (said(l.strength) ? l.strength : 1) : ""; st.onchange = () => edit(() => { c.lora.strength = Math.min(4, Math.max(-4, +st.value || 0)); });
+      wrap.append(el("div", { class: "lab", text: "Pick a LoRA to use on every shot this is on" }), el("div", { class: "row" }, el("div", { class: "grow" }, x), "strength", st));
+    });
+    return wrap;
   }
   // what a bar is for: the choices on a character's, a sound's or a video's stretch
   function framingPick(v, c, on) {
