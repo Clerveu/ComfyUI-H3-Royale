@@ -105,10 +105,15 @@
   const isFlow = (b) => !!b.kind;
   const pinCount = (b) => (isFlow(b) ? adds(b) : b.frames);
   const pinTop = (b) => (isFlow(b) ? adds(b) - 1 : b.frames - 1 - flowDraws(b));   // a flow holding 22 of a shot draws its last 17 frames itself
-  const pinFrame = (p, b) => { const n = pinCount(b); return p.where === "first" ? 0 : p.where === "last" ? n - 1 : Math.max(0, Math.min(Math.round(+p.where || 0), n - 1)); };
-  const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= b.frames - 1 ? "last" : Math.round(f));
+  // "last" on a shot is the last frame the shot itself puts on screen; a frame past that is held there
+  const pinFrame = (p, b) => { const top = pinTop(b); return p.where === "first" ? 0 : p.where === "last" ? top : Math.max(0, Math.min(Math.round(+p.where || 0), top)); };
+  const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= pinTop(b) ? "last" : Math.round(f));
   const pinWords = (p, b) => { const f = pinFrame(p, b); return isFlow(b) ? `frame ${leftShared(b) + f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
-  const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the flow` : f === 0 ? "first frame" : f === b.frames - 1 ? "last frame" : `frame ${f} · ${secs(f)}`);
+  const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the flow` : f === 0 ? "first frame" : f === pinTop(b) ? "last frame" : `frame ${f} · ${secs(f)}`);
+  function tidyPins(b) {   // one picture a frame, whatever moved under them (a hold, a length): later ones step to the nearest free frame
+    const ps = b.pins || [], taken = new Set();
+    for (const p of ps) { let f = pinFrame(p, b); if (taken.has(f)) { for (let d = 1; d < pinCount(b); d++) { const g = [f - d, f + d].find((x) => x >= 0 && x <= pinTop(b) && !taken.has(x)); if (g != null) { f = g; break; } } p.where = pinWhere(f, b); } taken.add(f); }
+  }
   function freeFrame(b, f, me) {   // the nearest frame to f with no other picture on it (one picture a frame)
     const taken = new Set((b.pins || []).filter((p) => p !== me).map((p) => pinFrame(p, b)));
     for (let d = 0; d < pinCount(b); d++) for (const g of [f - d, f + d]) if (g >= 0 && g <= pinTop(b) && !taken.has(g)) return g;
@@ -545,6 +550,7 @@
   }
   function tidy() {   // card bars follow the blocks they sit on
     P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); });
+    P.shots.forEach((s) => { tidyPins(s); if (s.join.pins) tidyPins(s.join); });
     const pos = posMap(), has = (id) => pos.has("s:" + id);
     for (const u of P.uses) {
       // a film from before joins could hold cards: a bar that ended on a shot also covered the flow after it
@@ -766,15 +772,14 @@
   function pinsRow(b) {   // a block's panel: its pictures on frames
     const out = el("div", {}), flow = isFlow(b);
     for (const p of b.pins || []) {
-      const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === b.frames - 1 ? "last" : "frame";
+      const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === pinTop(b) ? "last" : "frame";
       const where = flow ? null : el("select", {}, ...[["first", "first frame"], ["last", "last frame"], ["frame", "frame"]].map(([v, t]) => el("option", { value: v, text: t })));
       if (where) { where.value = kind; where.onchange = () => edit(() => { p.where = where.value === "frame" ? pinWhere(freeFrame(b, Math.round(b.frames / 2), p), b) : where.value; }); }
-      const num = el("input", { type: "number", min: flow ? 0 : 1, max: flow ? pinTop(b) : b.frames - 2, value: f, style: "width:64px" });
+      const num = el("input", { type: "number", min: flow ? 0 : 1, max: flow ? pinTop(b) : pinTop(b) - 1, value: f, style: "width:64px" });
       num.onchange = () => edit(() => { p.where = pinWhere(freeFrame(b, Math.max(0, Math.min(pinTop(b), Math.round(+num.value || 0))), p), b); });
       out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), flow ? el("span", { text: "frame" }) : where, kind === "frame" ? num : null,
         kind === "frame" ? el("span", { class: "dim", text: flow ? `${secs(f)} into the flow` : secs(f) }) : null, el("span", { class: "grow" }),
         el("button", { text: "Remove", onclick: () => edit(() => { b.pins = b.pins.filter((x) => x !== p); }) })));
-      if (!flow && f > pinTop(b)) out.append(el("div", { class: "sm warn", text: `The flow after this shot draws its last 17 frames itself, so this picture would never be seen. Move it to frame ${pinTop(b)} or earlier, or have the flow hold 5 of this shot.` }));
     }
     const at = () => (flow ? Math.floor(pinCount(b) / 2) : (b.pins || []).some((p) => pinFrame(p, b) === 0) ? pinTop(b) : 0);
     if (flow && !adds(b)) return el("div", { class: "dim sm", text: "Make the flow longer than what it holds to put a picture on it." });
