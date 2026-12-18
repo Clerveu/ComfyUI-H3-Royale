@@ -117,7 +117,9 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     # "track" names (followed by SAM3) made again and the rest put back
                     "pedit": p.get("edit"),
                     # the last piece only: a bridge from the last shot back into shot 1, so the film loops
-                    "loop": bool(p.get("loop")) and i == len(raw) - 1 and kind == "bridge"})
+                    "loop": bool(p.get("loop")) and i == len(raw) - 1 and kind == "bridge",
+                    # a shot only: [frames cut from its start, from its end] after rendering, in the film only
+                    "trim": [int(x) for x in p["trim"]] if kind == "shot" and p.get("trim") and any(p["trim"]) else None})
     if out[-1]["kind"] == "bridge" and not out[-1]["loop"]:
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
@@ -478,8 +480,15 @@ def fill_of(ref_video, source_video, source_mask, source, shot_seconds, bridge_s
 
 def check_lengths(pieces):
     """Every piece long enough for what its bridges hold of it, and every bridge for what it holds and re-makes
-    with frames of its own between. pieces: after set_holds."""
+    with frames of its own between. A trimmed shot: no bridge holds it, and 5 frames or more are left.
+    pieces: after set_holds."""
     for i, p in enumerate(pieces):
+        if p.get("trim"):
+            a, b = p["trim"]
+            if a < 0 or b < 0 or p["frames"] - a - b < 5:
+                raise ValueError(f"{p['name']}: trim {a} {b} leaves {p['frames'] - a - b} of its {p['frames']} frames; it keeps 5 or more")
+            if (bridge_at(pieces, i - 1) or {}).get("hout") or (bridge_at(pieces, i + 1) or {}).get("hin"):
+                raise ValueError(f"{p['name']} is trimmed and a bridge holds its frames: trim a shot with a hard cut on both sides")
         if p["kind"] == "bridge":
             need, why = p["hin"] + p["hout"] + p["drop"] + 5, f"holds {p['hin'] or p['hout']} frames at " + (
                 "each end" if p["hin"] and p["hout"] else "one end") + (f" and re-makes {p['drop']}" if p["drop"] else "")
@@ -1153,7 +1162,7 @@ def layout(pieces):
     for i, p in enumerate(pieces):
         if i:
             q = pieces[i - 1]
-            pos = starts[-1] + q["frames"]
+            pos = starts[-1] + q["frames"] - sum(q.get("trim") or ())
             if p["kind"] == "bridge":    # placed against the shot before it
                 pos -= p.get("hin", p.get("hold", PIN)) + p.get("drop", 0)
             elif q["kind"] == "bridge":  # a shot, placed against the bridge before it
@@ -1161,7 +1170,7 @@ def layout(pieces):
         starts.append(pos)
     last = pieces[-1]
     # a bridge that loops: its last frames are shot 1's first, which the film already opens on
-    return starts, starts[-1] + last["frames"] - (last.get("hout", last.get("hold", PIN)) if last.get("loop") else 0)
+    return starts, starts[-1] + last["frames"] - sum(last.get("trim") or ()) - (last.get("hout", last.get("hold", PIN)) if last.get("loop") else 0)
 
 
 def frame_label(n, pieces, starts):
@@ -1796,10 +1805,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # The reference video is read as a source as long as the whole timeline, looping if it is shorter:
         # each piece gets the frames that fall where it sits (its run-up included). A looping motion
         # reference (a run cycle) then drives every piece at one pace and in step with its neighbours.
-        p["vstart"] = (starts[i] - p["lead"]) % ref_video.shape[0] if ref_video is not None else 0
+        cut0 = (p.get("trim") or (0, 0))[0]   # a trimmed shot renders frames ahead of the ones the film shows
+        p["vstart"] = (starts[i] - p["lead"] - cut0) % ref_video.shape[0] if ref_video is not None else 0
         # copy: the sound runs along the timeline from its first frame, so a piece's stretch starts where its
         # render does (a later shot's run-up included) and joins line up with the neighbours' stretches
-        p["astart"] = starts[i] - p["lead"]
+        p["astart"] = starts[i] - p["lead"] - cut0
         # what is held as this piece's sound, and where in it the piece's render starts (p["cat"], in frames): the
         # sound copied by setting, along the timeline; or a sound out of the media loader that the storyboard
         # copies, along the whole take the same way ("take") or into one shot from the sound's own start ("shot",
@@ -2164,6 +2174,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                              f"ends {p['snd']['waveform'].shape[-1] / p['cps']['sample_rate']:.2f}s into this piece: H3 makes the rest")
         if p.get("loop"):
             row += f" | back into {name(0)}: the film loops, ending where {name(0)} begins"
+        if p.get("trim"):
+            row += f" | trimmed: {p['trim'][0]} frames off its start, {p['trim'][1]} off its end ({p['frames'] - sum(p['trim'])} shown)"
         if p["seed"] is not None:
             row += f" | seed {p['seed']}"
         if p.get("own"):
@@ -2770,7 +2782,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 _mark(f"{name(i)} upscale+polish")
                 tell(piece=i, stage="hi", state="done", seconds=timing["secs"])
         used["rendered" if fresh_lo else "upscaled" if fresh else "cached"].append(name(i))
-        return {"i": i, "lo": lo, "hi": hi, "len": pieces[i]["frames"], "rlen": pieces[i]["render"], "lead": pieces[i]["lead"]}
+        return {"i": i, "lo": lo, "hi": hi, "len": pieces[i]["frames"] - sum(pieces[i].get("trim") or ()), "rlen": pieces[i]["render"], "lead": pieces[i]["lead"]}
 
     def render_bridge(i, enc, a, b):
         f_lo, f_hi = fps[i]
@@ -2834,6 +2846,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         lead = r.get("lead", 0)
         if lead:
             imgs, wf = imgs[lead:], wf[..., round(lead / FPS * sr):]
+        tr = pieces[r["i"]].get("trim") if r.get("i") is not None else None
+        if tr:   # what the film shows of a trimmed shot
+            n = imgs.shape[0] - tr[0] - tr[1]
+            imgs, wf = imgs[tr[0]:tr[0] + n], wf[..., round(tr[0] / FPS * sr):round((tr[0] + n) / FPS * sr)]
         return imgs, wf, sr
 
     st = {"sink": None, "audio": None, "sr": None, "stamped": 0}

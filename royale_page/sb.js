@@ -91,7 +91,9 @@
   const flowBefore = (sh) => { const k = P.shots.indexOf(sh); return k > 0 && P.shots[k - 1].join.kind === "flow" ? P.shots[k - 1].join : k === 0 ? loopJoin() : null; };
   const shotBefore = (j) => P.shots.find((s) => s.join === j);
   const lead = (sh) => { const j = flowAfter(sh); return j ? redraw(j) : 0; };   // what a shot renders past its last frame on screen: what the flow after redraws
-  const onScreen = (b) => (isFlow(b) ? b.frames - armIn(b) - armOut(b) : b.frames - lead(b));
+  // a shot trimmed after rendering: frames off its start and its end that the film doesn't show (cut on both sides only)
+  const cutA = (b) => (!isFlow(b) && b.trim ? +b.trim[0] || 0 : 0), cutB = (b) => (!isFlow(b) && b.trim ? +b.trim[1] || 0 : 0);
+  const onScreen = (b) => (isFlow(b) ? b.frames - armIn(b) - armOut(b) : b.frames - lead(b) - cutA(b) - cutB(b));
   const blockLen = (ref) => { const b = blockOf(ref); return !b ? 0 : !isFlow(b) ? onScreen(b) : b.kind === "flow" ? onScreen(b) : 0; };
   function derive() {   // what H3 renders, from what is on screen
     for (const s of P.shots) { s.frames = nearestLen(s.len + lead(s)); const j = s.join; if (j && j.kind === "flow") j.frames = nearestLen(armIn(j) + j.len + armOut(j)); }
@@ -111,6 +113,7 @@
       const fb = flowBefore(s), on = onScreen(s);
       const fa = flowAfter(s);
       if (on < Math.max(1, (fb ? armOut(fb) : 0) + (fa ? armIn(fa) : 0))) out.add("short:" + s.id);   // shorter than what its flows hold of it
+      if ((cutA(s) || cutB(s)) && (fb || fa || on < 5)) out.add("trim:" + s.id);   // a trimmed shot: no flow holds it, 5 frames or more left
       if (carryTail(s) && on < carryTail(s)) out.add("tail:" + s.id);
       const j = flowAfter(s);
       if (j && off(j.frames, armIn(j) + j.len + armOut(j))) out.add("len:j" + s.id);
@@ -145,7 +148,7 @@
   const pinBottom = (b) => (isFlow(b) ? 0 : Math.max(Math.min(carryTail(b), pinTop(b)), keyed(b) && P.settings.lead_in === false ? 1 : 0));
   const pinFrame = (p, b) => { const top = pinTop(b), lo = pinBottom(b); return Math.max(lo, p.where === "first" ? 0 : p.where === "last" ? top : Math.min(Math.round(+p.where || 0), top)); };
   const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= pinTop(b) ? "last" : Math.round(f));
-  const pinWords = (p, b) => { const f = pinFrame(p, b); return isFlow(b) ? `frame ${f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
+  const pinWords = (p, b) => { const f = pinFrame(p, b) + cutA(b); return isFlow(b) ? `frame ${f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
   const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the flow` : f === 0 ? "first frame" : f === pinTop(b) ? "last frame" : `frame ${f} · ${secs(f)}`);
   function tidyPins(b) {   // one picture a frame, whatever moved under them (a hold, a length): later ones step to the nearest free frame
     const ps = b.pins || [], taken = new Set(), lo = pinBottom(b), top = pinTop(b);
@@ -529,6 +532,7 @@
       const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
       if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
       tok.push(...ownTokens(sh));
+      if (cutA(sh) || cutB(sh)) tok.push(`trim ${cutA(sh)} ${cutB(sh)}`);
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
       lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
@@ -604,7 +608,7 @@
         return x.length ? [x] : []; };
       C.refs.forEach((ref, k) => { if (ref[0] === "s") {
         const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
-        sigs.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? sigs.get(first) : 0]));
+        sigs.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? sigs.get(first) : 0, ...(cutA(sh) || cutB(sh) ? [[cutA(sh), cutB(sh)]] : [])]));
       } });
       C.refs.forEach((ref, k) => { if (ref[0] === "j") sigs.set(ref, hash([own(k), sigs.get(C.refs[k - 1]), sigs.get(C.refs[k + 1] || C.refs[0])])); });
     }
@@ -995,11 +999,11 @@
         for (let k = -4; k <= 4; k++) if (f0 + 17 * k > 0) marks.append(el("i", { style: `left:${it.x + Math.max(46, (f0 + 17 * k) / FPS * P.zoom)}px` }));
         b.onpointermove = (m) => {
           let c = f0 + 17 * Math.round((m.clientX - x0) / P.zoom * FPS / 17);
-          while (c !== f0 && !fits(() => { it.sh.len = c; })) c += c > f0 ? -17 : 17;
+          while (c !== f0 && !fits(() => { it.sh.len = c; it.sh.trim = null; })) c += c > f0 ? -17 : 17;   // a new length is a new shot: untrimmed
           f = c; moved = moved || f !== f0;
           b.style.width = Math.max(46, f / FPS * P.zoom) - 2 + "px"; $(".t", b).textContent = `${it.i + 1} · ${secs(f)}`;
         };
-        b.onpointerup = () => { b.onpointermove = b.onpointerup = null; marks.textContent = ""; if (moved && f !== f0) edit(() => { it.sh.len = f; }); else drawTimeline(); };
+        b.onpointerup = () => { b.onpointermove = b.onpointerup = null; marks.textContent = ""; if (moved && f !== f0) edit(() => { it.sh.len = f; it.sh.trim = null; }); else drawTimeline(); };
         return;
       }
       const L = layout(), gaps = L.items.filter((i) => i.kind === "shot").map((i) => i.x).concat([L.width]);
@@ -1123,8 +1127,8 @@
     return [el("div", { class: "hl" }, back, ta), list];
   }
   function lenRow(b) {   // its length on screen, in H3's steps
-    const n = onScreen(b), can = (d) => fits(() => { b.len = n + 17 * d; });
-    const step = (d) => edit(() => { b.len = n + 17 * d; });
+    const n = onScreen(b), base = n + cutA(b) + cutB(b), can = (d) => fits(() => { b.len = base + 17 * d; });
+    const step = (d) => edit(() => { b.len = base + 17 * d; });
     return el("div", { class: "len" }, el("button", { text: "−", disabled: !can(-1), onclick: () => step(-1) }), el("span", { text: `${secs(n)} · ${n} frames` }), el("button", { text: "+", disabled: !can(1), onclick: () => step(1) }));
   }
   function takesRow(ref) {
@@ -1209,6 +1213,16 @@
       box.append(el("div", { class: "row", style: "margin:6px 0" }, el("span", { class: "state " + c, text: w }), el("span", { class: "grow" }),
         el("button", { class: "go", text: isShot ? "Render this shot" : "Render this join", disabled: !!job, onclick: () => render(ref) })));
       box.append(el("div", { class: "lab", text: "Length" }), lenRow(b));
+      if (isShot && !flowBefore(b) && !flowAfter(b)) {   // trimmed in the film after rendering: the shot itself isn't made again
+        const t = b.trim || [0, 0], full = b.frames - lead(b);
+        const box2 = (k) => { const i = el("input", { type: "number", min: 0, step: 1, style: "width:70px" }); i.value = +t[k] || 0;
+          i.onchange = () => { const v = Math.max(0, Math.round(+i.value || 0)), next = k ? [+t[0] || 0, v] : [v, +t[1] || 0];
+            if (full - next[0] - next[1] < 5 || !fits(() => { b.trim = next; })) { i.value = +t[k] || 0; return; }
+            edit(() => { b.trim = next[0] || next[1] ? next : null; }); };
+          return i; };
+        box.append(el("div", { class: "lab", text: "Frames to cut off its start and its end" }),
+          el("div", { class: "row sm" }, "start", box2(0), "end", box2(1), el("span", { class: "dim", text: `of ${full} frames` })));
+      }
       const cardsHere = onAtRef(ref);
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
         ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } }));
@@ -1765,7 +1779,7 @@
     const want = ref ? (ref[0] === "j" ? [C.refs[C.refs.indexOf(ref) - 1], ref, C.refs[C.refs.indexOf(ref) + 1]] : [ref]) : C.refs;
     job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, film: filmSig(),
             busy: new Set(want.filter((r) => r && (r === ref || stateOf(r) !== "ok"))),
-            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { v: 2, seed: b.seed, frames: b.frames, len: b.len, on: onScreen(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : {}) }]; })) };
+            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { v: 2, seed: b.seed, frames: b.frames, len: b.len, on: onScreen(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : { trim: b.trim || null }) }]; })) };
     say("In Comfy's queue…");
     drawTimeline(); drawInspector();
     poll();

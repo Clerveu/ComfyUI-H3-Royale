@@ -179,6 +179,7 @@ SETTINGS = [
     ("seed", re.compile(r"\[?seed\s+(\d+)\]?(?=[\s,]|$)")),
     ("solo", re.compile(r"\[?solo\]?(?=[\s,]|$)")),
     ("loop", re.compile(r"\[?loop\]?(?=[\s,]|$)")),
+    ("trim", re.compile(r"\[?trim\s+(\d+)\s+(\d+)\]?(?=[\s,]|$)")),
     ("hold", re.compile(r"\[?hold\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("redraw", re.compile(r"\[?redraw\s+(\d+)\]?(?=[\s,]|$)")),
     ("ends", re.compile(r"\[?hold\s+(start|end)\]?(?=[\s,]|$)")),
@@ -212,7 +213,7 @@ COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_time
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
-            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop"}
+            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -436,6 +437,8 @@ def parse(text):
                     p["solo"] = True
                 elif key == "loop":
                     p["loop"] = True
+                elif key == "trim":
+                    p["trim"] = [int(s.group(1)), int(s.group(2))]
                 elif key == "roll":
                     p.setdefault("roll" if s.group(1) == "audio" else "vroll", []).append(int(s.group(2)))
                 elif key == "guide":
@@ -1403,6 +1406,11 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 own[k] = v
         if own:
             out["own"] = own
+        if p.get("trim"):
+            if p["kind"] == "shot":
+                out["trim"] = p["trim"]
+            else:
+                notes.append(f"{where}: \"trim\" is for a shot with a hard cut on both sides; on a bridge it does nothing")
         if p.get("loop"):
             if p["kind"] == "bridge" and i == len(raw) - 1:
                 out["loop"] = True
