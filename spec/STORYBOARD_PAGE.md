@@ -586,4 +586,13 @@ to combinations a run refuses; not in this round.
 - Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)
 
+- Basic and full toolsets (the owner, 12-17; long assumed, never discussed till now). Once what the page does is settled,
+  go through the whole page and sort every control into what everyone needs to make a film (click a few things, fill
+  some boxes, prompt) and what only a power user reaches for (pictures on frames, holds and redraws, and the like).
+  The basic things first; the rest after them, collapsible, still there. On first use a person picks the basic or the
+  full toolset: basic opens with the advanced parts collapsed, to be ignored; full shows everything, much as now.
+  Section 0's "a simple surface has to exist beside the full one" is this. One reading to start from (12-17, on holds):
+  time on the timeline is whose words are on screen; a hold is a tie between a flow and a shot, not a stretch of time,
+  so it can live with the advanced controls without changing what the basic timeline shows.
+
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
