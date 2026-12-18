@@ -514,7 +514,7 @@ Things the page will need that are not being worked on now. Added to as they com
                             appears in, variants, voice notes, no movement copy). Next: 3
 3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
                             places H3 draws; pins as markers on a shot (done 12-17: marks dragged along the shot, set from
-                            its panel, a file dropped on it, or a frame of another take; on a flow too, on what it adds)
+                            its panel, a file dropped on it, or a frame of another take; on a flow too, anywhere on it)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
                             the footage lane, a film that loops, trimming a finished shot.
@@ -527,17 +527,28 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
 
-**The timeline shows who draws each frame (the owner, 12-17).** A block on the timeline covers exactly the frames on
-screen that its piece's render supplies, and every frame number the page, the text and the log give for a moment is the
-same one. Today it doesn't: a flow is drawn only as what it adds, between its shots. What the engine actually lays in
-(shot 1, then the flow over it, then shot 2 over the flow): the flow supplies the film from its first rendered frame,
-which is its held frames of shot 1 (shot 1's own latents, decoded again by the flow: 5, or 22 with hold 22) and, with
-hold 22, the 17 it redraws at shot 1's end; shot 2 supplies all of its own frames, the flow's held end included. So
-shot 1's block ends where the flow's render starts, 5 or 39 frames before its rendered end, and the flow's block runs
-to shot 2's first frame. A picture on a flow's "frame 0" today lands on the first frame after shot 1's block, is
-"frame 5" (or 39) in the text and frame 101 of a film whose shot 1 is 100: three numbers for one moment, and the flow
-has already started. To be made right with the overlap handles (idea pile) in step 5; pins on flows then reach the 17
-redrawn frames too.
+**The timeline shows each block as long as it is on screen (decided with the owner and built, 12-17).** A shot's length
+is what it shows; a flow's is from where its shot before stops being on screen to the shot after's first frame. What
+H3 renders is worked out from that and never shown: a shot before a flow renders its length plus what the flow holds
+and redraws of it, a flow its length plus what it holds of the shot after. So making a flow hold more of the shot
+before renders that shot again, and adding a shot after the last makes the old last one render what the new flow
+holds of it. The ruler, card bars, kept clips, pictures on frames and the frame labels all go by these lengths, and
+a moment has one frame number on the page, in the text and in the log (frame labels count from 0 and name the piece
+on screen). A flow's arms sit inside its block, each with a grip: what it holds of the shot before (hatched, those
+are that shot's own frames on screen), what it redraws of that shot's end (striped), and what it holds of the shot
+after (outlined: a gauge, those frames play as the shot after's). Steps of 17 frames; the same three amounts are in
+the flow's panel. A picture on the flow's held part goes onto the shot before, unseen. The text reads any hold
+(5, 22, 39 ...) and a redraw of its own: `hold 22 5 redraw 17`; `hold 22` alone redraws nothing; the node's
+bridge_hold "22 frames" and the page's "Flows hold 22" are still 22 + 17. Keyframe flows are drawn the same, their
+5-frame ends as fades, with no grips.
+Every stop is silent: a length, arm, flow/cut switch or move between shots that a run would refuse doesn't happen
+(too long for H3, shorter than what the flow before holds of it, a flow with no frames of its own between its arms,
+shot 1 shorter than the clip it carries on from, a sound past the end of its recording); a card, bar or picture that
+would hand a block more than H3 takes is taken back; frame 0 of a shot that gets the keystone with no lead-in, and
+the frames of the clip shot 1 carries on from, take no picture ("First frame of shot N" turns that shot's keystone
+off); a card can't take a word the text uses as its name. The page's plan check runs everything a run checks before
+rendering (holds, keystone, carried-on clip, pins, model kind, lengths). The film's settings page can still be set
+to combinations a run refuses; not in this round.
 
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot.
@@ -568,7 +579,7 @@ redrawn frames too.
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused.
 - A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
 - Libraries: with the two above, people build and share collections of camera movements and looks.
-- The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, and able to go past 22. (Today a flow holds 5 or 22 of each neighbour, chosen per side in its drawer; the language reads only those two, so more than 22 is a change to the engine's holds, not only to the page.)
+- The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Today the engine refuses a storyboard that ends on a flow. Open: the sound across the seam.
 - Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.)

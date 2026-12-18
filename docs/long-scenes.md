@@ -96,7 +96,7 @@ Bare lowercase words right after the marker, before the text.
 
 ```
 > 7s She fills the kettle at the tap and sets it on the stove.
-~ 11s hold 22 She walks across the kitchen to the shelf and takes a mug down.
+~ 11s hold 22 redraw 17 She walks across the kitchen to the shelf and takes a mug down.
 > take 2 She pours the hot water into the mug and stirs it.
 ```
 
@@ -106,8 +106,9 @@ Bare lowercase words right after the marker, before the text.
 take 2                    another roll of this piece only (a shot or a bridge)
 seed 5001                 this exact seed for this piece
 solo                      render only this piece (a bridge brings its two shots)
-hold 5 / hold 22          on a bridge: how much of its two shots it holds
+hold 5 / hold 22          on a bridge: how much of its two shots it holds (5, 22, 39, 56 ...)
 hold 5 22                 on a bridge: 5 of the shot before, 22 of the shot after
+redraw 17                 on a bridge: it draws the last 17 frames of the shot before again itself (0, 17, 34 ...)
 hold start                on a bridge: it holds the shot before only, and ends on a hard cut to the next shot
 hold end                  on a bridge: a hard cut in from the shot before; it holds the shot after only
 image 2                   start handing picture 2 over, from this piece on
@@ -187,7 +188,7 @@ place_seed = -1     the run's seed; any other number is that seed
 
 ### Choose how hard a bridge grips: 5 frames or 22
 
-`bridge_hold` on the box, or `hold 5` / `hold 22` on one bridge's line, or `hold = 5 | 22` as an arm to see both.
+`bridge_hold` on the box, or `hold 5` / `hold 22 redraw 17` on one bridge's line, or `hold = 5 | 22` as an arm to see both (22 there is `hold 22 redraw 17`).
 
 - **5 frames**: the bridge holds the last 5 frames of the shot before it and 5 frames of the shot after it. That fixes where things are at the join, but 5 frames is too little for H3 to read how fast they are moving, so the pace can change from one piece to the next.
 - **22 frames**: it holds 22 at each end, enough for H3 to pick up the motion and carry the same pace across the join. It also starts 17 frames before the shot's end and draws that ending itself, because the last frames of a clip tend to be stiff.

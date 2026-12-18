@@ -50,11 +50,13 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    A pin holds one frame; whether the picture is also handed over as a reference is still "image 3" / "-image 3".
    On a bridge only:
      hold 5          this bridge holds 5 frames of each neighbour
-     hold 22         ... 22 frames of each neighbour, starting 17 frames before the shot's end and drawing
-                     that ending itself (carries pace across the join)
-     hold 5 22       5 frames of the shot before, 22 of the shot after (either order of 5 and 22; the first
-                     number is the way in, the second the way out)
-   Without it a bridge uses the node's bridge_hold setting. It applies to that one bridge only.
+     hold 22         ... 22 frames of each neighbour (5, 22, 39, 56 ...: 17 more each step)
+     hold 22 5       22 frames of the shot before, 5 of the shot after (the first number is the way in,
+                     the second the way out)
+     redraw 17       the bridge draws the last 17 frames of the shot before itself, after the frames it holds
+                     (0, 17, 34 ...; none without it). hold 22 redraw 17 carries pace across the join
+   Without hold a bridge uses the node's bridge_hold setting (22 frames there is hold 22 redraw 17). It applies
+   to that one bridge only.
      hold start      this bridge holds the shot before it only, and ends on a hard cut to the next shot
      hold end        ... the shot after it only: a hard cut in from the shot before
    Without either a bridge holds both. Goes with hold 5 / hold 22 (hold 22 hold end).
@@ -168,7 +170,8 @@ SETTINGS = [
     ("take", re.compile(r"\[?take\s+(\d+)\]?(?=[\s,]|$)")),
     ("seed", re.compile(r"\[?seed\s+(\d+)\]?(?=[\s,]|$)")),
     ("solo", re.compile(r"\[?solo\]?(?=[\s,]|$)")),
-    ("hold", re.compile(r"\[?hold\s+(5|22)(?:\s+(5|22))?\]?(?=[\s,]|$)")),
+    ("hold", re.compile(r"\[?hold\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
+    ("redraw", re.compile(r"\[?redraw\s+(\d+)\]?(?=[\s,]|$)")),
     ("ends", re.compile(r"\[?hold\s+(start|end)\]?(?=[\s,]|$)")),
     ("keystone", re.compile(r"\[?keystone\s+(on|off)\]?(?=[\s,]|$)")),
 ]
@@ -196,7 +199,7 @@ JOBS = ("video editing", "video continuation", "reference generation", "keyframe
 COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_timeline gives it the number after those it is
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
-            "hold", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice"}
+            "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -408,7 +411,11 @@ def parse(text):
                     p.setdefault("mix", []).append((int(s.group(1)), float(s.group(2)) if s.group(2) else None))
                 elif key == "hold":
                     h_in, h_out = int(s.group(1)), int(s.group(2) or s.group(1))
-                    p["hold"] = [h_in, 17 if h_in == 22 else 0, h_out]   # way in, what it re-makes of the shot before, way out
+                    p["hold"] = [h_in, p.get("redraw", 0), h_out]   # way in, what it re-makes of the shot before, way out
+                elif key == "redraw":
+                    p["redraw"] = int(s.group(1))
+                    if "hold" in p:
+                        p["hold"][1] = p["redraw"]
                 elif key == "ends":
                     p["ends"] = s.group(1)
                 elif key == "seconds":
@@ -1269,6 +1276,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             else:
                 notes.append(f"{where}: \"hold\" is a bridge setting (it says how a ~ line grips its two shots); "
                              "on a shot it does nothing")
+        if "redraw" in p and (p["kind"] != "bridge" or "hold" not in p):
+            notes.append(f"{where}: \"redraw\" goes with hold on a bridge (hold 22 redraw 17); here it does nothing")
         if "ends" in p:
             if p["kind"] == "bridge":
                 out["ends"] = p["ends"]

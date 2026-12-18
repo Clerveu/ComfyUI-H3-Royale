@@ -420,6 +420,33 @@ def fill_of(ref_video, source_video, source_mask, source, shot_seconds, bridge_s
             "bridge": round(float(bridge_seconds) * FPS), "hold": h, "drop": d}
 
 
+def check_lengths(pieces):
+    """Every piece long enough for what its bridges hold of it, and every bridge for what it holds and re-makes
+    with frames of its own between. pieces: after set_holds."""
+    for i, p in enumerate(pieces):
+        if p["kind"] == "bridge":
+            need, why = p["hin"] + p["hout"] + p["drop"] + 5, f"holds {p['hin'] or p['hout']} frames at " + (
+                "each end" if p["hin"] and p["hout"] else "one end") + (f" and re-makes {p['drop']}" if p["drop"] else "")
+        else:
+            before, after = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
+            h_in = before["hout"] if before else 0
+            h_out, d_out = (after["hin"], after["drop"]) if after else (0, 0)
+            need, why = h_in + h_out + d_out, "gives its bridges " + " + ".join(str(x) for x in (h_in, h_out, d_out) if x) + " frames"
+        if p["frames"] < need:
+            nm = p["name"]
+            raise ValueError(f"{nm} is {p['frames']} frames ({p['frames'] / FPS:.1f}s) and {why}: it needs at least "
+                             f"{align(need)} frames ({align(need) / FPS:.1f}s). Make it longer, or hold less on that bridge.")
+
+
+def pre_checks(pieces, runup, solo=None):
+    """What a run refuses before rendering that the plan ahead of it (the Royale's, the storyboard page's) has to
+    refuse as well, once holds, the keystone and the pins are settled: lengths, and a pin where the keystone goes.
+    solo: the piece a solo run renders (the keystone stays only when that run has shot 1)."""
+    check_lengths(pieces)
+    if solo is None or solo in (0, 1):
+        keystone_clash(pieces, runup)
+
+
 def keystone_clash(pieces, runup):
     """With no run-up, frame 0 of a shot that gets the keystone is the keystone's: a pin there is refused.
     pieces: after plan_pins and set_keystone. A piece's place in the whole timeline is its "gi" (a solo run) or
@@ -1068,27 +1095,15 @@ def layout(pieces):
 
 
 def frame_label(n, pieces, starts):
-    """(text, color) for the top-left label of global frame n. Shot frames win where pieces overlap."""
-    for i, p in enumerate(pieces):
-        if p["kind"] != "shot":
-            continue
-        s, ln = starts[i], p["frames"]
-        before, after = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
-        h_in = before.get("hout", before.get("hold", PIN)) if before else 0
-        hold = after.get("hin", after.get("hold", PIN)) if after else 0
-        drop = after.get("drop", 0) if after else 0
-        if s <= n < s + ln - drop:  # its last `drop` frames are shown as the bridge's
-            k, f = p["no"], n - s + 1
-            if f <= h_in:
-                return f"SHOT {k}  f {f}/{ln} = BRIDGE {before['no']} end pin", (255, 255, 0)
-            if f > ln - drop - hold:
-                return f"SHOT {k}  f {f}/{ln} = BRIDGE {after['no']} start pin", (255, 255, 0)
-            return f"SHOT {k}  f {f}/{ln}", (255, 255, 255)
-    for i, p in enumerate(pieces):
-        s, ln = starts[i], p["frames"]
-        if p["kind"] == "bridge" and s <= n < s + ln:
-            return f"BRIDGE {p['no']}  f {n - s + 1}/{ln}  FREE", (255, 165, 0)
-    return "", (255, 255, 255)
+    """(text, color) for the top-left label of global frame n: the piece that put it on screen (each piece is laid
+    over the one before, so the last one to start at or before n), its frame counted from 0, and the film's time."""
+    i = max((k for k, s in enumerate(starts) if s <= n), default=None)
+    if i is None:
+        return "", (255, 255, 255)
+    p = pieces[i]
+    shot = p["kind"] == "shot"
+    return (f"{'SHOT' if shot else 'FLOW'} {p['no']}  {n / FPS:.2f} s  f {n - starts[i]}",
+            (255, 255, 255) if shot else (255, 165, 0))
 
 
 def _font(size):
@@ -1687,19 +1702,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     pin_lines = plan_pins(pieces, frame_pins, slot_at, sv=sv, wired=[x is not None for x in sounds], shape=shape)
     pin_lines += set_kind(pieces, kind, runup, slot_at, had_video, wired_roles, had_mods)
-    for i, p in enumerate(pieces):
-        if p["kind"] == "bridge":
-            need, why = p["hin"] + p["hout"] + p["drop"] + 5, f"holds {p['hold']} frames at " + (
-                "each end" if p["hin"] and p["hout"] else "one end") + (f" and re-makes {p['drop']}" if p["drop"] else "")
-        else:
-            before, after = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
-            h_in = before["hout"] if before else 0
-            h_out, d_out = (after["hin"], after["drop"]) if after else (0, 0)
-            need, why = h_in + h_out + d_out, "gives its bridges " + " + ".join(str(x) for x in (h_in, h_out, d_out) if x) + " frames"
-        if p["frames"] < need:
-            nm = p["name"]
-            raise ValueError(f"{nm} is {p['frames']} frames ({p['frames'] / FPS:.1f}s) and {why}: it needs at least "
-                             f"{align(need)} frames ({align(need) / FPS:.1f}s). Make it longer, or use hold 5 on that bridge.")
+    check_lengths(pieces)
     starts, F = layout(pieces)
     w, h = max(32, int(width) // 32 * 32), max(32, int(height) // 32 * 32)
     na = round(PIN * FRAME_RESCALE)

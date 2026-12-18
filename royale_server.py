@@ -6,7 +6,8 @@
                                       a timeline of shots, written out as a storyboard for the Royale node
   GET  /h3royale/storyboard           the storyboard page (royale_page/storyboard.html): a film as shots, joins and
                                       cards, written out as a storyboard for the Royale node
-  POST /h3royale/sb/plan              {storyboard, prompt, pictures, tracks, sounds, seed}: what each piece would be sent
+  POST /h3royale/sb/plan              {storyboard, prompt, pictures, tracks, sounds, seed, checks}: what each piece would be sent;
+                                      with checks (the film's settings), everything a run refuses before rendering
                                       (storyboard.build, nothing rendered): {pieces: [{kind, prompt, media, frames,
                                       seed}], notes} or {error}
   POST /h3royale/sb/read              {text}: a storyboard as text, read (storyboard.parse): {cards, pieces, ...}
@@ -492,6 +493,25 @@ def register(routes):
             raise web.HTTPBadRequest()
         return os.path.join(folder_paths.get_user_directory(), "h3_royale_storyboard", project)
 
+    def _sb_checks(built, prompt, ck, loaded, refs):
+        """The refusals a run of the Royale gives before rendering, for the storyboard page's film: holds, the
+        keystone, a clip carried on from, pins, the model kind, lengths. Raises ValueError as the run would."""
+        from . import rolling_timeline, royale_fields
+        pieces, _ = rolling_timeline.parse_timeline({"pieces": built["pieces"]}, prompt, "", 124, 73)
+        method = rolling_timeline.read_bridge_method(ck.get("bridge_method") or "mask")
+        rolling_timeline.set_holds(pieces, royale_fields.BRIDGE_HOLDS.get(ck.get("bridge_hold"), (5, 0)), method)
+        rolling_timeline.set_keystone(pieces, bool(ck.get("keystone")))
+        src, sv = ck.get("source"), None
+        if isinstance(src, dict) and int(src.get("frames") or 0) > 0:   # the film carries on from a clip's last frames
+            sv = {"mode": "continue", "said": True, "tail": int(src.get("tail") or 22), "n": int(src["frames"]), "on": True,
+                  "grow": 16, "feather": 0, "invert": False, "paste": True}
+        sv = rolling_timeline.set_source(pieces, None, sv, False)
+        shape = rolling_timeline.refs_shape(refs)
+        rolling_timeline.plan_pins(pieces, None, loaded, sv=sv, wired=(False, False), shape=shape)
+        runup = 17 if ck.get("lead_in") else 0
+        rolling_timeline.set_kind(pieces, rolling_timeline.read_kind(ck.get("model_kind") or "reference"), runup, loaded)
+        rolling_timeline.pre_checks(pieces, runup, built["solo"])
+
     @routes.post("/h3royale/sb/plan")
     async def sb_plan(request):
         from . import storyboard
@@ -499,9 +519,13 @@ def register(routes):
         try:
             b = await request.json()
             n_s, trk = int(b.get("sounds") or 0), [bool(t) for t in b.get("tracks") or []]   # tracks: a video each, has its sound
+            refs = {"videos": len(trk), "tracks": trk, "sounds": n_s} if n_s or trk else None
+            loaded = list(range(1, int(b.get("pictures") or 0) + 1))
             built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
-                                     list(range(1, int(b.get("pictures") or 0) + 1)),
-                                     refs={"videos": len(trk), "tracks": trk, "sounds": n_s} if n_s or trk else None)
+                                     loaded, refs=refs)
+            ck = b.get("checks")
+            if isinstance(ck, dict):   # what a run checks before it renders anything, with the film's settings
+                _sb_checks(built, str(b.get("prompt") or ""), ck, loaded, refs)
         except ValueError as e:
             return _json({"error": str(e)})
         except (TypeError, AttributeError, OverflowError):

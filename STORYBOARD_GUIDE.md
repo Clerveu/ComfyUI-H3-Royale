@@ -65,15 +65,17 @@ Settings go right after the marker, in lowercase, before the words.
 
 ```
 > 7s She fills the kettle at the tap and sets it on the stove.
-~ 11s hold 22 She walks across the kitchen to the shelf and takes a mug down.
+~ 11s hold 22 redraw 17 She walks across the kitchen to the shelf and takes a mug down.
 > take 2 She pours the hot water into the mug and stirs it.
 ```
 - `7s` / `158f` this piece's length, in seconds or frames. It snaps to the nearest length H3 can make
 - `take 2` another roll of this piece only. The rest comes back from the cache
 - `seed 5001` this exact seed for this piece
 - `solo` render only this piece, to try it by itself. A bridge brings its two shots
-- `hold 5` / `hold 22` on a bridge: how much of its two shots it holds on to. 22 when a movement has to keep its pace across the join
+- `hold 5` / `hold 22` on a bridge: how many frames of its two shots it holds on to: 5, 22, 39, 56 …
 - `hold 5 22` on a bridge: 5 frames of the shot before, 22 of the shot after (`hold 22 5` the other way round). For a join that starts still and silent and ends in movement or sound
+- `redraw 17` on a bridge: it draws the last 17 frames of the shot before again itself, after the ones it holds: 0, 17, 34 … `hold 22 redraw 17` when a movement has to keep its pace across the join
+- What happens at the very end of a shot may carry into the bridge after it
 
 ## Hard cuts
 A bridge flows one shot into the next. Where you want a cut instead, leave the bridge out, or let it hold one side only.
@@ -87,7 +89,7 @@ A bridge flows one shot into the next. Where you want a cut instead, leave the b
 - `>` straight after `>` a hard cut between the two shots, in picture and sound
 - `hold start` on a bridge: it flows out of the shot before it and ends on a hard cut to the next shot
 - `hold end` on a bridge: a hard cut in from the shot before it, then it flows into the next shot
-- `hold 22 hold end` either one goes with `hold 5` / `hold 22`
+- `hold 22 hold end` either one goes with a hold
 - A side that is cut shares no frames: the pieces follow each other, and changing the shot on that side doesn't render the bridge again.
 - A bridge that is cut into (`hold end`) starts fresh, as a shot does: say where the person is and what they are doing.
 

@@ -1359,6 +1359,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 a["pin_lines"] = a["pin_lines"] + [
                     f"note: the model's file name says {'fl2va' if 'fl2v' in name else 'ref2va'} and model kind is "
                     f"{S['model_kind']}. If that isn't meant: model kind = {'image' if 'fl2v' in name else 'reference'}"]
+            rolling_timeline.pre_checks(pieces, runup, solo_i)
             roles = rolling_timeline.kind_roles(S["model_kind"], roles)
             edit = sv is not None and sv["mode"] == "edit"
             if edit and any(p["key"] for p in pieces):

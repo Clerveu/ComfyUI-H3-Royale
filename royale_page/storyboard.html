@@ -120,6 +120,15 @@
   .blk.join .w { text-align:left; padding:0 3px; font-size:11px; line-height:1.25; }
   .blk.join.cut { background:transparent; border-style:dashed; color:var(--dim); }
   .blk.moving { opacity:.5; }
+  .blk .t, .blk .w { position:relative; z-index:1; }
+  /* a flow's arms: the shot before's frames it holds, the end of that shot it redraws, the shot after's frames it holds */
+  .blk .arm { position:absolute; top:0; bottom:0; pointer-events:none; z-index:0; }
+  .blk .arm.held { background:repeating-linear-gradient(135deg, var(--shot) 0 5px, transparent 5px 9px); }
+  .blk .arm.redo { background:repeating-linear-gradient(90deg, rgba(255,255,255,.16) 0 2px, transparent 2px 6px); }
+  .blk .arm.out { box-shadow:inset 0 0 0 2px var(--shot); }
+  .blk .arm.held.fade { background:linear-gradient(90deg, var(--shot), transparent); } .blk .arm.out.fade { box-shadow:none; background:linear-gradient(90deg, transparent, var(--shot)); }
+  .blk .grip { position:absolute; width:10px; height:15px; border-radius:3px; background:var(--accent); cursor:ew-resize; z-index:3; opacity:.85; }
+  .blk .grip.top { top:0; } .blk .grip.bot { bottom:0; } .blk .grip:hover { opacity:1; }
   .blk .pin { position:absolute; bottom:3px; width:24px; height:24px; border:2px solid var(--accent); border-radius:4px; overflow:hidden; cursor:ew-resize; z-index:2; background:#000; }
   .blk .pin img { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; } .blk .pin.drag { box-shadow:0 0 0 2px var(--b); }
   .fgrid { display:grid; grid-template-columns:repeat(auto-fill, minmax(110px, 1fr)); gap:6px; max-height:60vh; overflow:auto; margin-top:10px; align-content:start; }
