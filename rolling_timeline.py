@@ -140,7 +140,7 @@ def read_own(own, where):
     if own.get("loras"):
         if not isinstance(own["loras"], dict):
             raise ValueError(f"{where}: its own LoRAs are {{file: strength}}")
-        o["loras"] = {str(f): round(float(v), 4) for f, v in sorted(own["loras"].items())}
+        o["loras"] = {str(f): read_own_lora(v, f"{where}: LoRA {f}") for f, v in sorted(own["loras"].items())}
     if own.get("steps") is not None:
         o["steps"] = read_number(own["steps"], f"{where}: steps", 1, 200)
         if o["steps"] != int(o["steps"]):
@@ -155,10 +155,36 @@ def read_own(own, where):
     return o or None
 
 
+LORA_SIDES = ("picture", "sound", "words")
+
+
+def read_own_lora(v, where):
+    """A piece's LoRA: a strength, or {"strength", "picture", "sound", "words", "blocks"} (each but the strength
+    optional; a side number is how much of it reaches the picture, the sound and the text rows, 1 = left alone)."""
+    if not isinstance(v, dict):
+        return round(float(v), 4)
+    if set(v) - {"strength", *LORA_SIDES, "blocks"}:
+        raise ValueError(f"{where}: a LoRA has strength, picture, sound, words and blocks (got {v!r})")
+    out = {"strength": round(float(v.get("strength", 1.0)), 4)}
+    for k in LORA_SIDES:
+        if v.get(k) is not None and float(v[k]) != 1.0:
+            out[k] = round(float(v[k]), 4)
+    if v.get("blocks"):
+        out["blocks"] = str(v["blocks"]).strip()
+    if out.get("blocks") and any(k in out for k in LORA_SIDES):
+        raise ValueError(f"{where}: a LoRA can have blocks or a picture / sound / words number, not both")
+    return out if len(out) > 1 else out["strength"]
+
+
+def lora_strength(v):
+    """A piece's LoRA as read_own_lora gives it -> its strength."""
+    return v["strength"] if isinstance(v, dict) else v
+
+
 def own_line(o):
     """A piece's own settings in a few words, for the plan."""
     parts = [f"{k.replace('_', ' ')} {o[k]:g}" if isinstance(o[k], float) else f"{k} {o[k]}" for k in OWN_KEYS[1:] if k in o]
-    parts += [f"LoRA {os.path.splitext(os.path.basename(f))[0]} {v:g}" for f, v in (o.get("loras") or {}).items()]
+    parts += [f"LoRA {os.path.splitext(os.path.basename(f))[0]} {lora_strength(v):g}" for f, v in (o.get("loras") or {}).items()]
     return ", ".join(parts)
 
 

@@ -156,7 +156,11 @@ music score: slow solo piano, sparse
 - A card stays on, through bridges too, until `-zara` takes it off
 - `{zara}` in the words or the prompt is her subject tag in that piece
 - `zara.soaked` is a variant: it takes zara's place while it is on, one variant at a time. `-zara.soaked`, or `zara` again, gives her back. It uses zara's pictures, description and keep line where it has none of its own
-- `lora: zara_v2.safetensors, 0.8` under a person, place, thing, look or camera: that LoRA goes on every piece the card is on, bridges included (not where a person is only heard). A variant uses its own, or else the one it is a variant of
+- `lora grimy: grimy_v2.safetensors, 0.8` a LoRA card: on the pieces whose line names it (`grimy`), until `-grimy`, bridges included
+- `goes with: zara` under a LoRA card: on every piece where zara (or one of her variants) is seen, not where she is only heard. A LoRA card that goes with `zara.soaked` takes over while the variant is on
+- `picture: 0.5` / `sound: 0` / `words: 0` under a LoRA card: how much of it reaches each side (1 leaves it alone; needs the H3 Modality LoRA Loader pack)
+- `blocks: 0-24` under a LoRA card: which of H3's blocks it goes onto (not together with the three above)
+- `lora: zara_v2.safetensors, 0.8` under a person, place, thing, look or camera still reads: the same as a LoRA card that goes with it
 - A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
 - The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, and closes the line with "stops talking" in a shot where only one person speaks
 

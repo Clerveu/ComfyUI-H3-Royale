@@ -1720,7 +1720,15 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 if row is None:
                     row = {"file": f, "strength": 1.0, "on": True, "sound": 1.0, "picture": 1.0, "words": 1.0, "blocks": None, "live": False}
                     S2["loras"].append(row)
-                row["strength"], row["on"] = float(v), float(v) != 0
+                d = v if isinstance(v, dict) else {"strength": v}
+                row["strength"], row["on"] = float(d["strength"]), float(d["strength"]) != 0
+                if isinstance(v, dict):   # its own sides and blocks: a side number goes on through the Modality node
+                    for k in ("picture", "sound", "words"):
+                        row[k] = _lora_side(v.get(k, 1.0), k)
+                    row["blocks"] = _lora_blocks(v.get("blocks"))
+                    row["live"] = (row["sound"], row["picture"], row["words"]) != (1.0, 1.0, 1.0)
+                    if row["live"]:
+                        modality_pack()
             if "shift" in o:
                 S2["shift"] = _shift(o["shift"], "shift")
             if "audio_shift" in o:

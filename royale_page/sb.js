@@ -8,9 +8,10 @@
   const FPS = 24, GRID = Array.from({ length: 21 }, (_, k) => 17 * (k + 1) + 5);   // the lengths H3 makes: 22 ... 362
   const PDIR = "h3_storyboard", TPL_FILE = "h3_royale_templates.json";
   const KINDS = [["person", "Characters"], ["place", "Places"], ["thing", "Things"], ["look", "Looks"], ["camera", "Cameras"], ["summary", "Summaries"],
-                 ["soundscape", "Soundscapes"], ["music", "Music (described)"], ["sound", "Sound files"], ["video", "Videos"], ["picture", "Pictures"]];
+                 ["soundscape", "Soundscapes"], ["music", "Music (described)"], ["sound", "Sound files"], ["video", "Videos"], ["picture", "Pictures"], ["lora", "LoRAs"]];
   const isWords = (c) => ["look", "camera", "summary", "soundscape", "music"].includes(c.kind);   // a card that is only words
   const isFile = (c) => c.kind === "sound" || c.kind === "video";   // a card that is a file; what it is for is said on each bar
+  const isLora = (c) => c.kind === "lora";   // a LoRA, on its own bars or going with a card
   const isSubject = (c) => c.kind === "person" || c.kind === "place" || c.kind === "thing";
   // H3's four levels of keeping something, in everyday words
   const LEVELS = [["fully_preserved", "all of it"], ["partially_preserved", "part of it"], ["attribute_transfer", "its qualities, given to something else"], ["weak_reference", "only a loose likeness"]];
@@ -210,7 +211,7 @@
   function onAtRef(ref) {   // the cards on a block, as the storyboard names them, in the order they are written
     const pos = posMap(), at = pos.get(ref);
     const uses = at == null ? [] : P.uses.filter((u) => pos.get(u.a) <= at && at <= pos.get(u.b));
-    const cards = orderedCards().filter((c) => uses.some((u) => u.card === c.id));
+    const cards = orderedCards().filter((c) => !isLora(c) && uses.some((u) => u.card === c.id));
     return withAway(withCtx(cards, uses), blockOf(ref));
   }
   // someone in the film with no bar here who speaks a line in its words is heard here as a narrator (the owner, 12-17)
@@ -313,7 +314,7 @@
     return out;
   }
   function nameRx(cards) {
-    const names = [...new Set(cards.filter((c) => !isWords(c)).map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
+    const names = [...new Set(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
     return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
   }
   // A block's words as they are sent: a person's or place's name becomes its tag, and speech becomes H3's own form,
@@ -404,7 +405,7 @@
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
     const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
-    const kind = new Map(cards.filter((c) => !isWords(c)).map((c) => [baseOf(c).name, c.kind]));
+    const kind = new Map(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => [baseOf(c).name, c.kind]));
     const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
@@ -463,16 +464,22 @@
     for (const c of orderedCards()) {
       const nm = cardName(c);
       if (isFile(c)) continue;
-      const lora = c.lora && c.lora.file && c.lora.file !== "none" ? `  lora: ${c.lora.file}, ${+c.lora.strength || 0}` : "";
+      if (isLora(c)) {   // a LoRA of its own: on the blocks that name it, or wherever the card it goes with is seen
+        if (!c.file || c.file === "none") continue;
+        head.push(`lora ${nm}: ${c.file}, ${strengthOf(c)}`);
+        for (const k of ["picture", "sound", "words"]) if (said(c[k]) && +c[k] !== 1) head.push(`  ${k}: ${+c[k]}`);
+        if (oneLine(c.blocks)) head.push(`  blocks: ${oneLine(c.blocks)}`);
+        const t = c.follows && cardOf(c.follows);
+        if (t) head.push(`  goes with: ${cardName(t)}`);
+        continue;
+      }
       if (isWords(c)) {
         head.push(`${c.kind} ${nm}: ${wrapNames(oneLine(c.is))}`);
-        if (lora) head.push(lora);
         if (c.kind === "camera" && oneLine(c.move)) head.push(`  move: ${wrapNames(oneLine(c.move))}`);
         continue;
       }
       const n = (c.pics || []).map((f) => num.get(f)), v = isSubject(c) ? (c.clips || []).map((f) => clipNo.get(f)) : [];
       head.push(`${c.kind} ${nm}:${n.length ? " image " + n.join(", ") : ""}${v.length ? (n.length ? ", " : " ") + "video " + v.join(", ") : ""}`);
-      if (lora) head.push(lora);
       if (c.kind === "picture") {   // in the person's own words: what it is, and what to take from it
         const is = oneLine(c.is), keep = oneLine(c.keep), typed = (t) => /^[<{(]/.test(t) || t.includes("<Picture>");
         if (is) head.push(`  is: ${wrapNames(typed(is) ? is : "<Picture> is " + stopped(is), c)}`);
@@ -511,7 +518,8 @@
     const step = (ref) => {   // the cards on a block, and what its line says to get there from the block before
       // one variant of a person or place at a time: of two on the same block, the one written last
       const all = onAtRef(ref), cards = Object.assign(all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), { uses: all.uses, heard: all.heard, song: all.song });
-      const mine = cards.filter((c) => !isFile(c)), want = mine.map(cardName), names = [];
+      const lw = lorasAt(ref).filter((l) => !l.follows || isFile(cardOf(l.follows) || {})).map(cardName);
+      const mine = cards.filter((c) => !isFile(c)), want = [...mine.map(cardName), ...lw], names = [];
       for (const o of [...on]) if (!want.includes(o) && on.includes(o)) { names.push("-" + o); on = on.filter((x) => x !== o && !x.startsWith(o + ".")); }
       mine.forEach((c, k) => {
         const w = want[k], only = all.heard.has(c.id);   // named again when they go from seen to only heard, or back
@@ -519,6 +527,7 @@
         names.push((only ? "voice " : "") + w); heard.set(w, only);
         if (!on.includes(w)) { on = on.filter((x) => !x.startsWith(w.split(".")[0] + ".")); on.push(w); }
       });
+      for (const w of lw) if (!on.includes(w)) { names.push(w); on.push(w); }
       const shot = ref[0] === "s", here = entries.filter((e) => e.uses.some((u) => all.uses.includes(u)));
       for (const e of [...going]) if (!here.includes(e) && (shot || e.how !== "under")) {   // a mixed sound stops on a shot, gliding over the flow before it
         names.push("-" + e.name); going.delete(e);
@@ -593,16 +602,46 @@
   }
   // the LoRAs a block is rendered with, and the strength each has there before its own settings: the film's that are
   // on, then those of the cards on it that are seen (a variant's, or the one it is a variant of)
+  const filmLoras = () => (P.settings.loras || []).filter((l) => l.on && l.file && l.file !== "none" && +l.strength);
+  const strengthOf = (l) => (said(l.strength) ? +l.strength : 1);
   function lorasOn(ref) {
     const out = new Map();
-    for (const l of P.settings.loras || []) if (l.on && l.file && l.file !== "none" && +l.strength) out.set(l.file, { s: +l.strength, from: "the film" });
-    const cs = onAtRef(ref);
-    for (const c of cs) {
-      if (cs.heard.has(c.id) || cs.some((x) => x.of === c.id)) continue;
-      const l = (c.lora && c.lora.file && c.lora.file !== "none") ? c.lora : c.of && (cardOf(c.of) || {}).lora;
-      if (l && l.file && l.file !== "none") out.set(l.file, { s: +l.strength || 0, from: cardName(c) });
+    for (const l of filmLoras()) out.set(l.file, { s: +l.strength, from: "the film" });
+    for (const l of lorasAt(ref)) out.set(l.file, { s: strengthOf(l), from: cardName(l) });
+    return out;
+  }
+  // The LoRA cards on a block: on their own bars, or going with a card that is seen there (one of its variants
+  // counts, unless a LoRA goes with that variant itself). A sound or video it goes with: wherever that file's bars are
+  function lorasAt(ref) {
+    const ls = P.cards.filter((l) => isLora(l) && l.file && l.file !== "none");
+    if (!ls.length) return [];
+    const pos = posMap(), at = pos.get(ref), covers = (u) => pos.get(u.a) <= at && at <= pos.get(u.b);
+    const cs = onAtRef(ref), seen = cs.filter((c) => !cs.heard.has(c.id));
+    const eff = seen.filter((c, k) => !seen.some((v) => v.of === c.id) && !(c.of && seen.slice(k + 1).some((x) => x.of === c.of)));   // one variant at a time
+    const followed = new Set(ls.filter((l) => l.follows).map((l) => l.follows));
+    return ls.filter((l) => {
+      if (!l.follows) return P.uses.some((u) => u.card === l.id && covers(u));
+      const t = cardOf(l.follows); if (!t) return false;
+      if (isFile(t)) return P.uses.some((u) => u.card === t.id && covers(u));
+      return eff.some((c) => c.id === t.id || (c.of === t.id && !followed.has(c.id)));
+    });
+  }
+  // a LoRA that goes with a card: the stretches it is on, [first block, last block] in film order
+  function followRuns(l) {
+    const refs = [...posMap()].sort((x, y) => x[1] - y[1]).map(([r]) => r), out = [];
+    let run = null;
+    for (const r of refs) {
+      if (lorasAt(r).includes(l)) { if (run) run[1] = r; else out.push(run = [r, r]); }
+      else run = null;
     }
     return out;
+  }
+  // a LoRA card's name from its file: one word, not taken
+  function loraName(file, self) {
+    let base = file.split(/[\\/]/).pop().replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, "").slice(0, 20);
+    if (base.length < 2 || RESERVED.has(base)) base = "lora";
+    let name = base === "lora" ? "lora1" : base, n = 1; while (P.cards.some((c) => c !== self && c.name === name && !c.of)) name = base + ++n;
+    return name;
   }
   function namesOf(refs) { let s = 0, b = 0; return refs.map((r) => (r[0] === "s" ? `shot ${++s}` : `bridge ${++b}`)); }
 
@@ -677,6 +716,12 @@
     changed(); draw();
   }
   function tidy() {   // card bars follow the blocks they sit on
+    for (const c of [...P.cards]) if (c.lora !== undefined) {
+      const l = c.lora; delete c.lora;
+      if (l && l.file && l.file !== "none") P.cards.push({ id: uid(), kind: "lora", name: loraName(l.file), pics: [], of: null, file: l.file, strength: strengthOf(l), follows: c.id });
+    }
+    for (const l of P.cards) if (isLora(l) && l.follows && !cardOf(l.follows)) l.follows = null;
+    P.uses = P.uses.filter((u) => { const c = cardOf(u.card); return !(c && isLora(c) && c.follows); });
     P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); if (s.join.drop == null) s.join.drop = +s.join.hin === 22 ? 17 : 0; });
     // a block's own strength for a LoRA that is no longer on it goes: it would put the LoRA back on
     for (const s of P.shots) for (const [b, ref] of [[s, sref(s)], [s.join, jref(s)]]) if (b && b.own && b.own.loras) {
@@ -775,7 +820,7 @@
       for (const c of orderedCards().filter((c) => c.kind === kind)) {
         const pic = (c.pics || [])[0] || (c.of && (cardOf(c.of).pics || [])[0]);
         const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there" },
-          isWords(c) ? null : pic ? el("img", { src: viewURL(pic), draggable: "false" }) : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
+          isWords(c) || isLora(c) ? null : pic ? el("img", { src: viewURL(pic), draggable: "false" }) : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
         d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; };
@@ -791,12 +836,15 @@
       const base = { soundscape: "sounds", music: "score", camera: "cam", summary: "about", sound: "track", video: "clip", picture: "pic" }[kind] || kind; let n = 1, name = of ? "variant" : base + 1;
       const taken = (nm) => P.cards.some((c) => c.name === nm && (c.of || null) === (of || null));   // a name is one card's, whatever its kind
       while (taken(name)) name = (of ? "variant" : base) + ++n;
-      const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: of || null, voice: null, voiceNote: "" };
+      const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: of || null, voice: null, voiceNote: "", ...(kind === "lora" ? { file: "", strength: 1, follows: null } : {}) };
       P.cards.push(c); sel = { type: "card", ids: [c.id] };
     });
     const nm = $("#insp input[data-k=name]"); if (nm) { nm.focus(); nm.select(); }
   }
+  const follows = (cardId) => { const c = cardOf(cardId); return c && isLora(c) && c.follows ? cardOf(c.follows) : null; };
+  const followSay = (t) => say(`It goes with ${cardName(t)}. To drag it onto shots, set its Goes with to its own bars.`);
   function addUse(cardId, shotIds) {   // onto shots: each unbroken run is one bar, and it runs on over the flow after its last shot
+    if (follows(cardId)) { followSay(follows(cardId)); return; }
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
     if (!ks.length) return;
@@ -807,7 +855,7 @@
       for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]), ...freshUse(cardOf(cardId)) }); a = ks[k + 1]; }
     });
   }
-  const addUseAt = (cardId, ref) => ((cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
+  const addUseAt = (cardId, ref) => (follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
 
   // ---- the timeline
   function layout() {
@@ -881,19 +929,44 @@
     }
     // lanes: one per kind of card in use; a bar per stretch of shots a card is on
     const at = new Map(L.items.map((i) => [i.ref, i]));
+    // a LoRA's strength where a block has its own, on that block's stretch of the bar
+    const ovr = (bar, file, a, z) => { for (const it of L.items) if (it.x >= a.x && it.x + it.w <= z.x + z.w) {
+      const b = blockOf(it.ref), v = b && b.own && b.own.loras && b.own.loras[file];
+      if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x}px;width:${it.w - 2}px`, text: String(+v), title: "This block's own strength" }));
+    } };
     for (const [kind, title] of KINDS) {
-      const cards = orderedCards().filter((c) => c.kind === kind);
-      if (!cards.length) continue;
+      const cards = orderedCards().filter((c) => c.kind === kind), film = kind === "lora" && L.items.length ? filmLoras() : [];
+      if (!cards.length && !film.length) continue;
       const lane = el("div", { class: "lane" }, el("div", { class: "ln", text: title }));
+      for (const l of film) {   // the film's own LoRAs: on every block, set in the film's settings
+        const row = el("div", { class: "rowl" }), a = L.items[0], z = L.items[L.items.length - 1];
+        const bar = el("div", { class: "bar lora film", style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to open the film's settings" },
+          `${l.file.split(/[\\/]/).pop().replace(/\.safetensors$/, "")} ${+l.strength} · the film's`);
+        bar.onclick = () => $("#bSettings").click();
+        ovr(bar, l.file, a, z); row.append(bar); lane.append(row);
+      }
       for (const c of cards) {
+        if (isLora(c) && c.follows) {   // its bars are where the card it goes with is seen: not dragged
+          const t = cardOf(c.follows), row = el("div", { class: "rowl" });
+          for (const [ra, rb] of followRuns(c)) {
+            const a = at.get(ra), z = at.get(rb); if (!a || !z) continue;
+            const bar = el("div", { class: `bar lora follow${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`,
+              title: `On wherever ${cardName(t)} is seen` }, `${cardName(c)} ${strengthOf(c)} · with ${cardName(t)}`);
+            bar.onclick = () => select("card", c.id);
+            ovr(bar, c.file, a, z); row.append(bar);
+          }
+          lane.append(row);
+          continue;
+        }
         const mine = P.uses.filter((u) => u.card === c.id);
         if (!mine.length) continue;
         const row = el("div", { class: "rowl" });
         for (const u of mine) {
           const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
           const bar = el("div", { class: `bar ${kind}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: "Drag an end to stretch it over more shots and joins" },
-            el("div", { class: "h l" }), cardName(c) + useNote(u) + (c.lora && c.lora.file && c.lora.file !== "none" ? " · LoRA" : ""), el("div", { class: "h r" }));
+            el("div", { class: "h l" }), cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u)), el("div", { class: "h r" }));
           bar.onclick = () => select("use", u.id);
+          if (isLora(c)) ovr(bar, c.file, a, z);
           barPointer(bar, u, L);
           row.append(bar);
           if (runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
@@ -1341,7 +1414,7 @@
     }
     const c = sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
     if (!c) return;
-    const kindName = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music", sound: "Sound file", video: "Video", picture: "Picture" }[c.kind];
+    const kindName = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" }[c.kind];
     box.append(el("h3", { text: c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
     if (sel.type === "use") {
       const u = P.uses.find((x) => x.id === one);
@@ -1358,8 +1431,9 @@
       let k = 2, base = c.name.length < 2 ? c.kind : c.name; while (taken(base + k)) k++;   // "look" becomes "look2"
       c.name = base + k; changed(); draw();
     };
-    box.append(el("div", { class: "lab", text: "Name (one word" + (isWords(c) ? ")" : "; write it in a shot's words to mean this " + (c.kind === "person" ? "character" : c.kind === "sound" ? "sound" : c.kind) + ")") }), nm);
-    if (isWords(c)) {
+    box.append(el("div", { class: "lab", text: "Name (one word" + (isWords(c) || isLora(c) ? ")" : "; write it in a shot's words to mean this " + (c.kind === "person" ? "character" : c.kind === "sound" ? "sound" : c.kind) + ")") }), nm);
+    if (isLora(c)) box.append(loraPanel(c));
+    else if (isWords(c)) {
       const [lab, ph] = { look: ["The words it adds to every shot it is on", "cold blue light, wet boards, handheld"],
                           camera: ["How it's filmed: lens, film stock, a rule for every shot it is on. It goes in with the look", "Shot on 35mm film with a wide-angle lens."],
                           summary: ["What this stretch of the film is, in a sentence. It goes in H3's summary", "A product keynote."],
@@ -1371,7 +1445,6 @@
         add.onchange = () => edit(() => { c.move = ((c.move || "").trim() + " " + add.value).trim(); });
         box.append(el("div", { class: "lab", text: "Framing and movement. It opens the shot's words" }), field(c, "move", "textarea", { style: "min-height:60px", placeholder: "The camera pushes in at slow speed toward zara." }), el("div", { style: "margin-top:5px" }, add));
       }
-      if (c.kind === "look" || c.kind === "camera") box.append(loraRow(c));
     } else if (isFile(c)) {
       const snd = c.kind === "sound";
       box.append(el("div", { class: "lab", text: snd ? "The recording" : "The video" }));
@@ -1401,7 +1474,6 @@
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
       const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || (c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved"); lv.onchange = () => edit(() => { c.level = lv.value; });
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
-      box.append(loraRow(c));
       if (c.kind === "place") {
         box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
         box.append(...drawRow(c));
@@ -1451,15 +1523,33 @@
     });
     return wrap;
   }
-  // a LoRA that goes with a card: on every block the card is on (where it is seen)
-  function loraRow(c) {
+  // a LoRA card: its file, strength, how much reaches each side or which blocks, and where it is on
+  function loraPanel(c) {
     const wrap = el("div", {});
     panelInfo().then((pn) => {
-      const l = c.lora || {}, x = el("select", { style: "max-width:100%" }, el("option", { value: "", text: c.of ? "none (the same as theirs)" : "none" }), ...(pn.loras || []).filter((n) => n !== "none").map((n) => el("option", { value: n, text: n })));
-      x.value = l.file || ""; x.onchange = () => edit(() => { c.lora = x.value ? { file: x.value, strength: said(l.strength) ? l.strength : 1 } : null; });
-      const st = el("input", { type: "number", step: 0.05, min: -4, max: 4, style: "width:80px", disabled: !l.file });
-      st.value = l.file ? (said(l.strength) ? l.strength : 1) : ""; st.onchange = () => edit(() => { c.lora.strength = Math.min(4, Math.max(-4, +st.value || 0)); });
-      wrap.append(el("div", { class: "lab", text: "Pick a LoRA to use on every shot this is on" }), el("div", { class: "row" }, el("div", { class: "grow" }, x), "strength", st));
+      const x = el("select", { style: "max-width:100%" }, el("option", { value: "", text: "none" }), ...[...new Set([...(pn.loras || []), c.file])].filter((n) => n && n !== "none").map((n) => el("option", { value: n, text: n })));
+      x.value = c.file || "";
+      x.onchange = () => edit(() => { if (x.value && (!c.name || /^lora\d*$/.test(c.name))) c.name = loraName(x.value, c); c.file = x.value; });
+      const num = (k, lo, hi, ph) => { const i = el("input", { type: "number", step: 0.05, min: lo, max: hi, style: "width:80px", placeholder: ph });
+        i.value = said(c[k]) ? c[k] : ""; i.onchange = () => edit(() => { if (i.value === "") delete c[k]; else c[k] = Math.min(hi, Math.max(lo, +i.value)); }); return i; };
+      const sided = ["picture", "sound", "words"].some((k) => said(c[k]) && +c[k] !== 1), bl = el("input", { type: "text", style: "width:160px", placeholder: "all", disabled: sided });
+      bl.value = c.blocks || ""; bl.onchange = () => edit(() => { c.blocks = bl.value.trim(); });
+      const sides = ["picture", "sound", "words"].map((k) => { const i = num(k, 0, 2, "1"); i.disabled = !!oneLine(c.blocks); return [k, i]; });
+      const go = el("select", { style: "max-width:100%" }, el("option", { value: "", text: "its own bars: drag it onto shots" }),
+        ...orderedCards().filter((o) => !isLora(o)).map((o) => el("option", { value: o.id, text: cardName(o) })));
+      go.value = c.follows || "";
+      go.onchange = () => edit(() => {
+        if (!go.value && c.follows) for (const [a, b] of followRuns(c)) P.uses.push({ id: uid(), card: c.id, a, b });   // its bars stay where they were
+        c.follows = go.value || null;
+      });
+      wrap.append(el("div", { class: "lab", text: "LoRA file" }), x,
+        el("div", { class: "row", style: "margin-top:5px" }, "strength", num("strength", -4, 4, "1")),
+        el("div", { class: "lab", text: "Set how much of it reaches the picture, the sound and the words: 1 leaves it as it is, 0 keeps it off" }),
+        el("div", { class: "row sm" }, ...sides.flatMap(([k, i]) => [k, i])),
+        el("div", { class: "lab", text: "Type which of H3's blocks it goes onto (0-24, or 0-9,40-49), or leave it empty for all" }), bl,
+        el("div", { class: "lab", text: "Pick a card for it to go with, to have it on wherever that card is seen" }), go);
+      if (sided) bl.title = "A LoRA with a picture, sound or words number goes on whole";
+      if (oneLine(c.blocks)) for (const [, i] of sides) i.title = "A LoRA cut by blocks goes on with all of it on every side";
     });
     return wrap;
   }
@@ -1819,7 +1909,7 @@
     cv.getContext("2d").drawImage(vid, 0, 0);
     const blob = await new Promise((ok) => cv.toBlob(ok, "image/png"));
     const k = ref && ref[0] === "s" ? P.shots.indexOf(shotOf(ref)) : -1, next = k >= 0 ? P.shots[k + 1] : null;
-    const cards = P.cards.filter((c) => !isWords(c) && !isFile(c));
+    const cards = P.cards.filter((c) => !isWords(c) && !isFile(c) && !isLora(c));
     let file = null;
     const save = async () => file || (file = await upload(new File([blob], `frame_${uid()}.png`, { type: "image/png" })));
     const to = el("select", {}, ...cards.map((c) => el("option", { value: c.id, text: cardName(c) })));
@@ -2129,6 +2219,12 @@
           continue;
         }
         if (!KINDS.some(([k]) => k === c.kind)) continue;
+        if (c.kind === "lora") {
+          const was = old.get(name), sides = Object.fromEntries(["picture", "sound", "words"].filter((k) => c.sides && c.sides[k] != null).map((k) => [k, c.sides[k]]));
+          const card = { id: was ? was.id : uid(), kind: "lora", name, pics: [], of: null, file: c.file, strength: c.strength, blocks: c.blocks || "", ...sides, follows: null, _follows: c.follows };
+          cards.push(card); byName.set(name, card);
+          continue;
+        }
         const [base, variant] = name.split("."), was = old.get(name), parent = variant ? byName.get(base) : null;
         const card = { id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.kind === "picture" ? (c.desc || "").replace(/^<Picture> is /, "") : c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
                        clips: was ? was.clips || [] : [], move: c.move || "", pron: was ? was.pron : undefined,
@@ -2173,6 +2269,7 @@
         for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name) && !!runs.get(name).voice === only.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here, ...(only.has(name) ? { voice: true } : {}) }; uses.push(u); runs.set(name, u); } }
       }
       shots.forEach((s) => delete s.flowed);
+      for (const c of cards) if ("_follows" in c) { const t = c._follows && byName.get(c._follows); c.follows = t ? t.id : null; delete c._follows; }   // goes with
       P.cards = cards; P.shots = shots; P.uses = uses; P.loop = !!(pieces[pieces.length - 1] || {}).loop; sel = { type: null, ids: [] };
     });
     closeDialog();

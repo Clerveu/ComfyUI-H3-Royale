@@ -192,13 +192,17 @@ ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
 MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\s*$")
 MIX_LEVEL = -8.0   # dB under the take's own sound, when a mix line gives no number
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
-CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
+CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture|lora)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
 SIZE_LINE = re.compile(r"(?i)^\s*size\s*:\s*(\d+)p\s*$")   # under a video card: the size it is handed to H3 at (its short edge)
 MASK_LINE = re.compile(r"(?i)^\s*mask\s*:\s*(.*)$")     # under a video card: who an edit of it makes again, tracked
 GUIDE_LINE = re.compile(r"(?i)^\s*guide\s*:\s*(as is|edges|edges, people free)\s*$")   # under a video card: what it steers by
 LORA_LINE = re.compile(r"(?i)^\s*lora\s*:\s*(.+?)(?:\s*,\s*([+-]?\d+(?:\.\d+)?))?\s*$")   # under a card: a LoRA that rides with it
+# under a LoRA card: how much of it reaches the picture, the sound or the text rows; which blocks; the card it goes with
+LORA_SIDE_LINE = re.compile(r"(?i)^\s*(picture|sound|words)\s*:\s*(\d+(?:\.\d+)?)\s*$")
+LORA_BLOCKS_LINE = re.compile(r"(?i)^\s*blocks\s*:\s*(.*?)\s*$")
+GOES_LINE = re.compile(r"(?i)^\s*goes\s+with\s*:\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*$")
 HEARD_LINE = re.compile(r"(?i)^\s*heard\s*:\s*(.*)$")                        # under a person: what they are while only heard
 SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
 WORDS = ("look", "camera", "summary", "soundscape", "music")       # cards that are words
@@ -260,7 +264,12 @@ def parse(text):
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
                                  "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "guide": "edges, people free", "size": None}
             last = "desc"
-            if kind in WORDS:
+            if kind == "lora":   # lora grimy: grimy_v2.safetensors, 0.8 (a LoRA of its own, on the pieces that name it)
+                a = re.match(r'^"?(.+?)"?\s*(?:,\s*([+-]?\d+(?:\.\d+)?))?$', rest)
+                if not a:
+                    raise ValueError(f"storyboard: lora {name}: it names a LoRA file and a strength, like \"lora {name}: grimy.safetensors, 0.8\"")
+                cur.update(file=a.group(1).strip(), strength=float(a.group(2)) if a.group(2) else 1.0, sides={}, blocks=None, follows=None)
+            elif kind in WORDS:
                 cur["desc"] = rest
             elif kind in ("sound", "song", "video"):
                 word = "video" if kind == "video" else "audio"
@@ -282,6 +291,19 @@ def parse(text):
                     notes.append(f"{kind} {name}: after its pictures the line says {a.group(3).strip()[:40]!r}, which isn't read. "
                                  "What it is goes on an \"is:\" line under it")
             continue
+        if cur is not None and cur.get("kind") == "lora":
+            m = LORA_SIDE_LINE.match(line)
+            if m:
+                cur["sides"][m.group(1).lower()] = float(m.group(2))
+                continue
+            m = LORA_BLOCKS_LINE.match(line)
+            if m:
+                cur["blocks"] = m.group(1) or None
+                continue
+            m = GOES_LINE.match(line)
+            if m:
+                cur["follows"] = m.group(1).lower()
+                continue
         m = IS_LINE.match(line)
         if m and cur is not None and "kind" in cur:
             # a file card's lines add up; a person's, place's or thing's second one counts
@@ -372,6 +394,10 @@ def parse(text):
             notes.append(f"storyboard line ignored (it is above the first > or ~ and isn't a card, start, copy audio, roll audio or mix audio): "
                          f"{line.strip()[:60]!r}")
 
+    for c in cards.values():
+        f = c.get("follows") if c["kind"] == "lora" else None
+        if f and f not in cards and not any(n.startswith(f + ".") for n in cards):
+            notes.append(f"lora {c['name']}: goes with {f}, and there is no card called {f}")
     pieces = []
     # a card's name on a piece's line: on the marker's own line only, with a comma, the line's end or another
     # name after it, so words that begin with a name stay words
@@ -1407,9 +1433,24 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         for c in mine_cards:
             if c.get("lora") and not c.get("offscreen"):
                 own.setdefault("loras", {})[c["lora"][0]] = c["lora"][1]
+        # LoRA cards: named on the piece's line, or going with a card that is seen on it (a variant of that card
+        # counts, unless a LoRA card goes with the variant itself)
+        seen = {c["name"] for c in mine_cards if not c.get("offscreen")}
+        followed = {c["follows"] for c in cards.values() if c["kind"] == "lora" and c.get("follows")}
+        for c in cards.values():
+            if c["kind"] != "lora":
+                continue
+            f = c.get("follows")
+            if c["name"] in cards_on or (f and (f in seen or any("." in n and n.split(".")[0] == f and n not in followed for n in seen))):
+                extra = {k: v for k, v in c["sides"].items() if v != 1.0}
+                if c.get("blocks"):
+                    extra["blocks"] = c["blocks"]
+                own.setdefault("loras", {})[c["file"]] = dict(strength=c["strength"], **extra) if extra else c["strength"]
         for k, v in (p.get("own") or {}).items():
-            if k == "loras":
-                own.setdefault("loras", {}).update(v)
+            if k == "loras":   # a strength on the piece's line: the LoRA's sides and blocks stay
+                L = own.setdefault("loras", {})
+                for f, x in v.items():
+                    L[f] = dict(L[f], strength=x) if isinstance(L.get(f), dict) else x
             else:
                 own[k] = v
         if own:

@@ -536,6 +536,11 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
   only heard; a variant uses its own LoRA or else the one it is a variant of. Its bar says "· LoRA". Call: a flow
   between a shot with the card and one without gets the LoRA when the bar covers the flow (the bar shows it, as it
   does for the card's pictures; a bar dropped on a shot runs over the flow after it). Text: `lora: file, 0.8` under the card.
+- **LoRA cards (12-19, replacing the LoRA on a card).** A LoRA is a card of its own in a LoRA lane: file, strength,
+  picture / sound / words and blocks. Its bars are dragged like any card's, or it goes with a card and is on wherever
+  that card is seen (any card; a sound or video: wherever its bars are). The film's own LoRAs show in the lane as
+  bars over the whole film. A block's own strength shows on its stretch of the bar. A LoRA that was on a card became a
+  LoRA card that goes with it. Text: `lora grimy: file, 0.8`, `goes with: zara` under it.
 - **One block's own settings (done 12-18).** Under More on a shot or a flow: steps, sampler, scheduler, shift, audio
   shift, and a strength for each LoRA on that block (the film's and its cards'), each empty meaning the film's. The
   block says "own settings" on the timeline. Call: a flow has its own settings like a shot and takes the film's
