@@ -48,6 +48,18 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              before that shot; -audio 4 stops it the same way. Above the first piece, on a line
                              of its own: from the take's first frame
    A pin holds one frame; whether the picture is also handed over as a reference is still "image 3" / "-image 3".
+   Done to the film after rendering (the shot renders the same; the film is put together again from the cache):
+     trim 5 12       5 frames off its start and 12 off its end      )
+     speed 1.5       played at 1.5x (0.25 to 4), its sound kept at  ) a shot with a hard cut
+                     its own pitch                                  ) on both sides
+     reverse         played backwards, silent                       )
+     freeze 12 0     its first frame held 12 frames before it, its  )
+                     last held 0 after, silent                      )
+     fade 12 0       in from black over its first 12 frames, out to black over its last 0, the sound with it
+                     (in: at a hard cut or the film's start; out: at a hard cut or its end)
+     dissolve 12     the shot before overlaps this one's first 12 frames, fading across, the sound crossfading
+                     (after a hard cut)
+     volume -6       its sound 6 dB down (a bridge too); mute: silent
    On a bridge only:
      hold 5          this bridge holds 5 frames of each neighbour
      hold 22         ... 22 frames of each neighbour (5, 22, 39, 56 ...: 17 more each step)
@@ -66,6 +78,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
      keystone off    this shot doesn't
    Without it the shot follows the node's keystone switch.
+   draft             (any piece) with the upscale pass on: this piece is used at its first stage, scaled to the film's
+                     size, and its second stage isn't made
 
 4. Cards, above the first piece: a thing described once, by name, and put on shots by name.
      person zara: image 1, 2
@@ -105,7 +119,9 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    a person's appearance and clothing, a thing's appearance, a place as shown in its pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
    A variant (zara.soaked) takes zara's place while it is on, one variant at a time; -zara.soaked gives her
    back, and so does naming zara again. It uses zara's pictures, words, keep and voice where it gives none.
-   A look is words: they go where {look} is in the prompt, or after the piece's own text. A soundscape's words
+   A look is words: they go where {look} is in the prompt, or after the piece's own text. "colour:" under a look
+   ("colour: black and white, brightness 10, contrast 20, saturation 120, gamma 1.1, warmth 15") is done to the
+   film's frames after rendering, on every piece the look is on; it is never sent. A soundscape's words
    go where {soundscape} is, or under overall_soundscape: (made at the end if the prompt has none); music's go
    where {music} is, or under non_diegetic_music:. {music} with no music on is "N/A", H3's word for none.
    {task} in the prompt is the kind of job from what the piece is handed: [reference generation], with
@@ -181,6 +197,14 @@ SETTINGS = [
     ("solo", re.compile(r"\[?solo\]?(?=[\s,]|$)")),
     ("loop", re.compile(r"\[?loop\]?(?=[\s,]|$)")),
     ("trim", re.compile(r"\[?trim\s+(\d+)\s+(\d+)\]?(?=[\s,]|$)")),
+    ("speed", re.compile(r"\[?speed\s+(\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
+    ("freeze", re.compile(r"\[?freeze\s+(\d+)\s+(\d+)\]?(?=[\s,]|$)")),
+    ("fade", re.compile(r"\[?fade\s+(\d+)\s+(\d+)\]?(?=[\s,]|$)")),
+    ("dissolve", re.compile(r"\[?dissolve\s+(\d+)\]?(?=[\s,]|$)")),
+    ("volume", re.compile(r"\[?volume\s+([+-]?\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
+    ("reverse", re.compile(r"\[?reverse\]?(?=[\s,]|$)")),
+    ("mute", re.compile(r"\[?mute\]?(?=[\s,]|$)")),
+    ("draft", re.compile(r"\[?draft\]?(?=[\s,]|$)")),
     ("hold", re.compile(r"\[?hold\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("redraw", re.compile(r"\[?redraw\s+(\d+)\]?(?=[\s,]|$)")),
     ("ends", re.compile(r"\[?hold\s+(start|end)\]?(?=[\s,]|$)")),
@@ -197,11 +221,36 @@ CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
 SIZE_LINE = re.compile(r"(?i)^\s*size\s*:\s*(\d+)p\s*$")   # under a video card: the size it is handed to H3 at (its short edge)
+COLOUR_LINE = re.compile(r"(?i)^\s*colou?r\s*:\s*(.*)$")   # under a look card: what is done to the colour of the blocks it is on
 MASK_LINE = re.compile(r"(?i)^\s*mask\s*:\s*(.*)$")     # under a video card: who an edit of it makes again, tracked
 # under a video card: how that mask is shaped, as the media loader's mask window has it: grow 16, feather 8, invert,
 # hide blur 24 (blur | invert | blur_invert: who is made again, hidden in the video H3 is shown)
 MASK_SHAPE_LINE = re.compile(r"(?i)^\s*mask\s+shape\s*:\s*(.*)$")
 MASK_SHAPE0 = {"grow": 16, "feather": 0, "invert": False, "hide": "off", "blur": 24}
+
+
+COLOUR_KEYS = {"brightness": (-100, 100), "contrast": (-100, 100), "saturation": (0, 200), "gamma": (0.2, 5), "warmth": (-100, 100)}
+
+
+def read_colour(said, where):
+    """A look's colour line: "black and white, brightness 10, contrast 20, saturation 120, gamma 1.1, warmth 15" ->
+    {"bw": bool, "brightness", "contrast", "saturation", "gamma", "warmth"} (what it doesn't say stays as rendered:
+    0, 0, 100, 1, 0). Applied to the film's frames where the look is on, after rendering (rolling_timeline, grade)."""
+    out = {"bw": False, "brightness": 0.0, "contrast": 0.0, "saturation": 100.0, "gamma": 1.0, "warmth": 0.0}
+    for part in [x.strip().lower() for x in (said or "").split(",") if x.strip()]:
+        if part in ("black and white", "bw", "b&w"):
+            out["bw"] = True
+            continue
+        m = re.match(r"^([a-z]+)\s+([+-]?\d+(?:\.\d+)?)$", part)
+        if not m or m.group(1) not in COLOUR_KEYS:
+            raise ValueError(f"storyboard: {where}: colour: {part!r} isn't read. It takes black and white, and brightness, contrast, "
+                             "saturation, gamma or warmth with a number: colour: black and white, contrast 20")
+        lo, hi = COLOUR_KEYS[m.group(1)]
+        v = float(m.group(2))
+        if not lo <= v <= hi:
+            raise ValueError(f"storyboard: {where}: colour: {m.group(1)} is {lo} to {hi}, not {m.group(2)}")
+        out[m.group(1)] = v
+    return out
 
 
 def mask_shape(said, where):
@@ -239,7 +288,8 @@ COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_time
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
-            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise"}
+            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise",
+            "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -330,6 +380,10 @@ def parse(text):
             # a file card's lines add up; a person's, place's or thing's second one counts
             said = m.group(1).strip()
             cur["desc"], last = (cur["desc"] + "\n" + said).strip() if cur["kind"] in FILES else said, "desc"
+            continue
+        m = COLOUR_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "look":
+            cur["colour"] = read_colour(m.group(1), f"look {cur['name']}")
             continue
         m = SIZE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "video":
@@ -480,6 +534,8 @@ def parse(text):
                 body = body[s.end():]
                 continue
             for key, rx in SETTINGS:
+                if key in ("reverse", "mute", "draft") and not first_line:   # bare words: on the piece's own line only, never in its words
+                    continue
                 s = rx.match(body)
                 if not s:
                     continue
@@ -495,6 +551,14 @@ def parse(text):
                     p["loop"] = True
                 elif key == "trim":
                     p["trim"] = [int(s.group(1)), int(s.group(2))]
+                elif key in ("reverse", "mute", "draft"):
+                    p[key] = True
+                elif key == "speed":
+                    p["speed"] = float(s.group(1))
+                elif key in ("freeze", "fade"):
+                    p[key] = [int(s.group(1)), int(s.group(2))]
+                elif key == "volume":
+                    p["volume"] = float(s.group(1))
                 elif key == "roll":
                     p.setdefault("roll" if s.group(1) == "audio" else "vroll", []).append(int(s.group(2)))
                 elif key == "guide":
@@ -1494,11 +1558,19 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 own[k] = v
         if own:
             out["own"] = own
-        if p.get("trim"):
-            if p["kind"] == "shot":
-                out["trim"] = p["trim"]
-            else:
-                notes.append(f"{where}: \"trim\" is for a shot with a hard cut on both sides; on a bridge it does nothing")
+        # done to the film's frames after rendering (rolling_timeline, post_film): the piece renders the same
+        for k, said in (("trim", "trim"), ("speed", "speed"), ("reverse", "reverse"), ("freeze", "freeze"), ("fade", "fade"), ("dissolve", "dissolve")):
+            if p.get(k) is not None:
+                if p["kind"] == "shot":
+                    out[k] = p[k]
+                else:
+                    notes.append(f"{where}: \"{said}\" is for a shot; on a bridge it does nothing")
+        for k in ("volume", "mute", "draft"):
+            if p.get(k) is not None:
+                out[k] = p[k]
+        tints = [dict(cards[n]["colour"]) for n in cards_on if cards.get(n, {}).get("kind") == "look" and cards[n].get("colour")]
+        if tints:
+            out["colour"] = tints
         if p.get("loop"):
             if p["kind"] == "bridge" and i == len(raw) - 1:
                 out["loop"] = True

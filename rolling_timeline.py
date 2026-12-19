@@ -122,7 +122,11 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     # the last piece only: a bridge from the last shot back into shot 1, so the film loops
                     "loop": bool(p.get("loop")) and i == len(raw) - 1 and kind == "bridge",
                     # a shot only: [frames cut from its start, from its end] after rendering, in the film only
-                    "trim": [int(x) for x in p["trim"]] if kind == "shot" and p.get("trim") and any(p["trim"]) else None})
+                    "trim": [int(x) for x in p["trim"]] if kind == "shot" and p.get("trim") and any(p["trim"]) else None,
+                    # done to the film's frames once it is put together (post_film); the piece renders the same
+                    "post": read_post(p, kind, i),
+                    # with the upscale pass on: this piece at its first stage, scaled to the film's size
+                    "draft": bool(p.get("draft"))})
     if out[-1]["kind"] == "bridge" and not out[-1]["loop"]:
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
@@ -523,6 +527,293 @@ def fill_of(ref_video, source_video, source_mask, source, shot_seconds, bridge_s
             "bridge": round(float(bridge_seconds) * FPS), "hold": h, "drop": d}
 
 
+def read_post(p, kind, i):
+    """What the storyboard says is done to a piece's frames after rendering, besides its trim (post_film):
+    {"speed", "reverse", "freeze": [first, last], "fade": [in, out], "dissolve", "volume", "mute", "colour": [look]}
+    or None. A shot's own only, but volume, mute and colour, which a bridge has as well."""
+    out = {}
+    if kind == "shot":
+        if p.get("speed") is not None and float(p["speed"]) != 1:
+            out["speed"] = float(p["speed"])
+        if p.get("reverse"):
+            out["reverse"] = True
+        for k in ("freeze", "fade"):
+            if p.get(k) and any(p[k]):
+                out[k] = [int(x) for x in p[k]]
+        if p.get("dissolve"):
+            out["dissolve"] = int(p["dissolve"])
+    if p.get("volume") is not None and float(p["volume"]) != 0:
+        out["volume"] = float(p["volume"])
+    if p.get("mute"):
+        out["mute"] = True
+    if p.get("colour"):
+        out["colour"] = [dict(c) for c in p["colour"]]
+    return out or None
+
+
+def has_post(pieces):
+    return any(p.get("trim") or p.get("post") for p in pieces)
+
+
+def block_spans(pieces, starts):
+    """Each piece's block in the film as rendered, before anything is done to it: (its first frame, its length).
+    A shot's block is its own frames less what the bridge after it redraws; a bridge's, the frames it draws itself
+    between what it holds of its two shots. The blocks follow one another with no gap and no overlap."""
+    out = []
+    for i, p in enumerate(pieces):
+        if p["kind"] == "shot":
+            nb = bridge_at(pieces, i + 1)
+            out.append((starts[i], p["frames"] - (nb["drop"] if nb else 0)))
+        else:
+            out.append((starts[i] + p["hin"], p["frames"] - p["hin"] - p["hout"]))
+    return out
+
+
+def post_frames(p, n):
+    """The frames a block shows, as indices into its n rendered frames: its trim, reverse, speed and freeze."""
+    a, b = p.get("trim") or (0, 0)
+    q = p.get("post") or {}
+    src = list(range(a, n - b))
+    if q.get("reverse"):
+        src.reverse()
+    sp = q.get("speed", 1)
+    if sp != 1:
+        k = len(src)
+        src = [src[min(k - 1, int(j * sp + 1e-6))] for j in range(max(1, _half(k / sp)))]
+    f1, f2 = q.get("freeze") or (0, 0)
+    return [src[0]] * f1 + src + [src[-1]] * f2
+
+
+def post_len(p, n):
+    a, b = p.get("trim") or (0, 0)
+    q = p.get("post") or {}
+    k = n - a - b
+    sp = q.get("speed", 1)
+    f1, f2 = q.get("freeze") or (0, 0)
+    return (max(1, _half(k / sp)) if sp != 1 else k) + f1 + f2
+
+
+def _half(x):
+    """x rounded half up, as the page's Math.round does (Python's round goes half to even)."""
+    return int(math.floor(x + 0.5))
+
+
+def check_post(pieces):
+    """What is done to the film after rendering: where each thing can go and how long it can be. The storyboard page
+    lets nothing else be set; a refusal here is a page bug."""
+    if not has_post(pieces):
+        return
+    starts, _ = layout(pieces)
+    spans = block_spans(pieces, starts)
+    outs = [post_len(p, n) if p["kind"] == "shot" else n for p, (_, n) in zip(pieces, spans)]
+    for i, p in enumerate(pieces):
+        q, nm = p.get("post") or {}, p["name"]
+        b_in, b_out = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
+        held = (b_in or {}).get("hout", 0) + (b_out or {}).get("hin", 0)
+        if p["kind"] != "shot":
+            continue
+        if any(k in q for k in ("speed", "reverse", "freeze")) and held:
+            raise ValueError(f"{nm}: speed, reverse and freeze are for a shot with a hard cut on both sides; a bridge holds its frames")
+        if "speed" in q and not 0.25 <= q["speed"] <= 4:
+            raise ValueError(f"{nm}: speed {q['speed']:g} is outside 0.25 to 4")
+        fi, fo = q.get("fade") or (0, 0)
+        if fi and b_in:
+            raise ValueError(f"{nm}: a fade in goes at a hard cut or the film's start; a bridge comes before it")
+        if fo and b_out:
+            raise ValueError(f"{nm}: a fade out goes at a hard cut or the film's end; a bridge comes after it")
+        d = q.get("dissolve", 0)
+        nxt = pieces[i + 1] if i + 1 < len(pieces) and pieces[i + 1]["kind"] == "shot" else None
+        d_next = (nxt.get("post") or {}).get("dissolve", 0) if nxt else 0
+        if d and (i == 0 or pieces[i - 1]["kind"] != "shot"):
+            raise ValueError(f"{nm}: a dissolve goes on a hard cut from the shot before")
+        if (fi and d) or (fo and d_next):
+            raise ValueError(f"{nm}: a cut with a dissolve has no fade")
+        if fi + fo > outs[i]:
+            raise ValueError(f"{nm}: its fades ({fi} and {fo} frames) are longer than the {outs[i]} frames it shows")
+        if d + d_next + held > outs[i]:
+            raise ValueError(f"{nm}: its dissolves ({d} and {d_next} frames) and what its bridges hold ({held}) are more than the {outs[i]} frames it shows")
+
+
+def grade(x, tints):
+    """A look's colour on frames [n, H, W, 3] (0..1), in place where it can be: the page's player does the same in
+    its shader (royale_page/sb.js, GRADE). Warmth, brightness, contrast, saturation, gamma, then black and white."""
+    luma = torch.tensor([0.2126, 0.7152, 0.0722], dtype=x.dtype)
+    for t in tints:
+        w = float(t.get("warmth", 0)) / 100
+        if w:
+            x[..., 0] *= 1 + 0.2 * w
+            x[..., 2] *= 1 - 0.2 * w
+        if t.get("brightness"):
+            x += float(t["brightness"]) / 200
+        if t.get("contrast"):
+            x.sub_(0.5).mul_(1 + float(t["contrast"]) / 100).add_(0.5)
+        sat = float(t.get("saturation", 100)) / 100
+        if sat != 1:
+            y = (x * luma).sum(-1, keepdim=True)
+            x.sub_(y).mul_(sat).add_(y)
+        x.clamp_(0, 1)
+        g = float(t.get("gamma", 1) or 1)
+        if g != 1:
+            x.pow_(1 / g)
+        if t.get("bw"):
+            x[...] = (x * luma).sum(-1, keepdim=True)
+    return x.clamp_(0, 1)
+
+
+def stretch_sound(wf, sr, speed, n_out):
+    """[C, S] played at speed, its pitch kept (ffmpeg's atempo), as n_out samples."""
+    import shutil
+    import subprocess
+    exe, C = shutil.which("ffmpeg"), wf.shape[0]
+    chain, s = [], float(speed)
+    while s > 2.0:
+        chain.append("atempo=2.0")
+        s /= 2.0
+    while s < 0.5:
+        chain.append("atempo=0.5")
+        s /= 0.5
+    chain.append(f"atempo={s:.6f}")
+    out = None
+    if exe and wf.shape[-1]:
+        r = subprocess.run([exe, "-v", "error", "-f", "f32le", "-ar", str(sr), "-ac", str(C), "-i", "-", "-filter:a", ",".join(chain),
+                            "-f", "f32le", "-ar", str(sr), "-ac", str(C), "-"], input=wf.float().t().contiguous().numpy().tobytes(), capture_output=True)
+        if r.returncode == 0 and r.stdout:
+            out = torch.frombuffer(bytearray(r.stdout), dtype=torch.float32).reshape(-1, C).t()
+    if out is None:
+        out = torch.zeros((C, 0))
+    return out[:, :n_out] if out.shape[1] >= n_out else torch.nn.functional.pad(out, (0, n_out - out.shape[1]))
+
+
+class _RawReader:
+    """The film as rendered, read back a block at a time in order: from the sink's buffer, or from the video file
+    the sink has streamed so far."""
+
+    def __init__(self, sink):
+        self.sink, self.proc, self.pos, self.raw = sink, None, 0, None
+        if sink.path is not None:
+            import os
+            import subprocess
+            sink.flush(sink.F)
+            sink.proc.stdin.close()
+            if sink.proc.wait() != 0:
+                raise RuntimeError("ffmpeg failed while writing " + sink.tmp)
+            self.raw = sink.path[:-4] + ".raw.mp4"
+            os.replace(sink.tmp, self.raw)
+            self.proc = subprocess.Popen([sink.exe, "-v", "error", "-i", self.raw, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                                         stdout=subprocess.PIPE)
+
+    def read(self, a, n):
+        if self.proc is None:
+            return self.sink.buf[a:a + n]
+        size = self.sink.H * self.sink.W * 3
+        while self.pos < a:   # blocks follow one another: nothing is skipped in practice
+            self.proc.stdout.read(size)
+            self.pos += 1
+        data = self.proc.stdout.read(size * n)
+        got = len(data) // size
+        self.pos += got
+        out = torch.frombuffer(bytearray(data[:got * size]), dtype=torch.uint8).reshape(got, self.sink.H, self.sink.W, 3) if got else \
+            torch.zeros((0, self.sink.H, self.sink.W, 3), dtype=torch.uint8)
+        if got < n:   # the file came up short (the encoder's last frames): its last frame held
+            last = out[-1:] if got else torch.zeros((1, self.sink.H, self.sink.W, 3), dtype=torch.uint8)
+            out = torch.cat([out, last.expand(n - got, -1, -1, -1)])
+        return out
+
+    def close(self):
+        if self.proc is not None:
+            import os
+            self.proc.stdout.close()
+            self.proc.wait()
+            try:
+                os.remove(self.raw)
+            except OSError:
+                pass
+
+
+def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
+    """The film as rendered -> the film as it is shown: each block's trim, reverse, speed and freeze, the colour of
+    the looks on it, its fades and volume, and the dissolves between shots. Each block is worked out from its own
+    frames and sound only, the way the storyboard page's player plays the blocks' kept clips, with the same
+    formulas. -> (a sink holding the film, its sound [1, C, S], its length in frames)."""
+    from .rolling_core import FrameSink, _stream_path
+    spans = block_spans(pieces, starts)
+    plan, at = [], 0
+    for i, (p, (s0, n)) in enumerate(zip(pieces, spans)):
+        q = p.get("post") or {}
+        out = post_len(p, n) if p["kind"] == "shot" else n
+        d = q.get("dissolve", 0) if plan else 0
+        at = at - d if plan else 0
+        plan.append({"i": i, "s0": s0, "n": n, "out": out, "at": at, "d": d})
+        at += out
+    F2, spf = at, sr / FPS
+    H, W = sink.H, sink.W
+    reader = _RawReader(sink)
+    new = FrameSink(F2, (H, W), sink.path if sink.path is not None else _stream_path({}, F2, H, W))
+    C = audio.shape[1]
+    snd = torch.zeros((1, C, round(F2 * spf)), dtype=torch.float32)
+    try:
+        for k, b in enumerate(plan):
+            p, q = pieces[b["i"]], pieces[b["i"]].get("post") or {}
+            raw = reader.read(b["s0"], b["n"])
+            idx = post_frames(p, b["n"]) if p["kind"] == "shot" else list(range(b["n"]))
+            fi, fo = q.get("fade") or (0, 0)
+            tints, m = q.get("colour") or [], b["out"]
+            for j0 in range(0, m, 16):
+                js = list(range(j0, min(m, j0 + 16)))
+                x = raw[[idx[j] for j in js]].float()
+                if raw.dtype == torch.uint8:
+                    x /= 255
+                if tints:
+                    x = grade(x, tints)
+                g = torch.tensor([min(1.0, j / fi if fi and j < fi else 1.0, (m - 1 - j) / fo if fo and j >= m - fo else 1.0) for j in js])
+                if (g < 1).any():
+                    x *= g.view(-1, 1, 1, 1)
+                wts = [(j + 1) / (b["d"] + 1) for j in js if j < b["d"]]
+                if wts:
+                    new.mix(b["at"] + j0, x[:len(wts)], torch.tensor(wts))
+                if len(wts) < len(js):
+                    new.mix(b["at"] + j0 + len(wts), x[len(wts):])
+            del raw
+            # its sound, from the block's own stretch
+            a0, a1 = round(b["s0"] * spf), round((b["s0"] + b["n"]) * spf)
+            wf = audio[0, :, a0:a1].float()
+            o0, o1 = round(b["at"] * spf), round((b["at"] + m) * spf)
+            L = o1 - o0
+            if p["kind"] == "shot":
+                ta, tb = p.get("trim") or (0, 0)
+                wf = wf[:, round(ta * spf):max(round(ta * spf), wf.shape[1] - round(tb * spf))]
+                if q.get("reverse"):
+                    wf = torch.zeros_like(wf)
+                if q.get("speed", 1) != 1:
+                    core = max(1, _half((b["n"] - ta - tb) / q["speed"]))
+                    wf = stretch_sound(wf, sr, q["speed"], round(core * spf))
+                f1, f2 = q.get("freeze") or (0, 0)
+                if f1 or f2:
+                    wf = torch.nn.functional.pad(wf, (round(f1 * spf), round(f2 * spf)))
+            wf = wf[:, :L] if wf.shape[1] >= L else torch.nn.functional.pad(wf, (0, L - wf.shape[1]))
+            gain = 0.0 if q.get("mute") else 10 ** (q.get("volume", 0) / 20)
+            if gain != 1:
+                wf = wf * gain
+            if fi:
+                Fi = min(L, round(fi * spf))
+                wf[:, :Fi] *= torch.arange(Fi, dtype=wf.dtype) / max(1, Fi)
+            if fo:
+                Fo = min(L, round(fo * spf))
+                wf[:, L - Fo:] *= (Fo - 1 - torch.arange(Fo, dtype=wf.dtype)).clamp(min=0) / max(1, Fo)
+            D = min(L, round(b["d"] * spf))
+            if D:
+                r = torch.arange(1, D + 1, dtype=wf.dtype) / (D + 1)
+                snd[0, :, o0:o0 + D] = snd[0, :, o0:o0 + D] * (1 - r) + wf[:, :D] * r
+            snd[0, :, o0 + D:o1] = wf[:, D:]
+            nxt = plan[k + 1]["at"] if k + 1 < len(plan) else F2
+            new.flush(nxt)
+    finally:
+        reader.close()
+    shown = sum(1 for p in pieces if p.get("trim") or p.get("post"))
+    print(f"{tag} put together as shown: {shown} block{'s' if shown != 1 else ''} edited, {F2} frames ({F2 / FPS:.2f}s) from {sum(n for _, n in spans)} rendered")
+    return new, snd, F2
+
+
 def check_lengths(pieces):
     """Every piece long enough for what its bridges hold of it, and every bridge for what it holds and re-makes
     with frames of its own between. A trimmed shot: no bridge holds it, and 5 frames or more are left.
@@ -553,6 +844,7 @@ def pre_checks(pieces, runup, solo=None):
     refuse as well, once holds, the keystone and the pins are settled: lengths, and a pin where the keystone goes.
     solo: the piece a solo run renders (the keystone stays only when that run has shot 1)."""
     check_lengths(pieces)
+    check_post(pieces)
     if solo is None or solo in (0, 1):
         keystone_clash(pieces, runup)
 
@@ -1209,7 +1501,7 @@ def layout(pieces):
     for i, p in enumerate(pieces):
         if i:
             q = pieces[i - 1]
-            pos = starts[-1] + q["frames"] - sum(q.get("trim") or ())
+            pos = starts[-1] + q["frames"]
             if p["kind"] == "bridge":    # placed against the shot before it
                 pos -= p.get("hin", p.get("hold", PIN)) + p.get("drop", 0)
             elif q["kind"] == "bridge":  # a shot, placed against the bridge before it
@@ -1217,7 +1509,7 @@ def layout(pieces):
         starts.append(pos)
     last = pieces[-1]
     # a bridge that loops: its last frames are shot 1's first, which the film already opens on
-    return starts, starts[-1] + last["frames"] - sum(last.get("trim") or ()) - (last.get("hout", last.get("hold", PIN)) if last.get("loop") else 0)
+    return starts, starts[-1] + last["frames"] - (last.get("hout", last.get("hold", PIN)) if last.get("loop") else 0)
 
 
 def frame_label(n, pieces, starts):
@@ -1847,6 +2139,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                           vlens=[int(v.shape[0]) for v in refs["videos"]] if refs else [])
     pin_lines += set_kind(pieces, kind, runup, slot_at, had_video, wired_roles, had_mods)
     check_lengths(pieces)
+    check_post(pieces)
     starts, F = layout(pieces)
     w, h = max(32, int(width) // 32 * 32), max(32, int(height) // 32 * 32)
     na = round(PIN * FRAME_RESCALE)
@@ -1865,11 +2158,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # The reference video is read as a source as long as the whole timeline, looping if it is shorter:
         # each piece gets the frames that fall where it sits (its run-up included). A looping motion
         # reference (a run cycle) then drives every piece at one pace and in step with its neighbours.
-        cut0 = (p.get("trim") or (0, 0))[0]   # a trimmed shot renders frames ahead of the ones the film shows
-        p["vstart"] = (starts[i] - p["lead"] - cut0) % ref_video.shape[0] if ref_video is not None else 0
+        p["vstart"] = (starts[i] - p["lead"]) % ref_video.shape[0] if ref_video is not None else 0
         # copy: the sound runs along the timeline from its first frame, so a piece's stretch starts where its
         # render does (a later shot's run-up included) and joins line up with the neighbours' stretches
-        p["astart"] = starts[i] - p["lead"] - cut0
+        p["astart"] = starts[i] - p["lead"]
         # what is held as this piece's sound, and where in it the piece's render starts (p["cat"], in frames): the
         # sound copied by setting, along the timeline; or a sound out of the media loader that the storyboard
         # copies, along the whole take the same way ("take") or into one shot from the sound's own start ("shot",
@@ -2565,7 +2857,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     def cached(i):
         lo, hi = fps[i]
-        return cache_has(lo) and (not upscaler or cache_has(hi))
+        return cache_has(lo) and (not upscaler or pieces[i].get("draft") or cache_has(hi))
 
     # every piece's cache names before anything renders: shots first, then bridges (a bridge's includes its two
     # shots'). The still is identified by the render it was cut from, shot 1, so its name is known now too and a
@@ -2935,7 +3227,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         else:
             tell(piece=i, stage="lo", state="cached")
         hi = None
-        if upscaler:
+        if upscaler and not pieces[i].get("draft"):
             hi = load(f_hi)
             if hi is not None:
                 tell(piece=i, stage="hi", state="cached")
@@ -2954,7 +3246,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 _mark(f"{name(i)} upscale+polish")
                 tell(piece=i, stage="hi", state="done", seconds=timing["secs"])
         used["rendered" if fresh_lo else "upscaled" if fresh else "cached"].append(name(i))
-        return {"i": i, "lo": lo, "hi": hi, "len": pieces[i]["frames"] - sum(pieces[i].get("trim") or ()), "rlen": pieces[i]["render"], "lead": pieces[i]["lead"]}
+        return {"i": i, "lo": lo, "hi": hi, "len": pieces[i]["frames"], "rlen": pieces[i]["render"], "lead": pieces[i]["lead"]}
 
     def render_bridge(i, enc, a, b):
         f_lo, f_hi = fps[i]
@@ -2985,7 +3277,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         else:
             tell(piece=i, stage="lo", state="cached")
         hi = None
-        if upscaler:
+        if upscaler and not pieces[i].get("draft"):
             hi = load(f_hi)
             if hi is not None:
                 tell(piece=i, stage="hi", state="cached")
@@ -3008,6 +3300,25 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         used["rendered" if fresh_lo else "upscaled" if fresh else "cached"].append(name(i))
         return {"i": i, "lo": lo, "hi": hi, "len": bl}
 
+    def to_film_size(imgs, lo):
+        """A draft piece's frames (its first stage) scaled to the size of the finished pieces beside it: the size
+        the upscale pass gave the first piece that isn't a draft, read off its cached second stage."""
+        if "film_hw" not in st:
+            st["film_hw"] = None
+            k = next((k for k in range(len(pieces)) if not pieces[k].get("draft")), None)
+            big = load(fps[k][1]) if k is not None and fps[k][1] else None
+            if big is not None:
+                (bh, bw), (lh, lw) = big.unbind()[0].shape[-2:], lo.unbind()[0].shape[-2:]
+                st["film_hw"] = (round(bh * imgs.shape[1] / lh), round(bw * imgs.shape[2] / lw))
+        hw = st["film_hw"]
+        if hw is None or tuple(imgs.shape[1:3]) == hw:
+            return imgs
+        out = torch.empty((imgs.shape[0], hw[0], hw[1], imgs.shape[3]), dtype=imgs.dtype)
+        for a in range(0, imgs.shape[0], 16):
+            x = imgs[a:a + 16].movedim(-1, 1).float()
+            out[a:a + 16] = torch.nn.functional.interpolate(x, size=hw, mode="bilinear", align_corners=False).clamp(0, 1).movedim(1, -1)
+        return out
+
     def decode(r, paste=True):
         samples = r["hi"] if r["hi"] is not None else r["lo"]
         imgs = nodes.VAEDecode().decode(vae, {"samples": samples})[0].float().cpu()
@@ -3018,10 +3329,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         lead = r.get("lead", 0)
         if lead:
             imgs, wf = imgs[lead:], wf[..., round(lead / FPS * sr):]
-        tr = pieces[r["i"]].get("trim") if r.get("i") is not None else None
-        if tr:   # what the film shows of a trimmed shot
-            n = imgs.shape[0] - tr[0] - tr[1]
-            imgs, wf = imgs[tr[0]:tr[0] + n], wf[..., round(tr[0] / FPS * sr):round((tr[0] + n) / FPS * sr)]
+        if r.get("i") is not None and pieces[r["i"]].get("draft") and r["hi"] is None and upscaler:
+            imgs = to_film_size(imgs, r["lo"])
         return imgs, wf, sr
 
     st = {"sink": None, "audio": None, "sr": None, "stamped": 0}
@@ -3231,6 +3540,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             st["audio"] = ride_sound(st["audio"], st["sr"])
             vol = "match"
         mix_under(st["audio"], st["sr"], pieces, starts, refs, tag)
+    if has_post(pieces):   # the film as it is shown: trims, speed, reverse, freeze, colour, fades, dissolves, volume
+        st["sink"], st["audio"], F = post_film(st["sink"], st["audio"], st["sr"], pieces, starts, stream_to, tag)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None
     frames_out = st["sink"].finish(final_audio, vol)
     if st["sink"].path:

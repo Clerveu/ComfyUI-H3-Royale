@@ -264,6 +264,22 @@ class FrameSink:
         for i in range(b, n):
             self.frames[o + i] = self._u8(seg[i])
 
+    def mix(self, s, seg, wts=None):
+        """seg's frames from frame s on; with wts (one per frame, 0..1), each its share over the frame already there
+        (a dissolve)."""
+        n = min(seg.shape[0], self.F - s)
+        seg = seg[:n].float()
+        if wts is not None:
+            w = wts[:n].view(-1, 1, 1, 1).float()
+            seg = self.get(s, s + n) * (1 - w) + seg * w if self.path is not None else self.buf[s:s + n] * (1 - w) + seg * w
+        if self.path is None:
+            self.buf[s:s + n] = seg
+            return
+        self._ensure(s + n)
+        o = s - self.p0
+        for i in range(n):
+            self.frames[o + i] = self._u8(seg[i])
+
     def flush(self, upto):
         """Stream mode: frames before `upto` are final; encode them and drop them from RAM."""
         if self.path is None or upto <= self.p0:
