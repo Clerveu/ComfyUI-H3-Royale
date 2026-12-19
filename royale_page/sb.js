@@ -102,7 +102,7 @@
   const carryTail = (sh) => { const o = carriesOnAt(sh); return o ? +o.u.tail || 22 : 0; };
   const clipFrames = (c) => Math.round(((+c.t1 || c.dur || 0) - (+c.t0 || 0)) * FPS);
   function overruns(u) {   // a sound running along from its bar's start, past the end of its recording
-    const c = cardOf(u.card); if (!c || !isFile(c) || !timed(u)) return false;
+    const c = cardOf(u.card); if (!c || c.kind !== "sound" || !timed(u)) return false;
     const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0); if (!len) return false;
     const at = startsAt(); return at.has(u.a) && at.has(u.b) && (at.get(u.b) + blockLen(u.b) - at.get(u.a)) / FPS > len + 0.05;
   }
@@ -776,7 +776,8 @@
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
     if (!ks.length) return;
-    const end = (k) => (hasJoin(k) && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
+    const vid = (cardOf(cardId) || {}).kind === "video";   // a video goes on the shots it is dropped on, not the flow after
+    const end = (k) => (!vid && hasJoin(k) && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
     guarded(() => {
       let a = ks[0];
       for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]), ...freshUse(cardOf(cardId)) }); a = ks[k + 1]; }
@@ -1549,10 +1550,14 @@
       if (left >= 22) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `${secs(left)} of the video is past the last shot.` }),
         el("button", { text: "Add shots to the end of the video", onclick: () => fillToVideo(u) })));
     }
-    if (c.kind === "video" && howOf(u) === "whole") {
+    if (c.kind === "video" && howOf(u) !== "whole" && howOf(u) !== "frames" && P.uses.includes(u)) {
+      const at = startsAt(), len = clipFrames(c), bar = at.get(u.b) + blockLen(u.b) - at.get(u.a);
+      if (len && bar > len + 1) out.push(note(`The video runs out ${secs(bar - len)} before this bar ends: from there each shot is handed its last frame. Shorten the bar, widen the card's from / to, or match the shot to it.`, true));
+    }
+    if (c.kind === "video" && howOf(u) !== "frames") {
       const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0), sh = u.a[0] === "s" && P.uses.includes(u) ? shotOf(u.a) : null, f = len ? GRID.filter((g) => g <= Math.round(len * FPS) + 2).pop() || GRID[0] : 0;
       if (sh && f && sh.frames !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(sh.frames)}.` }), el("button", { text: "Match the shot to it", onclick: () => edit(() => { sh.frames = f; }) })));
-      if (len > 15.2) out.push(note("H3 takes about 15 seconds of video at a time. Set a from / to below.", true));
+      if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Set a from / to below.", true));
     }
     return out;
   }
