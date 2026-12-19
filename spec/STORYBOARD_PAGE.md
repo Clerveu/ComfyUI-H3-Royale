@@ -639,6 +639,21 @@ written; the videos read a stretch at a time, so nothing is decoded); a change a
 run's words, and settings already refused (a template) are said at the top. Greyed: eta / s noise on a sampler
 without them, and such a sampler while one is set; a LoRA row's picture / sound / words or its blocks, not both.
 
+**Next: full controls on a card's media (agreed with the owner, 12-19).** Parity with the media loader on the
+Royale box for every picture, video and sound a card hands H3, pictures on frames included, each shown on the page
+as H3 will get it:
+- Pictures: rotate (quarter turns), mirror, crop (a rectangle dragged on the turned picture), a size cap.
+- Videos: crop dragged on a frame, mirror. Their size stays the bar's "Size H3 is handed"; what a video's sound
+  is for stays each bar's use.
+- Trims on videos and sounds dragged on a strip of the clip or the waveform, in place of typed start and end.
+- The settings travel with the file everywhere it is used (bin, bars, pictures on frames, a place's drawn
+  pictures, the library, whether a block needs rendering); the same file with two settings is two items. They
+  live in the film, not the storyboard text.
+- A swap bar's mask: grow, feather, invert, as the loader's mask window has them (engine work: the bar's mask
+  follows the words and nothing else today); hide (blur or blank who they replace in what H3 is shown) only if
+  the bar hands H3 the person unhidden today. Crop to mask and a reference strength below 1 are not offered: a
+  run refuses both.
+
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15. Built 12-18.
@@ -665,7 +680,6 @@ without them, and such a sampler while one is set; a LoRA row's picture / sound 
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused. Built 12-19.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
-- Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.) The trim built 12-18; the rest of a video editor's tools not.
 
 - Basic and full toolsets (the owner, 12-17; long assumed, never discussed till now). Once what the page does is settled,
