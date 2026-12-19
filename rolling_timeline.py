@@ -1941,14 +1941,18 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return prep[key]
 
     def canvas(j):
-        """Loader video j as Comfy's H3 node sizes a reference video: (frames, their fingerprint)."""
+        """Loader video j at the size Comfy's H3 node brings a reference video to (its own canvas rule): (frames,
+        their fingerprint). Brought down on the card by area (the node's own lanczos runs on the CPU: 33 s for 211
+        frames of 4K); the node's resize then has nothing left to do."""
         def make():
             from comfy_extras import nodes_minimax_h3 as nm
             v = refs["videos"][j]
             vh, vw = int(v.shape[1]), int(v.shape[2])
             cw, ch = nm.adapt_canvas(vw, vh)
             if vw * vh > cw * ch:
-                v = torch.cat([nm._resize(v[k:k + 16], cw, ch, "disabled") for k in range(0, v.shape[0], 16)])
+                dev = comfy.model_management.get_torch_device()
+                v = torch.cat([torch.nn.functional.interpolate(v[k:k + 8, ..., :3].to(dev).movedim(-1, 1).float(), size=(ch, cw), mode="area")
+                               .clamp(0, 1).movedim(1, -1).cpu() for k in range(0, v.shape[0], 8)])
             return v, _tensor_id(v)
         return kept(vkey(j) + ("canvas",), make)
 
