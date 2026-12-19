@@ -17,6 +17,7 @@
                                       run's take saved as the project's own clip, and its pieces held in the piece
                                       cache whatever the cache's size; answers {file}
   GET  /h3royale/sb/take/<project>/<file>    a clip kept that way
+  GET  /h3royale/sb/pic               ?file, rotate, mirror, crop, size, w: a picture as the media loader hands it to H3
   POST /h3royale/sb/drop              {project, files or all}: removes kept clips (a deleted take or project)
   GET  /h3royale/files?where=input|output&kind=picture|video|sound    the files of that kind anywhere in Comfy's
                                       input or output folder, newest first: [{file: "sub/folder/name.png", t}]
@@ -660,6 +661,49 @@ def register(routes):
         if not os.path.isfile(path):
             raise web.HTTPNotFound()
         return await _send_file(request, path)
+
+    pics_made = {}
+
+    @routes.get("/h3royale/sb/pic")
+    async def sb_pic(request):
+        """A picture as the media loader hands it to H3, turned, mirrored, cropped and capped by its own reader, as a
+        JPEG: ?file (in the input folder), rotate, mirror, crop=x,y,w,h (0..1, on the turned picture), size (its long
+        edge cap), w (the long edge to show it at; display only)."""
+        from . import royale_loader
+        q = request.query
+        try:
+            f = str(q.get("file") or "")
+            rotate, mirror, size, w = int(q.get("rotate") or 0), q.get("mirror") == "1", int(q.get("size") or 0), int(q.get("w") or 0)
+            crop = [float(x) for x in q["crop"].split(",")] if q.get("crop") else None
+            if crop is not None and len(crop) != 4:
+                raise ValueError
+            path = folder_paths.get_annotated_filepath(f)
+            if not f or not path or not os.path.isfile(path):
+                raise web.HTTPNotFound()
+            key = (path, os.stat(path).st_mtime_ns, rotate, mirror, tuple(crop or ()), size, w)
+        except (ValueError, TypeError):
+            return _fail("the request isn't in the shape expected")
+
+        def make():
+            import io as _io
+            from PIL import Image
+            io, _, _ = royale_loader._pack()
+            t = io.load_image(f, crop=dict(zip("xywh", crop)) if crop else None, mirror=mirror, rotate=rotate, resize=size)
+            img = Image.fromarray((t[0].clamp(0, 1) * 255).round().byte().numpy())
+            if w > 0 and max(img.size) > w:
+                img.thumbnail((w, w), Image.LANCZOS)
+            out = _io.BytesIO()
+            img.save(out, "JPEG", quality=90)
+            return out.getvalue()
+        if key not in pics_made:
+            try:
+                data = await asyncio.get_running_loop().run_in_executor(None, make)
+            except ValueError as e:
+                return _fail(str(e))
+            while len(pics_made) >= 96:
+                pics_made.pop(next(iter(pics_made)))
+            pics_made[key] = data
+        return web.Response(body=pics_made[key], content_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
     @routes.post("/h3royale/sb/drop")
     async def sb_drop(request):

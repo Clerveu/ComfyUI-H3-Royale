@@ -2071,8 +2071,28 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return edits(i) and (sv["paste"] if edit else True)
 
     def eset(i):
-        """How piece i's edit mask is shaped: (grow, feather, invert)."""
-        return (sv["grow"], sv["feather"], sv["invert"]) if edit else (16, 0, False)
+        """How piece i's edit mask is shaped: (grow, feather, invert): the source setting's, or its own edit's (a
+        storyboard's mask shape, as the media loader's mask window has them)."""
+        if edit:
+            return (sv["grow"], sv["feather"], sv["invert"])
+        pe = pieces[i].get("pedit") or {}
+        return (int(pe.get("grow", 16)), int(pe.get("feather", 0)), bool(pe.get("invert", False)))
+
+    def hidden_ref(i, frames):
+        """Piece i's stretch of the video its own edit remakes, as H3 is shown it: with the area made again hidden
+        the way the media loader's hide does it (blurred, a negative, or both; the Fantastic pack's own function), so
+        what is replaced doesn't creep back in. frames: that stretch at the size it is handed. None: nothing hidden."""
+        pe = pieces[i].get("pedit") or {}
+        if pe.get("hide", "off") not in ("blur", "invert", "blur_invert"):
+            return None
+        grow, _, invert = eset(i)
+        sv_, m = shaped(pe["video"])[0], ex_mask(i)
+        cv_ = canvas(pe["video"])[0]
+        full = torch.zeros((m.shape[0], cv_.shape[1], cv_.shape[2]))   # the mask over the whole frame: the take's shape is cut about its centre
+        y0, x0 = (cv_.shape[1] - sv_.shape[1]) // 2, (cv_.shape[2] - sv_.shape[2]) // 2
+        full[:, y0:y0 + sv_.shape[1], x0:x0 + sv_.shape[2]] = m.float()   # followed on the shaped frames, at their size
+        obj, _ = ve.shape(full, full.shape[0], full.shape[2], full.shape[1], grow, invert, 0)
+        return ve.hide_area(frames, obj, None, frames.shape[2], frames.shape[1], invert, pe["hide"], float(pe.get("blur", 24)))
 
     def own_edit(j, track):
         """Loader video j shaped to the take, and the masks of who an edit of it makes again: (frames, masks, fingerprint)."""
@@ -2295,7 +2315,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if p.get("guide"):
             row += f" | steered by its stretch of video {p['guide']['n']} ({p['guide']['how']}, strength {p['guide']['strength']:g})"
         if p.get("pedit"):
-            row += f" | a remake of its stretch of video {p['pedit']['n']}: \"{p['pedit']['track']}\" made again, the rest the video's own"
+            pe = p["pedit"]
+            row += (f" | a remake of its stretch of video {pe['n']}: " + (f"all but \"{pe['track']}\"" if pe.get("invert") else f"\"{pe['track']}\"")
+                    + " made again, the rest the video's own" + (f" (grown {pe.get('grow', 16)} px" + (f", feather {pe['feather']}" if pe.get("feather") else "") + ")")
+                    + (f"; hidden in what H3 is shown ({pe['hide']})" if pe.get("hide", "off") != "off" else ""))
         if p.get("copy") and p["cps"] is not None:
             row += f" | audio {p['copy']['audio']} is copied into it" + (", along the take" if p["copy"].get("from") == "take" else ", from its start" if p["copy"].get("origin", i) == i else f", running on from {name(p['copy']['origin'])}")
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
@@ -2517,6 +2540,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if edits(i):  # the stretch and its mask, and how the mask is shaped. The size is in `common`; paste comes after decoding
             lo += ["edit", ([_tensor_id(ex_frames(i)), _tensor_id(ex_mask(i))] if edit else
                             [own_edit(p["pedit"]["video"], p["pedit"]["track"])[2], p["pedit"]["off"], p["render"]]), *eset(i)]
+            if p.get("pedit") and p["pedit"].get("hide", "off") != "off":   # what H3 is shown of it, hidden
+                lo += ["hide", p["pedit"]["hide"], float(p["pedit"].get("blur", 24))]
         bridge = p["kind"] == "bridge"
         if bridge:  # the shots it holds; a side that is a hard cut has no say in what the bridge renders
             nx = after(pieces, i)
@@ -2584,6 +2609,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         vr = p.get("vrolled") or {}
         videos = [stretch(handed(p, v) if handed(p, v) is not None else canvas(v)[0], vr[v], p["render"]) if v in vr else
                   handed(p, v) if handed(p, v) is not None else refs["videos"][v] for v in rv] + ([video] if video is not None else [])
+        if p.get("pedit") and p["pedit"]["video"] in vr and p["pedit"]["video"] in rv:   # who is made again, hidden in what H3 is shown
+            k = rv.index(p["pedit"]["video"])
+            hid = hidden_ref(pieces.index(p), videos[k])
+            if hid is not None:
+                videos[k] = hid
         tracks = [(snd_stretch(refs["tracks"][v], vr[v], p["render"]) if v in vr else refs["tracks"][v]) if v in rt else None
                   for v in rv] + ([track] if video is not None else [])
         voices = [p["rolled"][j][0] if j in p["rolled"] else refs["sounds"][j] for j in rs] + voices

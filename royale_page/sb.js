@@ -48,7 +48,50 @@
   const secs = (f) => (f / FPS).toFixed(1) + " s";
   const oneLine = (t) => (t || "").replace(/\s*\n\s*/g, " ").trim();
   const hash = (v) => { let h = 2166136261; const s = JSON.stringify(v); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
-  const viewURL = (name) => { const i = name.lastIndexOf("/"); return `/view?type=input&filename=${encodeURIComponent(name.slice(i + 1))}&subfolder=${encodeURIComponent(i < 0 ? "" : name.slice(0, i))}`; };
+  // A picture, a person's video or a voice is its file and how the media loader is to set it up, in one string:
+  // the file, then after a "?" (no Windows file name has one) rotate (quarter turns), mirror, crop (x,y,w,h, 0..1 of
+  // the turned picture or the frame), size (a picture's long edge cap), trim (from,to in seconds; 0 = its end).
+  // The same file set up two ways is two items. It goes wherever the file goes: tiles, bars, pins, the library.
+  const refFile = (r) => { const s = String(r || ""), i = s.lastIndexOf("?"); return i >= 0 && /^(?:rotate|mirror|crop|size|trim)=/.test(s.slice(i + 1)) ? s.slice(0, i) : s; };
+  const refSet = (r) => {
+    const s = String(r || ""), f = refFile(s), out = {};
+    if (f.length < s.length) for (const kv of s.slice(f.length + 1).split("&")) {
+      const [k, v] = kv.split("="), n = String(v || "").split(",").map(Number);
+      if (k === "rotate") out.rotate = n[0] || 0; else if (k === "mirror") out.mirror = true; else if (k === "size") out.size = n[0] || 0;
+      else if (k === "crop" && n.length === 4) out.crop = { x: n[0], y: n[1], w: n[2], h: n[3] }; else if (k === "trim") out.trim = { start: n[0] || 0, end: n[1] || 0 };
+    }
+    return out;
+  };
+  const mkRef = (file, s) => {
+    const q = [], r = ((+s.rotate || 0) % 360 + 360) % 360, c = s.crop, t = s.trim;
+    if (r) q.push("rotate=" + r);
+    if (s.mirror) q.push("mirror=1");
+    if (c && !(c.x <= 0.001 && c.y <= 0.001 && c.w >= 0.999 && c.h >= 0.999)) q.push("crop=" + [c.x, c.y, c.w, c.h].map((x) => +(+x).toFixed(4)).join(","));
+    if (+s.size) q.push("size=" + +s.size);
+    if (t && (+t.start || +t.end)) q.push("trim=" + +(+t.start || 0).toFixed(2) + "," + +(+t.end || 0).toFixed(2));
+    return refFile(file) + (q.length ? "?" + q.join("&") : "");
+  };
+  // what the media loader's list says for it: its own keys (rotate, mirror, crop, resize, trim)
+  const loaderSet = (s) => Object.assign({}, s.rotate ? { rotate: s.rotate } : {}, s.mirror ? { mirror: true } : {}, s.crop ? { crop: s.crop } : {}, s.size ? { resize: s.size } : {},
+                                         s.trim && (s.trim.start || s.trim.end) ? { trim: { start: +s.trim.start || 0, end: +s.trim.end || null } } : {});
+  const refItem = (kind, r) => Object.assign({ kind, file: refFile(r), name: refFile(r).split("/").pop(), enabled: true }, loaderSet(refSet(r)));
+  const viewURL = (name) => { name = refFile(name); const i = name.lastIndexOf("/"); return `/view?type=input&filename=${encodeURIComponent(name.slice(i + 1))}&subfolder=${encodeURIComponent(i < 0 ? "" : name.slice(0, i))}`; };
+  // a picture as H3 is handed it (the media loader's own reader turns, mirrors, crops and caps it); w: shown at most that wide
+  const picURL = (r, w) => {
+    const s = refSet(r);
+    if (!s.rotate && !s.mirror && !s.crop && !s.size) return viewURL(r);
+    const q = new URLSearchParams({ file: refFile(r) });
+    if (s.rotate) q.set("rotate", s.rotate); if (s.mirror) q.set("mirror", "1"); if (s.crop) q.set("crop", [s.crop.x, s.crop.y, s.crop.w, s.crop.h].join(","));
+    if (s.size) q.set("size", s.size); if (w) q.set("w", w);
+    return "/h3royale/sb/pic?" + q;
+  };
+  const sameFile = (a, b) => refFile(a) === refFile(b);
+  const clipLook = (r) => {   // a video's tile style: its crop and mirror, as H3 is handed it
+    const s = refSet(r), c = s.crop, out = [];
+    if (c) { const l = s.mirror ? 1 - c.x - c.w : c.x; out.push(`object-view-box:inset(${c.y * 100}% ${(1 - l - c.w) * 100}% ${(1 - c.y - c.h) * 100}% ${l * 100}%)`); }
+    if (s.mirror) out.push("transform:scaleX(-1)");
+    return out.join(";") || null;
+  };
   async function getJSON(url, opts) {
     const r = await fetch(url, Object.assign({ cache: "no-store" }, opts));
     if (!r.ok) { let m = `${r.status}`; try { const j = await r.json(); m = (j.error && (j.error.message || j.error)) || JSON.stringify(j).slice(0, 600); } catch (e) {} throw new Error(m); }
@@ -422,9 +465,21 @@
   }
   const stopped = (t) => (/[.!?]$/.test(t) ? t : t + ".");
   const trimOf = (c) => (c.t0 || c.t1 ? { start: +c.t0 || 0, end: +c.t1 || null } : null);
-  const fileKey = (c) => (trimOf(c) ? `${c.file}@${+c.t0 || 0}-${+c.t1 || ""}` : c.file);
+  // a video card's crop and mirror, as the media loader's list says them
+  const vidSet = (c) => Object.assign({}, c.kind === "video" && c.crop ? { crop: c.crop } : {}, c.kind === "video" && c.mirror ? { mirror: true } : {});
+  const fileKey = (c) => (trimOf(c) ? `${c.file}@${+c.t0 || 0}-${+c.t1 || ""}` : c.file) + (c.kind === "video" && (c.crop || c.mirror) ? "#" + JSON.stringify(vidSet(c)) : "");
   // the sounds and videos as they are used: a card for the text per way of using one ("main.copy", "main.under")
   const masked = (u) => u.use === "swap" && !!u.masked && !!oneLine(u.of);   // remade only around who they replace
+  // how a swap's mask is shaped, as the media loader's mask window has it: grown, softened, inverted, and how who they
+  // replace is hidden in what H3 is shown. The text's words for it ("" = as it always was: grown 16, nothing else)
+  const MASK0 = { grow: 16, feather: 0, invert: false, hide: "off", blur: 24 };
+  const maskOf = (u) => Object.assign({}, MASK0, ...Object.keys(MASK0).filter((k) => u[k] != null).map((k) => ({ [k]: u[k] })));
+  const maskWords = (u) => {
+    const m = maskOf(u), t = [];
+    if (m.grow !== 16) t.push(`grow ${m.grow}`); if (m.feather) t.push(`feather ${m.feather}`); if (m.invert) t.push("invert");
+    if (m.hide !== "off") t.push(`hide ${m.hide}` + (m.hide !== "invert" ? ` ${m.blur}` : ""));
+    return t.join(", ");
+  };
   // the size a video is handed to H3 at, by its short edge: 480p (detail), 360p (motion only), or H3's own (about 768p)
   const VSIZES = [["480", "480p, for detail"], ["360", "360p, motion only"], ["own", "H3's own size (about 768p)"]];
   const vidSize = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && ["roll", "whole"].includes(howOf(u)) ? u.size || "480" : null; };
@@ -433,7 +488,7 @@
     for (const u of [...P.uses].sort((x, y) => pos.get(x.a) - pos.get(y.a))) {
       const c = cardOf(u.card); if (!c || !isFile(c) || !c.file) continue;
       const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? +(u.db == null ? -8 : u.db) : null;
-      const key = JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? oneLine(u.of) : "",
+      const key = JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
                                   how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, vidSize(u)]);
       if (!out.has(key)) {
         let nm = `${c.name}.${u.use}`, k = 1; while (names.has(nm)) nm = `${c.name}.${u.use}${++k}`; names.add(nm);
@@ -453,8 +508,8 @@
     for (const s of P.shots) for (const p of [...(s.pins || []), ...(s.join.kind === "flow" ? s.join.pins || [] : [])]) if (p.file && !num.has(p.file)) { pics.push(p.file); num.set(p.file, pics.length); }
     // videos: the ones a person, place or thing comes from (no sound), then each way a video card is used
     const vids = [], clipNo = new Map(), entries = fileEntries();
-    for (const c of P.cards) if (isSubject(c)) for (const f of c.clips || []) if (!clipNo.has(f)) { vids.push({ file: f, key: f, snd: false }); clipNo.set(f, vids.length); }
-    for (const e of entries) if (e.card.kind === "video") { vids.push({ file: e.card.file, key: fileKey(e.card), trim: trimOf(e.card), snd: e.snd }); e.n = vids.length; }
+    for (const c of P.cards) if (isSubject(c)) for (const f of c.clips || []) if (!clipNo.has(f)) { vids.push({ file: refFile(f), key: f, snd: false, set: loaderSet(refSet(f)) }); clipNo.set(f, vids.length); }
+    for (const e of entries) if (e.card.kind === "video") { vids.push({ file: e.card.file, key: fileKey(e.card), snd: e.snd, set: Object.assign(trimOf(e.card) ? { trim: trimOf(e.card) } : {}, vidSet(e.card)) }); e.n = vids.length; }
     // sounds as the loader numbers them: the videos' own first, then the rest (voices, then each way a sound card is used)
     const tracks = vids.filter((v) => v.snd).length, trackNo = (n) => vids.slice(0, n).filter((v) => v.snd).length;
     const sounds = [], snum = new Map(), trims = new Map();
@@ -505,6 +560,7 @@
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
       head.push(`${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : ""}`);
       if (kind === "video" && masked(e.like)) head.push(`  mask: ${oneLine(e.like.of)}`);
+      if (kind === "video" && masked(e.like) && maskWords(e.like)) head.push(`  mask shape: ${maskWords(e.like)}`);
       if (kind === "video" && vidSize(e.like) && vidSize(e.like) !== "own") head.push(`  size: ${vidSize(e.like)}p`);
       if (kind === "video" && e.how === "guide") head.push(`  guide: ${e.like.guide || "edges, people free"}`);
       for (const x of L.is) head.push(`  is: ${wrapNames(x, e.card)}`);
@@ -584,9 +640,9 @@
         refs.push(jref(sh));
       }
     });
-    const media = pics.map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }))
-      .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...(v.trim ? { trim: v.trim } : {}) })))
-      .concat(sounds.map((file, k) => ({ kind: "audio", file, name: file.split("/").pop(), enabled: true, ...(trims.has(k) && trimOf(trims.get(k)) ? { trim: trimOf(trims.get(k)) } : {}) })));
+    const media = pics.map((r) => refItem("picture", r))
+      .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...v.set })))
+      .concat(sounds.map((r, k) => (trims.has(k) ? { kind: "audio", file: r, name: r.split("/").pop(), enabled: true, ...(trimOf(trims.get(k)) ? { trim: trimOf(trims.get(k)) } : {}) } : refItem("audio", r))));
     return { entries, vids, tracks: vids.map((v) => v.snd), soundKeys: sounds.map((f, k) => (trims.has(k) ? fileKey(trims.get(k)) : f)), sounds, prompt: (P.scene || "").trim() || layoutText(), storyboard: (head.length ? head.join("\n") + "\n\n" : "") + lines.join("\n\n"), media, pics, refs };
   }
   // H3's own six sections, written by the page unless the film has a layout of its own (the Whole film window).
@@ -851,7 +907,7 @@
       for (const c of orderedCards().filter((c) => c.kind === kind)) {
         const pic = (c.pics || [])[0] || (c.of && (cardOf(c.of).pics || [])[0]);
         const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there" },
-          isWords(c) || isLora(c) ? null : pic ? el("img", { src: viewURL(pic), draggable: "false" }) : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
+          isWords(c) || isLora(c) ? null : pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
         d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; };
@@ -919,7 +975,7 @@
       const r = e.cards[0], pic = (r.pics || [])[0], vs = e.cards.filter((x) => x.of).length, ls = e.cards.slice(1).filter(isLora).map((x) => x.name);
       const with_ = [vs ? `${vs} variant${vs > 1 ? "s" : ""}` : "", ...ls.map((n) => `LoRA ${n}`)].filter(Boolean).join(", ");
       const d = el("div", { class: "row sm", style: "gap:8px;margin-top:6px;cursor:pointer", title: "Load it into this film" },
-        pic ? el("img", { src: viewURL(pic), style: "width:54px;height:36px;object-fit:cover;border-radius:3px" }) : el("span", { style: "width:54px" }),
+        pic ? el("img", { src: picURL(pic, 240), style: "width:54px;height:36px;object-fit:cover;border-radius:3px" }) : el("span", { style: "width:54px" }),
         el("span", { class: "grow" }, el("b", { text: e.name }), with_ ? el("span", { class: "dim", text: " · with " + with_ }) : null),
         el("button", { text: "✕", title: "Remove it from the library", onclick: async (ev) => {
           ev.stopPropagation();
@@ -1072,7 +1128,7 @@
   }
   // ---- a video that runs along its bar: how much of it the bar uses, drawn on the bar. The used stretch is solid,
   // past the video's end the bar is hatched (each shot is handed its last frame there), and a selected stretch longer
-  // than the bar goes on past its end, faint. The card's from / to are the strip's two handles
+  // than the bar goes on past its end, faint. The part of the video the card uses is the strip's two handles
   const runsAlong = (u, c) => c.kind === "video" && c.file && ["roll", "guide"].includes(howOf(u)) && clipDur(c) > 0;
   const clipDur = (c) => +c.dur || +c.t1 || 0;
   function frameX(L, f) {   // a frame of the film to an x on the timeline
@@ -1174,7 +1230,7 @@
   }
   function pinMark(p, it, el_) {   // a picture on a frame, drawn where it lands on its block and dragged along it
     const b = it.kind === "shot" ? it.sh : it.sh.join, span = Math.max(1, it.w - 36), n = pinCount(b), at = (f) => 1 + Math.round(f / Math.max(1, n - 1) * span);
-    const m = el("div", { class: "pin", style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "flow" : "shot"} to move it` }, el("img", { src: viewURL(p.file), draggable: "false" }));
+    const m = el("div", { class: "pin", style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "flow" : "shot"} to move it` }, el("img", { src: picURL(p.file, 240), draggable: "false" }));
     m.onpointerdown = (e) => {
       if (e.button) return;
       if (p.from) { e.stopPropagation(); select(it.kind, it.ref); return; }   // a place's framing: it opens the shot
@@ -1206,7 +1262,7 @@
     const out = el("div", {}), flow = isFlow(b);
     for (const p of b.pins || []) {
       if (p.from) { const u = P.uses.find((x) => x.id === p.from), c = u && cardOf(u.card);
-        out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), el("span", { text: `first frame: ${c ? cardName(c) : "the place"}, its exact framing` }), el("span", { class: "grow" }),
+        out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: picURL(p.file, 240) }), el("span", { text: `first frame: ${c ? cardName(c) : "the place"}, its exact framing` }), el("span", { class: "grow" }),
           el("button", { text: "Stage shots in it", title: "Use the place as somewhere to stage shots in, on every shot of its bar", onclick: () => edit(() => { if (u) u.framing = "stage"; }) })));
         continue; }
       const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === pinTop(b) ? "last" : "frame";
@@ -1214,7 +1270,7 @@
       if (where) { where.value = kind; where.onchange = () => { const g = where.value === "frame" ? freeFrame(b, Math.round(pinCount(b) / 2), p) : 0; if (g != null) edit(() => { p.where = where.value === "frame" ? pinWhere(g, b) : where.value; }); }; }
       const num = el("input", { type: "number", min: flow ? 0 : Math.max(1, pinBottom(b)), max: flow ? pinTop(b) : pinTop(b) - 1, value: f, style: "width:64px" });
       num.onchange = () => { const g = freeFrame(b, Math.max(pinBottom(b), Math.min(pinTop(b), Math.round(+num.value || 0))), p); if (g != null) edit(() => { p.where = pinWhere(g, b); }); else drawInspector(); };
-      out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: viewURL(p.file) }), flow ? el("span", { text: "frame" }) : where, kind === "frame" ? num : null,
+      out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: picURL(p.file, 240), title: "Crop, turn or size it", onclick: () => editPicture(p.file, (r) => edit(() => { p.file = r; })) }), flow ? el("span", { text: "frame" }) : where, kind === "frame" ? num : null,
         kind === "frame" ? el("span", { class: "dim", text: flow ? `${secs(f)} into the flow` : secs(f) }) : null, el("span", { class: "grow" }),
         el("button", { text: "Remove", onclick: () => edit(() => { b.pins = b.pins.filter((x) => x !== p); }) })));
     }
@@ -1407,8 +1463,8 @@
     if (plan.error) pre.textContent = plan.error;
     else if (!p) pre.textContent = sel.type === "join" ? "A cut sends nothing: the next shot simply starts." : "…";
     else {
-      const pics = (p.media || []).filter((m) => /^picture_/.test(m)).map((m, n) => `<Picture ${n + 1}> = ${(plan.pics[+m.slice(8) - 1] || m).split("/").pop()}`);
-      const V = plan.vids || [], nT = V.filter((v) => v.snd).length, base = (f) => String(f).split("/").pop(), tk = (n) => V.slice(0, n).filter((v) => v.snd).length;
+      const pics = (p.media || []).filter((m) => /^picture_/.test(m)).map((m, n) => `<Picture ${n + 1}> = ${refFile(plan.pics[+m.slice(8) - 1] || m).split("/").pop()}`);
+      const V = plan.vids || [], nT = V.filter((v) => v.snd).length, base = (f) => refFile(f).split("/").pop(), tk = (n) => V.slice(0, n).filter((v) => v.snd).length;
       const snds = (p.media || []).filter((m) => /^clip_/.test(m)).map((m) => `<Video ${m.slice(5)}> = ${base(V[+m.slice(5) - 1].file)}`)
         .concat((p.media || []).filter((m) => /^track_/.test(m)).map((m) => `<Audio ${tk(+m.slice(6))}> = the sound of ${base(V[+m.slice(6) - 1].file)}`))
         .concat((p.media || []).filter((m) => /^sound_/.test(m)).map((m) => `<Audio ${nT + +m.slice(6)}> = ${base(plan.sounds[+m.slice(6) - 1] || m)}`))
@@ -1549,12 +1605,15 @@
       if (c.file) box.append(el("div", { class: "dim sm", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }));
       box.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: c.file ? "Another file" : snd ? "+ sound file" : "+ video file", onclick: () => pickFiles(c, c.kind) }),
         el("button", { text: "From Comfy's folders", onclick: () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got)) })));
-      if (c.file) box.append(el("div", { class: "lab", text: "From / to, in seconds (0 = its start / its end). Or drag the handles in the middle" }),
-        el("div", { class: "row" }, field(c, "t0", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0", live: drawViewer }), "to", field(c, "t1", "input", { type: "number", min: 0, step: 0.1, style: "width:90px", placeholder: "0", live: drawViewer })));
+      if (c.file) {
+        const t = [+c.t0 || 0, +c.t1 || 0], cut = !snd && (c.crop || c.mirror);
+        box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: (snd ? "Drag the handles in the viewer to choose the part H3 is handed." : "Drag the handles in the viewer to choose the part H3 is handed, and drag on its picture to crop it.")
+          + (t[0] || t[1] ? ` It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}.` : "") + (cut ? ` It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
+      }
       if (sel.type === "card") box.append(el("p", { class: "dim sm", text: "Drag it onto a shot, then click its bar on the timeline to say what it is for there. The same file can do different things on different shots." }));
     } else if (c.kind === "picture") {
       const pics = el("div", { class: "pics" });
-      if ((c.pics || []).length) pics.append(el("div", { class: "p" }, el("img", { src: viewURL(c.pics[0]) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) })));
+      if ((c.pics || []).length) pics.append(el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) })));
       else pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c, "picture") }), el("div", { class: "add", text: "from Comfy", title: "A picture already in Comfy's input or output folder", onclick: () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got)) }));
       const lv = el("select", { title: "How closely H3 is told to keep to it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || "weak_reference"; lv.onchange = () => edit(() => { c.level = lv.value; });
       box.append(el("div", { class: "lab", text: "A picture H3 sees and you say what for" }), pics,
@@ -1563,8 +1622,8 @@
         el("div", { class: "lab", text: "H3 keeps" }), lv);
     } else {
       const pics = el("div", { class: "pics" });
-      (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: viewURL(f) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
-      (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: f.split("/").pop() }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
+      (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
+      (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: refFile(f).split("/").pop() + ". Choose its part, crop or mirror it", style: clipLook(f), onclick: () => editClip(f, false, (r) => edit(() => { c.clips[k] = r; })) }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
       pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c) }), el("div", { class: "add", text: "from Comfy", title: "Pictures or videos already in Comfy's input or output folder", onclick: () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got)) }), el("div", { class: "add", text: "+ video", title: "They are someone or something in a video: say which under it (“the man in the blue shirt”)", onclick: () => pickFiles(c, "clip") }));
       box.append(el("div", { class: "lab", text: c.of ? "Pictures (none = the same pictures)" : c.kind === "thing" ? "Pictures (none = its description is all it is)" : "Pictures" }), pics);
       box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] + ((c.pics && c.pics.length) || (c.clips || []).length ? " (with a picture, “a woman” is sent as “the woman”: it means the one shown)" : "") }),
@@ -1584,7 +1643,9 @@
       if (c.kind === "person") {   // a voice: a sample, and anything to say about it. It goes along where they speak
         box.append(el("div", { class: "lab", text: c.of ? "Voice (none = the same voice)" : "Voice" }));
         if (c.voice) { const au = el("audio", { src: viewURL(c.voice), controls: true, style: "width:100%;height:32px" });
-          box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) }))); }
+          box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "Trim", title: "Choose the part of it H3 is handed", onclick: () => editClip(c.voice, true, (r) => edit(() => { c.voice = r; })) }),
+          el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) })));
+          const vs = refSet(c.voice).trim; if (vs) box.append(el("div", { class: "dim sm", text: `H3 is handed ${clock(vs.start)} to ${vs.end ? clock(vs.end) : "its end"}` })); }
         else box.append(el("div", { class: "row", style: "gap:6px" }, el("button", { text: "+ voice sample", onclick: () => pickFiles(c, "voice") }), el("button", { text: "From Comfy's folders", onclick: () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)) })));
         box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Provide a clear 4-6 second voice sample starting and ending on a pause." }));
         box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "Describe their voice: a hoarse voice with a Scottish accent" }));
@@ -1854,7 +1915,7 @@
         c.draws && c.draws.list.length ? el("button", { text: "Four more", disabled: !!job, onclick: () => go(true) }) : null)];
     if (c.draws && c.draws.list.length) {
       const g = el("div", { class: "pics draws" });
-      for (const d of c.draws.list) g.append(el("div", { class: "p" + (c.drawn && c.drawn.seed === d.seed && (c.pics || []).includes(c.drawn.file) ? " on" : ""), title: `Seed ${d.seed}. Click to make it the place's picture`, onclick: () => pickDraw(c, d) },
+      for (const d of c.draws.list) g.append(el("div", { class: "p" + (c.drawn && c.drawn.seed === d.seed && (c.pics || []).some((x) => sameFile(x, c.drawn.file)) ? " on" : ""), title: `Seed ${d.seed}. Click to make it the place's picture`, onclick: () => pickDraw(c, d) },
         el("img", { src: `/h3royale/run/${c.draws.run}/${d.file}` })));
       out.push(lab("Click one to make it the place's picture"), g);
     }
@@ -1879,7 +1940,7 @@
       const pc = (r.pieces || [])[0];
       if (r.error || !pc) { say("The place can't be drawn: " + (r.error || "nothing came back for it"), true); return; }
       S.place_prompt = pc.prompt;
-      media = (pc.media || []).filter((m) => /^picture_\d+$/.test(m)).map((m) => C.pics[+m.slice(8) - 1]).map((file) => ({ kind: "picture", file, name: file.split("/").pop(), enabled: true }));
+      media = (pc.media || []).filter((m) => /^picture_\d+$/.test(m)).map((m) => refItem("picture", C.pics[+m.slice(8) - 1]));
     }
     const words = { prompt: "{place}", storyboard: "" };
     const G = { "10": { class_type: "H3RoyaleWords", inputs: { words } }, "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], settings: S } } };
@@ -1895,7 +1956,7 @@
     try {
       const blob = await (await fetch(`/h3royale/run/${c.draws.run}/${d.file}`)).blob();
       const f = await upload(new File([blob], `place_${c.name}_${d.seed}.png`, { type: "image/png" }));
-      edit(() => { const was = c.drawn && (c.pics || []).indexOf(c.drawn.file); c.pics = c.pics || []; if (was >= 0) c.pics[was] = f; else c.pics.unshift(f); c.drawn = { seed: d.seed, file: f }; });
+      edit(() => { const was = c.drawn ? (c.pics || []).findIndex((x) => sameFile(x, c.drawn.file)) : -1; c.pics = c.pics || []; if (was >= 0) c.pics[was] = f; else c.pics.unshift(f); c.drawn = { seed: d.seed, file: f }; });
     } catch (e) { say("Couldn't keep that picture: " + e.message, true); }
   }
   // the footage lane: shots added after the last one until the video under the bar is covered, each as long as the
@@ -1942,7 +2003,7 @@
     if (c.kind === "sound" && timed(u) && P.uses.includes(u)) {
       const begins = startsAt(), bl = blockLen;
       const bar = (begins.get(u.b) + bl(u.b) - begins.get(u.a)) / FPS, len = (+c.t1 || c.dur || 0) - (+c.t0 || 0);
-      if (len && len < bar - 0.05) out.push(note(`The recording runs out ${(bar - len).toFixed(1)} s before this bar ends: it is ${len.toFixed(1)} s, the bar ${bar.toFixed(1)} s. Shorten the bar or widen the card's from / to.`, true));
+      if (len && len < bar - 0.05) out.push(note(`The recording runs out ${(bar - len).toFixed(1)} s before this bar ends: it is ${len.toFixed(1)} s, the bar ${bar.toFixed(1)} s. Shorten the bar or widen the part of it the card uses (its handles in the viewer).`, true));
     }
     if (u.use === "copy") {
       out.push(lab("Who sings it (no one ticked = a soundtrack no one on screen sings)"), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
@@ -1959,7 +2020,20 @@
         ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
       const t = tick("Remake only around who they replace; the rest of each frame stays the video's own", masked(u), (v) => { u.masked = v; });
       if (!oneLine(u.of)) { t.querySelector("input").disabled = true; t.title = "Say who they replace first"; }
-      out.push(t, note("Each shot under the bar gets the stretch of the video that falls on it, from the bar's start."));
+      out.push(t);
+      if (masked(u)) {
+        const m = maskOf(u);
+        const slide = (text, k, min, max, step) => {   // the mask window's sliders: set on release
+          const i = el("input", { type: "range", min, max, step, style: "flex:1" }), v = el("span", { class: "dim", style: "width:44px;text-align:right" });
+          i.value = m[k]; v.textContent = m[k] + " px"; i.oninput = () => { v.textContent = i.value + " px"; }; i.onchange = () => edit(() => { u[k] = +i.value; });
+          return el("div", { class: "row sm", style: "margin-top:6px;gap:6px" }, el("span", { style: "width:130px", text }), i, v);
+        };
+        out.push(slide("Widen the area by", "grow", 0, 64, 4), slide("Soften its edge over", "feather", 0, 64, 4),
+          tick("Keep who they replace as filmed and remake everything else", m.invert, (v) => { u.invert = v; }),
+          lab("In the video H3 is shown, the area remade is"), pick([["off", "as filmed"], ["blur", "blurred"], ["invert", "a negative"], ["blur_invert", "blurred, as a negative"]], m.hide, (v) => { u.hide = v; }));
+        if (m.hide === "blur" || m.hide === "blur_invert") out.push(slide("Blur it by", "blur", 1, 64, 1));
+      }
+      out.push(note("Each shot under the bar gets the stretch of the video that falls on it, from the bar's start."));
     } else if (u.use === "guide") {
       out.push(lab("What steers the shots"), pick([["edges, people free", "its edges, with the people in it left out (drawn freely)"], ["edges", "its edges, people included"], ["as is", "the video itself: it is a guide already (edges, depth or a pose)"]], u.guide || "edges, people free", (v) => { u.guide = v; }),
         lab("How hard it steers (1 = fully)"), (() => { const i = el("input", { type: "number", min: 0.05, max: 2, step: 0.05, style: "width:90px" }); i.value = u.strength ?? 1; i.onchange = () => edit(() => { u.strength = Math.min(2, Math.max(0.05, +i.value || 1)); }); return i; })(),
@@ -1992,7 +2066,7 @@
     }
     if (c.kind === "video" && howOf(u) !== "whole" && howOf(u) !== "frames" && P.uses.includes(u)) {
       const at = startsAt(), len = clipFrames(c), bar = at.get(u.b) + blockLen(u.b) - at.get(u.a);
-      if (len && bar > len + 1) out.push(note(`The video runs out ${secs(bar - len)} before this bar ends: from there each shot is handed its last frame. Shorten the bar, widen the card's from / to, or match the shot to it.`, true));
+      if (len && bar > len + 1) out.push(note(`The video runs out ${secs(bar - len)} before this bar ends: from there each shot is handed its last frame. Shorten the bar, widen the part of it the card uses (its handles in the viewer), or match the shot to it.`, true));
     }
     if (c.kind === "video" && howOf(u) !== "frames") {
       const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0), sh = u.a[0] === "s" && P.uses.includes(u) ? shotOf(u.a) : null, f = len ? GRID.filter((g) => g <= Math.round(len * FPS) + 2).pop() || GRID[0] : 0;
@@ -2000,7 +2074,7 @@
       const one = sh && (u.a === u.b || howOf(u) === "whole"), can = one && f && onScreen(sh) !== f && fits(() => { sh.len = f; sh.trim = null; });
       if (one && f && onScreen(sh) !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(onScreen(sh))}.` }),
         el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its flows hold more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
-      if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Set a from / to below.", true));
+      if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Drag the handles in the viewer to a part that long.", true));
     }
     return out;
   }
@@ -2069,9 +2143,127 @@
     load(); find.focus();
   }
 
-  // ---- a sound's or a video's from / to, on its waveform: the viewer while its card or bar is selected
+  // ---- how a picture, a video or a sound is set up for H3, as the media loader sets it up: a crop dragged on it,
+  // quarter turns, mirror and a size cap (pictures); a crop and mirror (videos); the stretch used, dragged on a strip
+  // of the clip or the sound's waveform (videos and sounds). Shown here as H3 will get it
+  const filmShape = () => {
+    const S = P.settings || {}, m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(S.aspect_ratio || "");
+    if (/Custom/.test(S.aspect_ratio || "") && Array.isArray(S.resolution) && S.resolution[1]) return S.resolution[0] / S.resolution[1];
+    return m ? +m[1] / +m[2] : 0;
+  };
+  const SHAPES = () => [["", "any shape"], ...(filmShape() ? [["film", "the film's shape"]] : []), ["1", "1:1"], [String(16 / 9), "16:9"], [String(9 / 16), "9:16"], [String(4 / 3), "4:3"], [String(3 / 4), "3:4"]];
+  const PIC_CAPS = [2048, 1920, 1600, 1280, 1024, 832];   // the media loader's own size presets
+  const wholeCrop = (c) => !c || (c.x <= 0.001 && c.y <= 0.001 && c.w >= 0.999 && c.h >= 0.999);
+  const fitShape = (c, an) => {   // the largest rectangle of that shape (in units of the frame) about c's centre
+    const cx = c.x + c.w / 2, cy = c.y + c.h / 2;
+    let w = 1, h = 1 / an; if (h > 1) { h = 1; w = an; }
+    return { x: Math.max(0, Math.min(1 - w, cx - w / 2)), y: Math.max(0, Math.min(1 - h, cy - h / 2)), w, h };
+  };
+  // a crop rectangle over ov (laid exactly over what is cropped): dragged inside to move it, by its edges and corners
+  // to size it, anywhere else to draw a new one. get(): {x, y, w, h} (0..1) or null for all of it; set(r) on release;
+  // shape(): the shape to hold, in units of the frame (w / h), 0 for any
+  function cropper(ov, get, set, shape) {
+    const r = el("div", { class: "cropr" }, ...["nw", "n", "ne", "e", "se", "s", "sw", "w"].map((k) => el("div", { class: "ch " + k, "data-h": k })));
+    ov.append(r);
+    let cur = get() || { x: 0, y: 0, w: 1, h: 1 };
+    const put = () => Object.assign(r.style, { left: cur.x * 100 + "%", top: cur.y * 100 + "%", width: cur.w * 100 + "%", height: cur.h * 100 + "%" });
+    const hold = (c, an, h, was) => {
+      let w = c.w, hh = c.h;
+      if (h === "n" || h === "s") w = hh * an; else hh = w / an;
+      if (w > 1) { w = 1; hh = w / an; } if (hh > 1) { hh = 1; w = hh * an; }
+      let x = h.includes("w") ? was.x + was.w - w : c.x, y = h.includes("n") ? was.y + was.h - hh : c.y;
+      return { x: Math.max(0, Math.min(1 - w, x)), y: Math.max(0, Math.min(1 - hh, y)), w, h: hh };
+    };
+    ov.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault(); e.stopPropagation();
+      const R = ov.getBoundingClientRect(), at = (ev) => [Math.max(0, Math.min(1, (ev.clientX - R.left) / R.width)), Math.max(0, Math.min(1, (ev.clientY - R.top) / R.height))];
+      const [x0, y0] = at(e), h = e.target.dataset.h || (r.contains(e.target) ? "move" : "new"), was = Object.assign({}, cur), an = shape();
+      ov.setPointerCapture(e.pointerId);
+      ov.onpointermove = (m) => {
+        const [x, y] = at(m);
+        if (h === "move") cur = { x: Math.max(0, Math.min(1 - was.w, was.x + x - x0)), y: Math.max(0, Math.min(1 - was.h, was.y + y - y0)), w: was.w, h: was.h };
+        else {
+          let L = was.x, T = was.y, Rt = was.x + was.w, B = was.y + was.h;
+          if (h === "new") { L = Math.min(x0, x); Rt = Math.max(x0, x); T = Math.min(y0, y); B = Math.max(y0, y); }
+          else { if (h.includes("w")) L = Math.min(x, Rt - 0.02); if (h.includes("e")) Rt = Math.max(x, L + 0.02); if (h.includes("n")) T = Math.min(y, B - 0.02); if (h.includes("s")) B = Math.max(y, T + 0.02); }
+          cur = { x: L, y: T, w: Rt - L, h: B - T };
+          if (an) cur = hold(cur, an, h === "new" ? (x < x0 ? "w" : "e") + (y < y0 ? "n" : "s") : h, h === "new" ? { x: x0, y: y0, w: 0, h: 0 } : was);
+        }
+        put();
+      };
+      ov.onpointerup = ov.onpointercancel = () => {
+        ov.onpointermove = ov.onpointerup = ov.onpointercancel = null;
+        if (cur.w < 0.02 || cur.h < 0.02) cur = was;
+        put(); set(wholeCrop(cur) ? null : Object.assign({}, cur));
+      };
+    };
+    put();
+    return { show: (c) => { cur = c || { x: 0, y: 0, w: 1, h: 1 }; put(); } };
+  }
+  const shapePick = (get, on) => { const x = el("select", { title: "The shape the crop keeps" }, ...SHAPES().map(([v, t]) => el("option", { value: v, text: t }))); x.value = get(); x.onchange = () => on(x.value); return x; };
+  const shapeOf = (v) => (v === "film" ? filmShape() : +v || 0);
+
+  // a picture: drag on it to crop, turn it, mirror it, cap its size. apply(ref) with what was set, on Done
+  function editPicture(ref, apply) {
+    const s = refSet(ref), file = refFile(ref), img = new Image();
+    let rot = s.rotate || 0, mir = !!s.mirror, crop = s.crop || null, size = s.size || 0, shape = "";
+    const cv = el("canvas", {}), ov = el("div", { class: "cropov" }), stage = el("div", { class: "cropstage" }, cv, ov), info = el("span", { class: "dim sm grow" });
+    const W = () => (rot % 180 ? img.naturalHeight : img.naturalWidth), H = () => (rot % 180 ? img.naturalWidth : img.naturalHeight);
+    const an = () => (shapeOf(shape) ? shapeOf(shape) * H() / W() : 0);
+    const cr = cropper(ov, () => crop, (c) => { crop = c; paint(); }, an);
+    function paint() {
+      if (!img.naturalWidth) return;
+      const k = Math.min(Math.min(720, window.innerWidth * 0.85) / W(), window.innerHeight * 0.55 / H(), 1);
+      cv.width = Math.max(1, Math.round(W() * k)); cv.height = Math.max(1, Math.round(H() * k));
+      const g = cv.getContext("2d");
+      g.save(); g.translate(cv.width / 2, cv.height / 2); if (mir) g.scale(-1, 1); g.rotate(rot * Math.PI / 180);   // turned, then mirrored
+      g.drawImage(img, -img.naturalWidth * k / 2, -img.naturalHeight * k / 2, img.naturalWidth * k, img.naturalHeight * k); g.restore();
+      cr.show(crop);
+      const cw = Math.round((crop ? crop.w : 1) * W()), ch = Math.round((crop ? crop.h : 1) * H()), sc = size && Math.max(cw, ch) > size ? size / Math.max(cw, ch) : 1;
+      info.textContent = `H3 is handed ${Math.round(cw * sc)} × ${Math.round(ch * sc)}`;
+      mirB.classList.toggle("on", mir);
+    }
+    const turn = (d) => {   // the crop turns with the picture
+      const cw = (d > 0) !== mir, c = crop; rot = (rot + d + 360) % 360;
+      if (c) crop = cw ? { x: 1 - c.y - c.h, y: c.x, w: c.h, h: c.w } : { x: c.y, y: 1 - c.x - c.w, w: c.h, h: c.w };
+      if (crop && an()) crop = fitShape(crop, an());
+      paint();
+    };
+    const mirB = el("button", { text: "⇄ Mirror", onclick: () => { mir = !mir; if (crop) crop = Object.assign({}, crop, { x: 1 - crop.x - crop.w }); paint(); } });
+    const cap = el("select", {}, el("option", { value: "0", text: "as it is" }), ...PIC_CAPS.map((v) => el("option", { value: String(v), text: `at most ${v} px` })));
+    cap.value = PIC_CAPS.includes(size) ? String(size) : "0"; if (size && !PIC_CAPS.includes(size)) cap.append(el("option", { value: String(size), text: `at most ${size} px` })), cap.value = String(size);
+    cap.onchange = () => { size = +cap.value || 0; paint(); };
+    img.onload = paint; img.onerror = () => { info.textContent = "The picture can't be read."; };
+    img.src = viewURL(file);
+    dialog(el("h2", { text: "The picture, as H3 is handed it" }),
+      el("div", { class: "dim sm", style: "margin-bottom:6px", text: "Drag on the picture to crop it." }),
+      el("div", { class: "cropwrap" }, stage),
+      el("div", { class: "row", style: "margin-top:10px;gap:6px;flex-wrap:wrap" },
+        el("button", { text: "↺ Turn left", onclick: () => turn(-90) }), el("button", { text: "↻ Turn right", onclick: () => turn(90) }), mirB,
+        shapePick(() => shape, (v) => { shape = v; if (an()) crop = fitShape(crop || { x: 0, y: 0, w: 1, h: 1 }, an()); paint(); }),
+        el("button", { text: "Whole picture", onclick: () => { crop = null; paint(); } })),
+      el("div", { class: "row", style: "margin-top:8px;gap:6px" }, el("span", { text: "Largest side H3 is handed" }), cap),
+      el("div", { class: "row", style: "margin-top:14px;gap:6px" }, info,
+        el("button", { text: "Cancel", onclick: closeDialog }),
+        el("button", { class: "go", text: "Done", onclick: () => { closeDialog(); const r = mkRef(file, { rotate: rot, mirror: mir, crop, size }); if (r !== ref) apply(r); } })));
+  }
+  // a person's video or a voice: its stretch, and for a video its crop and mirror. apply(ref) on Done
+  function editClip(ref, snd, apply) {
+    const s = refSet(ref), file = refFile(ref), st = { t0: (s.trim || {}).start || 0, t1: (s.trim || {}).end || 0, crop: s.crop || null, mirror: !!s.mirror };
+    const T = trimmer({ file, snd, get: () => st, put: (o) => { Object.assign(st, o); T.paint(); } });
+    dialog(el("h2", { text: snd ? "The voice sample, as H3 is handed it" : "The video, as H3 is handed it" }), el("div", { class: "trimdlg" }, T.box),
+      el("div", { class: "row", style: "margin-top:12px;gap:6px" }, el("span", { class: "grow" }),
+        el("button", { text: "Cancel", onclick: closeDialog }),
+        el("button", { class: "go", text: "Done", onclick: () => { closeDialog(); const r = mkRef(file, { crop: st.crop, mirror: st.mirror, trim: { start: st.t0, end: st.t1 } }); if (r !== ref) apply(r); } })));
+    requestAnimationFrame(T.paint);
+  }
+
+  // a sound's or a video's stretch on its waveform or a strip of its frames, and a video's crop on its frame and its
+  // mirror: in the viewer while a sound or video card or its bar is selected
   let trim = null;                  // the one on screen: {id, file, box, paint}
   const waves = new Map();          // file -> its samples at 8 kHz (null: no sound in it)
+  const strips = new Map();         // file -> {dur, frames: [{t, bmp}]}, a strip of its frames as they are read
   async function waveOf(file) {
     if (!waves.has(file)) {
       let d = null;
@@ -2080,31 +2272,71 @@
     }
     return waves.get(file);
   }
+  function stripOf(file, onFrame) {   // frames of a video read one after another, each repainting the strip
+    if (strips.has(file)) { const x = strips.get(file); x.on.add(onFrame); return x; }
+    const x = { frames: [], on: new Set([onFrame]) }, v = el("video", { preload: "auto" }); v.muted = true;
+    strips.set(file, x);
+    v.onloadedmetadata = async () => {
+      const dur = isFinite(v.duration) ? v.duration : 0, n = Math.max(8, Math.min(120, Math.ceil(dur * 3))), hgt = 72;
+      if (!dur || !v.videoWidth) return;
+      const wdt = Math.max(8, Math.round(hgt * v.videoWidth / v.videoHeight));
+      for (let k = 0; k < n; k++) {
+        const t = (k + 0.5) / n * dur;
+        await new Promise((ok) => { v.onseeked = ok; v.currentTime = t; setTimeout(ok, 3000); });
+        const c = el("canvas", { width: wdt, height: hgt }); c.getContext("2d").drawImage(v, 0, 0, wdt, hgt);
+        x.frames.push({ t, bmp: c });
+        for (const f of x.on) f();
+      }
+    };
+    v.src = viewURL(file);
+    return x;
+  }
   const clock = (t) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`;
-  function drawTrimmer(v, card) {
-    if (trim && trim.id === card.id && trim.file === card.file && v.contains(trim.box)) { trim.paint(); return; }
-    const id = card.id, file = card.file, C = () => cardOf(id) || card, snd = card.kind === "sound";
+  // o: {file, snd, dur, get: () => {t0, t1 (0 = its end), crop, mirror}, put: (changed) => ...}; -> {box, paint}
+  function trimmer(o) {
+    const file = o.file, snd = o.snd, cur = () => o.get();
     const med = el(snd ? "audio" : "video", { src: viewURL(file), preload: "auto" }), cv = el("canvas", {}), play = el("button", { text: "▶ Play this part" }), info = el("span", { class: "grow sm" });
-    const box = el("div", { id: "trim" }, med, cv, el("div", { class: "row" }, play, info, el("button", { text: "Use all of it", onclick: () => edit(() => { C().t0 = C().t1 = 0; }) })),
-      el("div", { class: "dim sm", text: "Drag the two handles. Click to listen from a point, wheel to zoom, shift + wheel to move along. Space plays." }));
-    v.textContent = ""; v.append(box);
-    let dur = card.dur || 0, from = 0, to = 0, A = 0, B = 0, drag = null, data = null, loud = 1, stop = null, placed = false;   // A, B: the stretch in view; placed: a point was clicked to listen from
-    const read = () => { from = Math.min(+C().t0 || 0, dur); to = +C().t1 && +C().t1 > from ? Math.min(+C().t1, dur) : dur; };
+    const ov = snd ? null : el("div", { class: "cropov" }), inner = snd ? null : el("div", { class: "vinner" }, med, ov), stage = snd ? med : el("div", { class: "vstage" }, inner);
+    let shape = "";
+    const an = () => (shapeOf(shape) && med.videoWidth ? shapeOf(shape) * med.videoHeight / med.videoWidth : 0);
+    const cr = snd ? null : cropper(ov, () => cur().crop, (c) => o.put({ crop: c }), an);
+    const mirB = snd ? null : el("button", { text: "⇄ Mirror", title: "Flip it left to right before H3 is handed it", onclick: () => { const c = cur().crop; o.put({ mirror: !cur().mirror, crop: c ? Object.assign({}, c, { x: 1 - c.x - c.w }) : null }); } });
+    const tools = snd ? [] : [mirB, shapePick(() => shape, (v) => { shape = v; if (an()) o.put({ crop: fitShape(cur().crop || { x: 0, y: 0, w: 1, h: 1 }, an()) }); }),
+                              el("button", { text: "Whole frame", onclick: () => o.put({ crop: null }) })];
+    const box = el("div", { class: "trim" }, stage, cv, el("div", { class: "row", style: "gap:6px;flex-wrap:wrap" }, play, info, el("button", { text: "Use all of it", onclick: () => o.put({ t0: 0, t1: 0 }) }), ...tools),
+      el("div", { class: "dim sm", text: (snd ? "" : "Drag on the picture to crop it. ") + "Drag the two handles to choose the part H3 is handed. Click to listen from a point, wheel to zoom, shift + wheel to move along. Space plays." }));
+    let dur = o.dur || 0, from = 0, to = 0, A = 0, B = 0, drag = null, data = null, loud = 1, stop = null, placed = false, frames = null;   // A, B: the stretch in view; placed: a point was clicked to listen from
+    const read = () => { const c = cur(); from = Math.min(+c.t0 || 0, dur); to = +c.t1 && +c.t1 > from ? Math.min(+c.t1, dur) : dur; };
     const X = (t) => (t - A) / (B - A || 1) * cv.clientWidth, T = (x) => Math.max(0, Math.min(dur, A + x / cv.clientWidth * (B - A)));
+    const fit = () => {   // the frame laid out at its own shape, as large as there is room for, the crop drawn over it
+      if (snd || !med.videoWidth) return;
+      const sw = stage.clientWidth, sh = stage.clientHeight || 300, k = Math.min(sw / med.videoWidth, sh / med.videoHeight);
+      Object.assign(inner.style, { width: Math.round(med.videoWidth * k) + "px", height: Math.round(med.videoHeight * k) + "px" });
+    };
     function paint() {
       if (!box.isConnected || !dur) return;
       if (!drag) read();
       if (!B) B = dur;
+      if (!snd) { med.style.transform = cur().mirror ? "scaleX(-1)" : ""; cr.show(cur().crop); mirB.classList.toggle("on", !!cur().mirror); fit(); }
       const w = cv.clientWidth, h = cv.clientHeight, r = window.devicePixelRatio || 1, g = cv.getContext("2d");
       if (cv.width !== Math.round(w * r)) { cv.width = Math.round(w * r); cv.height = Math.round(h * r); }
       g.setTransform(r, 0, 0, r, 0, 0); g.clearRect(0, 0, w, h);
       const on = "#e0c14e", off = "#4a4d55", mid = h / 2;
-      for (let x = 0; x < w; x++) {
+      if (frames && frames.frames.length) {   // a strip of the clip's frames, each slot the nearest frame read
+        const fw = Math.max(8, h * frames.frames[0].bmp.width / frames.frames[0].bmp.height);
+        for (let x = 0; x < w; x += fw) {
+          const t = T(x + fw / 2); let best = frames.frames[0];
+          for (const f of frames.frames) if (Math.abs(f.t - t) < Math.abs(best.t - t)) best = f;
+          g.drawImage(best.bmp, x, 0, fw, h);
+        }
+      }
+      const strip = !!(frames && frames.frames.length), top0 = strip ? h * 0.62 : 0, hh = strip ? h - top0 : h, m2 = top0 + hh / 2;
+      for (let x = 0; x < w && (data || !strip); x++) {
         const t = A + x / w * (B - A); let top = 0.02;
         if (data) { const i = Math.floor(t * 8000), n = Math.max(1, Math.ceil((B - A) / w * 8000)), step = Math.max(1, Math.floor(n / 60)); for (let k = i; k < i + n && k < data.length; k += step) top = Math.max(top, Math.abs(data[k]) / loud); }
-        g.fillStyle = t >= from && t <= to ? on : off; g.fillRect(x, mid - top * mid * .92, 1, Math.max(1, top * h * .92));
+        g.fillStyle = t >= from && t <= to ? on : off; g.fillRect(x, m2 - top * hh / 2 * .92, 1, Math.max(1, top * hh * .92));
       }
-      g.fillStyle = "#0008"; g.fillRect(0, 0, Math.max(0, X(from)), h); g.fillRect(X(to), 0, Math.max(0, w - X(to)), h);
+      g.fillStyle = strip ? "#000a" : "#0008"; g.fillRect(0, 0, Math.max(0, X(from)), h); g.fillRect(X(to), 0, Math.max(0, w - X(to)), h);
       g.fillStyle = "#ffb454"; for (const [t, d] of [[from, 0], [to, -1]]) { const x = X(t); g.fillRect(x - 1, 0, 2, h); g.fillRect(x + (d ? -10 : 0), mid - 16, 10, 32); }
       g.fillStyle = "#e4e6ea"; g.fillRect(X(med.currentTime), 0, 1, h);
       info.textContent = `from ${clock(from)} to ${clock(to)} · ${(to - from).toFixed(2)} s of ${clock(dur)}`;
@@ -2114,7 +2346,6 @@
     med.onplay = tick; med.onpause = med.onseeked = paint;
     med.onloadedmetadata = () => { if (isFinite(med.duration)) dur = med.duration; B = dur; read(); med.currentTime = from; paint(); };
     play.onclick = () => { if (!med.paused) { med.pause(); return; } if (!placed && (med.currentTime < from || med.currentTime >= to - 0.02)) med.currentTime = from; stop = med.currentTime < to - 0.02 ? to : null; med.play(); };
-    const fields = () => { for (const [k, t] of [["t0", from], ["t1", to >= dur ? 0 : to]]) { const i = $(`#insp input[data-k=${k}]`); if (i) i.value = +t.toFixed(2); } };
     cv.onpointerdown = (e) => {
       const x = e.offsetX, near = (t, side) => { const d = (x - X(t)) * side; return d > -7 && d < 14; };   // a handle is grabbed on its own side
       cv.setPointerCapture(e.pointerId);
@@ -2123,15 +2354,14 @@
         const t = T(m.offsetX);
         if (drag === "from") from = Math.max(0, Math.min(t, to - 0.1)); else if (drag === "to") to = Math.min(dur, Math.max(t, from + 0.1));
         if (drag === "head" || !snd) med.currentTime = drag === "from" ? from : drag === "to" ? to : t;   // a video shows the frame the handle is on
-        if (drag !== "head") fields();
         paint();
       };
       cv.onpointerup = cv.onpointercancel = () => {
-        const was = drag, a = +from.toFixed(2), b = to >= dur - 0.02 ? 0 : +to.toFixed(2);
+        const was = drag, a = +from.toFixed(2), b = to >= dur - 0.02 ? 0 : +to.toFixed(2), c = cur();
         cv.onpointermove = cv.onpointerup = cv.onpointercancel = null; drag = null;
         if (was === "head") { placed = true; stop = med.currentTime < to ? to : null; paint(); return; }
         placed = false; med.currentTime = was === "from" ? from : Math.max(from, to - 2);   // ready to hear the edge that was moved
-        if (a !== (+C().t0 || 0) || b !== (+C().t1 || 0)) edit(() => { C().t0 = a; C().t1 = b; }); else paint();
+        if (a !== (+c.t0 || 0) || b !== (+c.t1 || 0)) o.put({ t0: a, t1: b }); else paint();
       };
       if (drag === "head") cv.onpointermove(e);
     };
@@ -2143,9 +2373,18 @@
       paint();
     };
     new ResizeObserver(() => { if (box.isConnected) paint(); }).observe(cv);
-    trim = { id, file, box, paint };
+    if (!snd) { new ResizeObserver(() => { if (box.isConnected) fit(); }).observe(stage); frames = stripOf(file, () => { if (box.isConnected) paint(); }); }
     waveOf(file).then((d) => { data = d; if (d) { loud = 0.01; for (let i = 0; i < d.length; i += 7) loud = Math.max(loud, Math.abs(d[i])); } paint(); });
-    paint();
+    return { box, paint, med };
+  }
+  function drawTrimmer(v, card) {
+    if (trim && trim.id === card.id && trim.file === card.file && v.contains(trim.box)) { trim.paint(); return; }
+    const id = card.id, C = () => cardOf(id) || card;
+    const T = trimmer({ file: card.file, snd: card.kind === "sound", dur: card.dur, get: () => C(),
+                        put: (o) => edit(() => { const c = C(); for (const [k, x] of Object.entries(o)) { if (x == null || x === false) delete c[k]; else c[k] = x; } }) });
+    v.textContent = ""; v.append(T.box);
+    trim = { id, file: card.file, box: T.box, paint: T.paint };
+    T.paint();
   }
 
   // ---- the viewer
@@ -2172,7 +2411,7 @@
     else if (one) {
       const b = blockOf(one), cards = onAtRef(one);
       g.append(el("div", { text: "Not rendered yet" }), el("div", { class: "words", text: b.text || (sel.type === "shot" ? "(no words yet)" : "(no words: it carries one shot into the next)") }),
-        el("div", { class: "pics" }, ...cards.flatMap((c) => (c.pics && c.pics.length ? c.pics : (c.of && cardOf(c.of).pics) || []).slice(0, 2).map((f) => el("img", { src: viewURL(f) })))));
+        el("div", { class: "pics" }, ...cards.flatMap((c) => (c.pics && c.pics.length ? c.pics : (c.of && cardOf(c.of).pics) || []).slice(0, 2).map((f) => el("img", { src: picURL(f, 480) })))));
     } else if (!P.shots.length) g.append(el("div", { text: "An empty film. Add a shot on the timeline below." }));
     else g.append(el("div", { text: one ? "Not rendered yet" : "Select a shot to see it here." }));
     v.append(g);
@@ -2572,7 +2811,7 @@
         if (p.copy != null && byNo.has("audio " + p.copy)) goF(byNo.get("audio " + p.copy), here, {});
         for (const n of p.vroll || []) if (byNo.has("video " + n)) goF(byNo.get("video " + n), here, ways.get(byNo.get("video " + n)).params.use === "own" ? { how: "roll" } : {});
         if (p.guide && byNo.has("video " + p.guide[0])) { const nm = byNo.get("video " + p.guide[0]), c = (r.cards || {})[nm] || {}; goF(nm, here, { use: "guide", strength: p.guide[1], guide: c.guide || "edges, people free" }); }
-        if (p.edit != null && byNo.has("video " + p.edit)) { const nm = byNo.get("video " + p.edit), c = (r.cards || {})[nm] || {}, u = fruns.get(nm); if (u) Object.assign(u, { use: "swap", masked: true, of: u.of || c.mask || "" }); }
+        if (p.edit != null && byNo.has("video " + p.edit)) { const nm = byNo.get("video " + p.edit), c = (r.cards || {})[nm] || {}, u = fruns.get(nm); if (u) Object.assign(u, { use: "swap", masked: true, of: u.of || c.mask || "" }, c.mask_shape || {}); }
         for (const g of p.pins || []) { const m = /^video (\d+)$/.exec(String(g.what)); if (m && byNo.has("video " + m[1])) { const nm = byNo.get("video " + m[1]); goF(nm, here, { use: "continue", tail: g.tail || 22 }); fruns.delete(nm); } }
         for (const n of p.roll || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, ways.get(byNo.get("audio " + n)).params.use === "own" ? { how: "roll" } : { along: true });
         for (const [n, db] of p.mix || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { use: "under", db: db == null ? -8 : db });
@@ -2784,7 +3023,7 @@
     if (typing || askEnd || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
-    else if (e.key === " ") { e.preventDefault(); const t = $("#trim button"), v = $("#view video"); if (t) t.click(); else if (v) v.paused ? v.play() : v.pause(); }
+    else if (e.key === " ") { e.preventDefault(); const t = $("#veil.open .trim button") || $("#view .trim button"), v = $("#view video"); if (t) t.click(); else if (v) v.paused ? v.play() : v.pause(); }
   });
   window.addEventListener("beforeunload", () => { saveNow(); });
 

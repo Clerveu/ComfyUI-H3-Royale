@@ -198,6 +198,26 @@ IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
 SIZE_LINE = re.compile(r"(?i)^\s*size\s*:\s*(\d+)p\s*$")   # under a video card: the size it is handed to H3 at (its short edge)
 MASK_LINE = re.compile(r"(?i)^\s*mask\s*:\s*(.*)$")     # under a video card: who an edit of it makes again, tracked
+# under a video card: how that mask is shaped, as the media loader's mask window has it: grow 16, feather 8, invert,
+# hide blur 24 (blur | invert | blur_invert: who is made again, hidden in the video H3 is shown)
+MASK_SHAPE_LINE = re.compile(r"(?i)^\s*mask\s+shape\s*:\s*(.*)$")
+MASK_SHAPE0 = {"grow": 16, "feather": 0, "invert": False, "hide": "off", "blur": 24}
+
+
+def mask_shape(said, where):
+    """A mask shape line's words -> {"grow", "feather", "invert", "hide", "blur"}."""
+    out = dict(MASK_SHAPE0)
+    for part in [x.strip() for x in said.split(",") if x.strip()]:
+        t = part.lower().split()
+        if t[0] in ("grow", "feather") and len(t) == 2 and t[1].isdigit() and int(t[1]) <= 400:
+            out[t[0]] = int(t[1])
+        elif t == ["invert"]:
+            out["invert"] = True
+        elif t[0] == "hide" and len(t) in (2, 3) and t[1] in ("blur", "invert", "blur_invert") and (len(t) == 2 or (t[1] != "invert" and t[2].isdigit() and 1 <= int(t[2]) <= 256)):
+            out["hide"], out["blur"] = t[1], int(t[2]) if len(t) == 3 else 24
+        else:
+            raise ValueError(f"{where}: mask shape: {part!r} isn't one of grow 16, feather 8, invert, hide blur 24, hide invert, hide blur_invert 24")
+    return out
 GUIDE_LINE = re.compile(r"(?i)^\s*guide\s*:\s*(as is|edges|edges, people free)\s*$")   # under a video card: what it steers by
 LORA_LINE = re.compile(r"(?i)^\s*lora\s*:\s*(.+?)(?:\s*,\s*([+-]?\d+(?:\.\d+)?))?\s*$")   # under a card: a LoRA that rides with it
 # under a LoRA card: how much of it reaches the picture, the sound or the text rows; which blocks; the card it goes with
@@ -263,7 +283,7 @@ def parse(text):
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
-                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "guide": "edges, people free", "size": None}
+                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "mask_shape": None, "guide": "edges, people free", "size": None}
             last = "desc"
             if kind == "lora":   # lora grimy: grimy_v2.safetensors, 0.8 (a LoRA of its own, on the pieces that name it)
                 a = re.match(r'^"?(.+?)"?\s*(?:,\s*([+-]?\d+(?:\.\d+)?))?$', rest)
@@ -314,6 +334,10 @@ def parse(text):
         m = SIZE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "video":
             cur["size"] = int(m.group(1))
+            continue
+        m = MASK_SHAPE_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "video":
+            cur["mask_shape"] = mask_shape(m.group(1), f"video {cur['name']}")
             continue
         m = MASK_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "video":
@@ -1306,7 +1330,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 if not track:
                     raise ValueError(f"{where}: edit video {said}: say who is made again, on a mask: line under the video's card "
                                      "(mask: the man in the pirate hat)")
-                editing = {"n": said, "origin": i, "track": track}
+                editing = {"n": said, "origin": i, "track": track, **((vcard.get(said) or {}).get("mask_shape") or {})}
         vrolling = {n: o for n, o in vrolling.items() if n in have_refs["video"] and n not in stops}
         if guiding and guiding["n"] in stops:
             guiding = None
@@ -1397,7 +1421,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         if guiding:
             out["guide"] = {"video": guiding["n"] - 1, "origin": guiding["origin"], "n": guiding["n"], "how": guiding["how"], "strength": guiding["strength"]}
         if editing:
-            out["edit"] = {"video": editing["n"] - 1, "origin": editing["origin"], "n": editing["n"], "track": editing["track"]}
+            out["edit"] = {"video": editing["n"] - 1, "origin": editing["origin"], "n": editing["n"], "track": editing["track"],
+                           **{k: editing[k] for k in MASK_SHAPE0 if k in editing}}
         my_rolls = [[ref_items[n - 1][1], o, n] for n, o in sorted(rolling.items()) if n in my_audio]
         if my_rolls:   # [loader sound index, where it started ("take" or a piece's index), its number]
             out["roll"] = my_rolls

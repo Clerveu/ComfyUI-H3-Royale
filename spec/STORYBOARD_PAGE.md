@@ -639,20 +639,29 @@ written; the videos read a stretch at a time, so nothing is decoded); a change a
 run's words, and settings already refused (a template) are said at the top. Greyed: eta / s noise on a sampler
 without them, and such a sampler while one is set; a LoRA row's picture / sound / words or its blocks, not both.
 
-**Next: full controls on a card's media (agreed with the owner, 12-19).** Parity with the media loader on the
+**Full controls on a card's media (agreed with the owner and built, 12-19).** Parity with the media loader on the
 Royale box for every picture, video and sound a card hands H3, pictures on frames included, each shown on the page
-as H3 will get it:
-- Pictures: rotate (quarter turns), mirror, crop (a rectangle dragged on the turned picture), a size cap.
-- Videos: crop dragged on a frame, mirror. Their size stays the bar's "Size H3 is handed"; what a video's sound
-  is for stays each bar's use.
-- Trims on videos and sounds dragged on a strip of the clip or the waveform, in place of typed start and end.
-- The settings travel with the file everywhere it is used (bin, bars, pictures on frames, a place's drawn
-  pictures, the library, whether a block needs rendering); the same file with two settings is two items. They
-  live in the film, not the storyboard text.
-- A swap bar's mask: grow, feather, invert, as the loader's mask window has them (engine work: the bar's mask
-  follows the words and nothing else today); hide (blur or blank who they replace in what H3 is shown) only if
-  the bar hands H3 the person unhidden today. Crop to mask and a reference strength below 1 are not offered: a
-  run refuses both.
+as H3 will get it. As built:
+- **Pictures.** Clicking a picture on a card or on a frame opens it: a crop dragged on it (moved, sized by its edges
+  and corners, or drawn anew; a shape to keep: any, the film's, 1:1, 16:9, 9:16, 4:3, 3:4), Turn left / Turn right,
+  Mirror, Whole picture, and "Largest side H3 is handed" (as it is, or the loader's presets); it says the size H3 is
+  handed. Tiles, the bin, the library, pins and the viewer show the picture through the loader's own reader. Calls: a
+  crop turns and mirrors with the picture (the loader's editor keeps it in place when mirroring); a place's framing on
+  a shot's first frame is the place card's picture, set up on the card.
+- **Videos.** A video card in the viewer: its frame with the crop dragged on it, Mirror, Whole frame, the shape; the
+  trim on a strip of its frames with its waveform. A person's video opens the same in a window; a voice has Trim.
+  The typed start and end are gone. A person's video tile shows its crop and mirror.
+- **Where it lives.** A picture, a person's video or a voice carries its settings in its own entry (after the file
+  name); a video or sound card on the card. So it goes wherever the file goes (bin, bars, pins, a place's draw, the
+  library, what each block is signed by), the same file set up two ways is two items, and a change marks only the
+  blocks it is on. Not in the storyboard text.
+- **A swap bar's mask.** Under "Remake only around who they replace": Widen the area by (grow, 16), Soften its edge
+  over (feather, 0), Keep who they replace as filmed and remake everything else (invert), and what H3 is shown of the
+  area remade (as filmed, blurred, a negative, both; Blur it by). Hide is in because the bar hands H3 its stretch of
+  the video with the person in it as filmed. The engine shapes each block's mask from them (the paste-back edge
+  follows the feather) and hides with the loader's own function. Defaults are what it was, so nothing renders again.
+  Text: `mask shape: grow 24, feather 8, invert, hide blur 24` under the video card.
+- Crop to mask and a reference strength below 1 are not offered: a run refuses both.
 
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
