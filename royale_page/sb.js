@@ -675,7 +675,7 @@
   function namesOf(refs) { let s = 0, b = 0; return refs.map((r) => (r[0] === "s" ? `shot ${++s}` : `bridge ${++b}`)); }
 
   // ---------------------------------------------------------------- what each block would be sent, and whether it is rendered
-  let planTimer = 0, planSeq = 0;
+  let planTimer = 0, planSeq = 0, planSaid = false;
   function replan() { clearTimeout(planTimer); planTimer = setTimeout(replanNow, 250); }
   async function replanNow() {
     clearTimeout(planTimer);
@@ -837,7 +837,7 @@
     P.shots.forEach((s) => { frames += onScreen(s); if (flowAfter(s)) frames += onScreen(s.join); });
     $("#tlinfo").textContent = P.shots.length ? `${P.shots.length} shot${P.shots.length > 1 ? "s" : ""} · about ${secs(frames)}` + (plan.error ? "" : plan.notes.length ? ` · ${plan.notes.length} note${plan.notes.length > 1 ? "s" : ""}` : "") : "";
     $("#tlinfo").title = plan.notes.join("\n");
-    if (plan.error && !job) say(plan.error, true); else if (!job && $("#status").classList.contains("bad") && !plan.error) say("");
+    if (plan.error && !job) { say(plan.error, true); planSaid = true; } else if (!job && planSaid && !plan.error) { say(""); planSaid = false; }
     void tot;
   }
 
@@ -2656,11 +2656,12 @@
     return panel;
   }
   async function defaults() { const p = await panelInfo(), d = {}; for (const f of p.fields) d[f.key] = JSON.parse(JSON.stringify(f.default)); return d; }
+  const REDRAW = new Set(["eta", "s_noise", "sampler_name", "loras"]);   // what greys out something else on the settings page
   // the film's settings as a run is handed them
   const runSettings = (name, arms) => Object.assign({}, P.settings, { name: name || P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: arms || "", mode: "run", shots: 1, same_seed: false });
   // what a run refuses about the film as it stands, through the Royale box's own run up to where it would start
   // rendering (nothing is queued): its words, or null. No shots: no verdict
-  let filmBad = null, checkSeq = 0;
+  let filmBad = null, checkSeq = 0, setNote = "";
   async function checkFilm() {
     if (!P.shots.length) return null;
     const C = compile();
@@ -2672,12 +2673,12 @@
     // a change a run would refuse is taken back, with the run's own words; one made while the film is already
     // refused stands (it may be the way out)
     const set = async (k, v, redraw) => {
-      const was = filmBad, seq = ++checkSeq; snap(); S[k] = v; changed();
+      const was = filmBad, seq = ++checkSeq; snap(); S[k] = v; changed(); setNote = "";
       const now = await checkFilm(); if (seq !== checkSeq) return;
-      if (now && !was) { undoOne(); say("Not done: " + now, true); drawSettings(); return; }
-      filmBad = now; if (redraw || !!now !== !!was) drawSettings();
+      if (now && !was) { undoOne(); setNote = "Not done: " + now; drawSettings(); return; }
+      filmBad = now; if (redraw || !!now !== !!was || REDRAW.has(k)) drawSettings();
     };
-    if (filmBad) body.append(el("div", { class: "sm warn", style: "margin:0 0 10px", text: "A render refuses these settings: " + filmBad }));
+    if (setNote || filmBad) body.append(el("div", { class: "sm warn", style: "margin:0 0 10px", text: setNote || "A render refuses these settings: " + filmBad }));
     const dials = (pn.dials || {})[S.sampler_name ?? (pn.fields.find((x) => x.key === "sampler_name") || {}).default] || {};
     const num = (v, f, on) => { const i = el("input", { type: "number", min: f.min, max: f.max, step: f.step || (f.t === "int" ? 1 : "any") }); i.value = v == null ? "" : v; i.onchange = () => on(i.value === "" ? "" : +i.value); return i; };
     const sel_ = (v, opts, on) => { const s = el("select", {}, ...[...new Set([...(opts || []), v])].filter((o) => o != null).map((o) => el("option", { value: o, text: o }))); s.value = v; s.onchange = () => on(s.value); return s; };
@@ -2758,7 +2759,7 @@
   $("#bProjects").onclick = projectsDialog;
   $("#bScene").onclick = sceneDialog;
   $("#bText").onclick = textDialog;
-  $("#bSettings").onclick = async () => { $("#setpage").classList.add("open"); filmBad = await checkFilm(); drawSettings(); };
+  $("#bSettings").onclick = async () => { $("#setpage").classList.add("open"); setNote = ""; filmBad = await checkFilm(); drawSettings(); };
   $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
   $("#bAll").onclick = () => render(null);
   $("#bFilm").onclick = () => { mode = "film"; drawViewer(); const v = $("#view video"); if (v) { v.currentTime = 0; v.play(); } };
