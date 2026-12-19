@@ -1722,10 +1722,11 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                     S2["loras"].append(row)
                 d = v if isinstance(v, dict) else {"strength": v}
                 row["strength"], row["on"] = float(d["strength"]), float(d["strength"]) != 0
-                if isinstance(v, dict):   # its own sides and blocks: a side number goes on through the Modality node
+                if isinstance(v, dict):   # its own sides and blocks: a side number goes on through the Modality node.
+                    sided = any(k in v for k in ("picture", "sound", "words"))   # sides drop the row's blocks, blocks its sides
                     for k in ("picture", "sound", "words"):
-                        row[k] = _lora_side(v.get(k, 1.0), k)
-                    row["blocks"] = _lora_blocks(v.get("blocks"))
+                        row[k] = _lora_side(v.get(k, 1.0 if "blocks" in v else row.get(k, 1.0)), k)
+                    row["blocks"] = _lora_blocks(v["blocks"]) if "blocks" in v else None if sided else row.get("blocks")
                     row["live"] = (row["sound"], row["picture"], row["words"]) != (1.0, 1.0, 1.0)
                     if row["live"]:
                         modality_pack()

@@ -169,7 +169,8 @@ SETTINGS = [
     ("sampler", re.compile(r"\[?sampler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
     ("scheduler", re.compile(r"\[?scheduler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
     ("shift", re.compile(r"\[?(audio\s+)?shift\s+(\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
-    ("lora", re.compile(r"\[?lora\s+(\"[^\"]+\"|[^\s\"]+)\s+([+-]?\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
+    ("lora", re.compile(r"\[?lora\s+(\"[^\"]+\"|[^\s\"]+)\s+([+-]?\d+(?:\.\d+)?)((?:\s+(?:picture|sound|words)\s+\d+(?:\.\d+)?)*)(?:\s+blocks\s+(all|\d+(?:-\d+)?(?:\+\d+(?:-\d+)?)*))?\]?(?=[\s,]|$)")),
+    ("dial", re.compile(r"\[?(eta|s\s+noise|pin\s+hold(?:\s+sound)?)\s+(\d+(?:\.\d+)?)\]?(?=[\s,]|$)")),
     ("seconds", re.compile(r"\[?(\d+(?:\.\d+)?)s\]?(?=[\s,]|$)")),
     ("frames", re.compile(r"\[?(\d+)f\]?(?=[\s,]|$)")),
     ("image", re.compile(r"\[?([+-]?)image\s+(\d+)\]?(?=[\s,]|$)")),
@@ -218,7 +219,7 @@ COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_time
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
-            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim"}
+            "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -499,8 +500,13 @@ def parse(text):
                     p.setdefault("own", {})["steps"] = int(s.group(1))
                 elif key == "shift":
                     p.setdefault("own", {})["audio_shift" if s.group(1) else "shift"] = float(s.group(2))
-                elif key == "lora":
-                    p.setdefault("own", {}).setdefault("loras", {})[s.group(1).strip('"')] = float(s.group(2))
+                elif key == "lora":   # lora "file" 0.8, and how much reaches the picture / sound / words, or its blocks (0-9+40-49)
+                    x = {k: float(v) for k, v in re.findall(r"(picture|sound|words)\s+(\d+(?:\.\d+)?)", s.group(3) or "")}
+                    if s.group(4):
+                        x["blocks"] = s.group(4).replace("+", ",")
+                    p.setdefault("own", {}).setdefault("loras", {})[s.group(1).strip('"')] = dict(x, strength=float(s.group(2))) if x else float(s.group(2))
+                elif key == "dial":
+                    p.setdefault("own", {})[" ".join(s.group(1).split()).replace(" ", "_")] = float(s.group(2))
                 else:
                     p[key] = int(s.group(1))
                 body = body[s.end():]
@@ -1449,8 +1455,16 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         for k, v in (p.get("own") or {}).items():
             if k == "loras":   # a strength on the piece's line: the LoRA's sides and blocks stay
                 L = own.setdefault("loras", {})
-                for f, x in v.items():
-                    L[f] = dict(L[f], strength=x) if isinstance(L.get(f), dict) else x
+                for f, x in v.items():   # its own sides and blocks in place of the card's
+                    if isinstance(x, dict):   # sides drop the card's blocks, blocks drop its sides; the rest stays
+                        base = dict(L[f]) if isinstance(L.get(f), dict) else {}
+                        if any(k in x for k in ("picture", "sound", "words")):
+                            base.pop("blocks", None)
+                        if "blocks" in x:
+                            base = {k: w for k, w in base.items() if k not in ("picture", "sound", "words")}
+                        L[f] = dict(base, **x)
+                    else:
+                        L[f] = dict(L[f], strength=x) if isinstance(L.get(f), dict) else x
             else:
                 own[k] = v
         if own:

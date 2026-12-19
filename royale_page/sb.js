@@ -550,7 +550,8 @@
       if (prev >= 0 && prev === i - 1) {
         const before = P.shots[prev], j = before.join;
         if (j.kind === "flow") {
-          const tok = [`${j.frames}f`, `seed ${j.seed}`, KEYF() ? "hold 5" : `hold ${j.hin} ${j.hout}`];
+          const cs = cmpSlot && cmpSlot.b === j ? cmpSlot : {};
+          const tok = [`${cs.frames || j.frames}f`, `seed ${cs.seed || j.seed}`, KEYF() ? "hold 5" : `hold ${cs.hin || j.hin} ${cs.hout || j.hout}`];
           if (redraw(j)) tok.push(`redraw ${redraw(j)}`);
           if (j.ends !== "both") tok.push(`hold ${j.ends}`);
           tok.push(...ownTokens(j));
@@ -562,8 +563,9 @@
         }
       }
       const [cards, names] = step(sref(sh));
-      const tok = [`${sh.frames}f`, `seed ${sh.seed}`];
-      if (refs.length && sh.keystone !== "film") tok.push(`keystone ${sh.keystone}`);
+      const cs = cmpSlot && cmpSlot.b === sh ? cmpSlot : {};
+      const tok = [`${sh.frames}f`, `seed ${cs.seed || sh.seed}`];
+      if (refs.length && (cs.keystone || sh.keystone !== "film")) tok.push(`keystone ${cs.keystone || sh.keystone}`);
       tok.push(...ownTokens(sh));
       if (cutA(sh) || cutB(sh)) tok.push(`trim ${cutA(sh)} ${cutB(sh)}`);
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
@@ -592,15 +594,39 @@
   const layoutText = () => ["subject_definitions:", "", "summary:", ["{task}", oneLine(P.about) + (oneLine(P.about) && P.cards.some((c) => c.kind === "summary") && /[^.!?]$/.test(oneLine(P.about)) ? "." : ""), P.cards.some((c) => c.kind === "summary") ? "{summary}" : ""].filter(Boolean).join(" "), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
                             "", "overall_soundscape:", "{soundscape}", "", "non_diegetic_music:", "{music}"].join("\n");
   // a block's own settings, in place of the film's: steps, sampler, scheduler, shifts, LoRA strengths
-  const OWN_SET = [["steps", "steps"], ["sampler", "sampler"], ["scheduler", "scheduler"], ["shift", "shift"], ["audio_shift", "audio shift"]];
+  const OWN_SET = [["steps", "steps"], ["sampler", "sampler"], ["scheduler", "scheduler"], ["shift", "shift"], ["audio_shift", "audio shift"],
+                   ["eta", "eta"], ["s_noise", "s noise"], ["pin_hold", "pin hold"], ["pin_hold_sound", "pin hold sound"]];
+  const SIDES = ["picture", "sound", "words"];
   const said = (v) => v != null && v !== "";
-  const hasOwn = (b) => !!b.own && (OWN_SET.some(([k]) => said(b.own[k])) || Object.values(b.own.loras || {}).some(said));
-  let cmpSlot = null;   // while a comparison is written out: { b, key, file, tok }, that block's setting given as the run's slot
+  const hasOwn = (b) => !!b.own && ownTokens(b).length > 0;
+  // while a comparison is written out: { b, own: {key: slot}, loras: {file: {strength, file, picture, sound, words, blocks: slot}},
+  // keystone, hin, hout, frames, seed: slot }, that block's settings given as the run's slots
+  let cmpSlot = null;
+  const refOf = (b) => { for (const s of P.shots) { if (s === b) return sref(s); if (s.join === b) return jref(s); } return null; };
+  // a block's own LoRA settings, file by file: { strength, file (another in its place), picture, sound, words, blocks }
+  function ownLoras(b, c) {
+    const o = b.own || {}, out = {};
+    const fs = new Set([...Object.keys(o.loras || {}), ...Object.keys(o.lfile || {}), ...Object.keys(o.lside || {}), ...Object.keys((c && c.loras) || {})]);
+    for (const f of fs) {
+      const x = Object.assign({}, (o.lside || {})[f] || {});
+      if (said((o.loras || {})[f])) x.strength = +o.loras[f];
+      if (said((o.lfile || {})[f]) && o.lfile[f] !== f) x.file = o.lfile[f];
+      Object.assign(x, (c && c.loras && c.loras[f]) || {});
+      for (const k of Object.keys(x)) if (!said(x[k])) delete x[k];
+      if (Object.keys(x).length) out[f] = x;
+    }
+    return out;
+  }
   function ownTokens(b) {
-    const o = Object.assign({}, b.own || {}), c = cmpSlot && cmpSlot.b === b ? cmpSlot : null;
-    if (c && c.file) o.loras = Object.assign({}, o.loras || {}, { [c.file]: c.tok }); else if (c) o[c.key] = c.tok;
+    const c = cmpSlot && cmpSlot.b === b ? cmpSlot : null, o = Object.assign({}, b.own || {}, c ? c.own : {});
     const t = OWN_SET.filter(([k]) => said(o[k])).map(([k, w]) => `${w} ${o[k]}`);
-    for (const [f, v] of Object.entries(o.loras || {})) if (said(v)) t.push(`lora "${f}" ${c && c.file === f ? v : +v}`);
+    const L = ownLoras(b, c), on = Object.keys(L).length ? lorasOn(refOf(b)) : new Map();
+    for (const [f, x] of Object.entries(L)) {
+      const s = said(x.strength) ? x.strength : (on.get(f) || { s: 1 }).s, num = (v) => (typeof v === "number" ? +v : v);
+      const tail = SIDES.filter((k) => said(x[k])).map((k) => ` ${k} ${num(x[k])}`).join("") + (said(x.blocks) ? ` blocks ${String(x.blocks).replace(/,/g, "+")}` : "");
+      if (said(x.file)) t.push(`lora "${f}" 0`, `lora "${x.file}" ${num(s)}${tail}`);   // another file in its place: this one off, that one on
+      else t.push(`lora "${f}" ${num(s)}${tail}`);
+    }
     return t;
   }
   // the LoRAs a block is rendered with, and the strength each has there before its own settings: the film's that are
@@ -609,8 +635,8 @@
   const strengthOf = (l) => (said(l.strength) ? +l.strength : 1);
   function lorasOn(ref) {
     const out = new Map();
-    for (const l of filmLoras()) out.set(l.file, { s: +l.strength, from: "the film" });
-    for (const l of lorasAt(ref)) out.set(l.file, { s: strengthOf(l), from: cardName(l) });
+    for (const l of filmLoras()) out.set(l.file, { s: +l.strength, from: "the film", src: l });
+    for (const l of lorasAt(ref)) out.set(l.file, { s: strengthOf(l), from: cardName(l), src: l });
     return out;
   }
   // The LoRA cards on a block: on their own bars, or going with a card that is seen there (one of its variants
@@ -682,7 +708,7 @@
   }
   function checks() {   // the film's settings a run checks the storyboard against before rendering
     const S = P.settings;
-    return { keystone: !!S.keystone, lead_in: S.lead_in !== false, bridge_hold: S.bridge_hold, bridge_method: S.bridge_method, model_kind: S.model_kind, source: null };
+    return { keystone: !!S.keystone, lead_in: S.lead_in !== false, bridge_hold: S.bridge_hold, bridge_method: S.bridge_method, model_kind: S.model_kind, source: null, sampler_name: S.sampler_name };
   }
   function startsAt() {   // the frame each block starts on
     const m = new Map(); let f = 0;
@@ -727,8 +753,8 @@
     P.uses = P.uses.filter((u) => { const c = cardOf(u.card); return !(c && isLora(c) && c.follows); });
     P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); if (s.join.drop == null) s.join.drop = +s.join.hin === 22 ? 17 : 0; });
     // a block's own strength for a LoRA that is no longer on it goes: it would put the LoRA back on
-    for (const s of P.shots) for (const [b, ref] of [[s, sref(s)], [s.join, jref(s)]]) if (b && b.own && b.own.loras) {
-      const ls = lorasOn(ref); for (const f of Object.keys(b.own.loras)) if (!ls.has(f)) delete b.own.loras[f];
+    for (const s of P.shots) for (const [b, ref] of [[s, sref(s)], [s.join, jref(s)]]) if (b && b.own && (b.own.loras || b.own.lfile || b.own.lside)) {
+      const ls = lorasOn(ref); for (const k of ["loras", "lfile", "lside"]) for (const f of Object.keys(b.own[k] || {})) if (!ls.has(f)) delete b.own[k][f];
     }
     // a film from before lengths were what is on screen: the same renders, and a flow's pictures counted from its first frame
     if ((P.v || 1) < 2) {   // a film from before lengths were what is on screen: the same renders, its pictures on the same moments
@@ -1357,7 +1383,7 @@
         const { on, skip, v, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit
         const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text });
-        if (t.set) setOwn(b, t.set.key, t.set.file, t.set.value);   // a compared take: its value becomes the block's own
+        if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
       }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
     row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Render 4 new takes", onclick: () => rollTakes(ref, 4) }));
@@ -1573,9 +1599,8 @@
     const wrap = el("div", { class: "ownbox" });
     panelInfo().then((pn) => {
       const S = P.settings, f = (k) => pn.fields.find((x) => x.key === k) || {}, o = () => (b.own = b.own || {});
-      const film = { steps: S.steps ?? f("steps").default, sampler: S.sampler_name ?? f("sampler_name").default, scheduler: S.scheduler ?? f("scheduler").default,
-                     shift: S.shift ?? f("shift").default, audio_shift: S.audio_shift ?? f("audio_shift").default };
-      const put = (k, v) => edit(() => { if (said(v)) o()[k] = v; else if (b.own) delete b.own[k]; });
+      const film = filmOwn(pn);
+      const put = (k, v) => guarded(() => { if (said(v)) o()[k] = v; else if (b.own) delete b.own[k]; });
       const num = (k, lo, hi, step) => { const i = el("input", { type: "number", min: lo, max: hi, step, placeholder: `${film[k]} (the film's)`, style: "width:130px" });
         i.value = b.own && said(b.own[k]) ? b.own[k] : "";
         i.onchange = () => { let v = i.value === "" ? "" : Math.min(hi, Math.max(lo, +i.value)); if (k === "steps" && v !== "") v = Math.round(v); put(k, v); };
@@ -1586,79 +1611,193 @@
       wrap.append(el("div", { class: "lab", text: isShot ? "This shot's own settings (empty: the film's)" : "This flow's own settings (empty: the film's)" }),
         row("steps", num("steps", 1, 200, 1)), row("sampler", pick("sampler", f("sampler_name").opts)), row("scheduler", pick("scheduler", f("scheduler").opts)),
         row("shift", num("shift", 0.01, 100, 0.5)), row("audio shift", num("audio_shift", 0.01, 100, 0.5)));
+      const dials = (pn.dials || {})[said((b.own || {}).sampler) ? b.own.sampler : film.sampler] || {};   // only where its sampler has them
+      if ("eta" in dials || said((b.own || {}).eta)) wrap.append(row("eta", num("eta", 0, 10, 0.05)));
+      if ("s_noise" in dials || said((b.own || {}).s_noise)) wrap.append(row("s noise", num("s_noise", 0, 100, 0.05)));
+      wrap.append(row("pin hold", num("pin_hold", 0, 1, 0.001)), row("pin hold sound", num("pin_hold_sound", 0, 1, 0.01)));
       const ls = lorasOn(ref), own = (b.own && b.own.loras) || {};
-      for (const [fl, { s, from }] of ls) {
+      for (const [fl, { s, from, src }] of ls) {
         const i = el("input", { type: "number", step: 0.05, min: -4, max: 4, placeholder: `${s} (${from})`, style: "width:130px" });
         i.value = said(own[fl]) ? own[fl] : "";
         i.onchange = () => edit(() => { const L = (o().loras = o().loras || {}); if (i.value === "") delete L[fl]; else L[fl] = Math.min(4, Math.max(-4, +i.value)); });
-        wrap.append(row("LoRA " + fl.split(/[\\/]/).pop().replace(/\.safetensors$/, ""), i));
+        wrap.append(row("LoRA " + loraShort(fl), i));
+        // another file in its place, and how much reaches the picture, the sound and the words, or which blocks: empty = as it is
+        const sub = (k) => { const m = (o()[k] = o()[k] || {}); return m; };
+        const fx = el("select", { style: "max-width:150px" }, el("option", { value: "", text: "its own file" }), ...(pn.loras || []).filter((n) => n && n !== "none" && n !== fl).map((n) => el("option", { value: n, text: n })));
+        fx.value = ((b.own || {}).lfile || {})[fl] || ""; fx.onchange = () => guarded(() => { if (fx.value) sub("lfile")[fl] = fx.value; else delete sub("lfile")[fl]; });
+        const side = (k) => { const x = el("input", { type: "number", step: 0.05, min: 0, max: 2, style: "width:52px", placeholder: String(said((src || {})[k]) ? +src[k] : 1), title: `How much of it reaches the ${k} (1 = all of it)` });
+          x.value = said((((b.own || {}).lside || {})[fl] || {})[k]) ? b.own.lside[fl][k] : "";
+          x.onchange = () => guarded(() => { const m = (sub("lside")[fl] = Object.assign({}, sub("lside")[fl])); if (x.value === "") delete m[k]; else m[k] = Math.min(2, Math.max(0, +x.value)); if (!Object.keys(m).length) delete sub("lside")[fl]; });
+          return el("label", { class: "sm" }, `${k} `, x); };
+        const bl = el("input", { type: "text", style: "width:80px", placeholder: (src || {}).blocks || "all", title: "Which of H3's blocks it goes onto: 0-24, or 0-9,40-49" });
+        bl.value = ((((b.own || {}).lside || {})[fl]) || {}).blocks || "";
+        bl.onchange = () => guarded(() => { const m = (sub("lside")[fl] = Object.assign({}, sub("lside")[fl])); const v = bl.value.replace(/\s+/g, ""); if (!v) delete m.blocks; else m.blocks = v; if (!Object.keys(m).length) delete sub("lside")[fl]; });
+        wrap.append(el("div", { class: "row sm", style: "margin:2px 0 6px 90px;gap:6px;flex-wrap:wrap" }, fx, ...SIDES.map(side), el("label", { class: "sm" }, "blocks ", bl)));
       }
     });
     return wrap;
   }
-  // one of a block's own settings set to a value (a LoRA's strength, with file)
-  function setOwn(b, key, file, value) {
-    b.own = b.own || {};
-    if (file) b.own.loras = Object.assign({}, b.own.loras || {}, { [file]: value }); else b.own[key] = value;
+  const loraShort = (f) => f.split(/[\\/]/).pop().replace(/\.safetensors$/, "");
+  function filmOwn(pn) {   // the film's own values of what a block can have as its own
+    const S = P.settings, f = (k) => pn.fields.find((x) => x.key === k) || {}, v = (k) => (said(S[k]) ? S[k] : f(k).default);
+    return { steps: v("steps"), sampler: v("sampler_name"), scheduler: v("scheduler"), shift: v("shift"), audio_shift: v("audio_shift"),
+             eta: v("eta"), s_noise: v("s_noise"), pin_hold: said(v("pin_hold")) ? v("pin_hold") : 0.999, pin_hold_sound: said(v("pin_hold_sound")) ? v("pin_hold_sound") : 1 };
   }
-  // Compare: the block rendered once per value of one of its own settings, on its seed, as one run of the block alone
+  // a compared take's values made the block's own: { own: {key: value}, loras: {file: {strength, file, picture, sound, words, blocks}}, keystone }
+  function setVals(b, set) {
+    b.own = Object.assign({}, b.own || {});
+    for (const [k, v] of Object.entries(set.own || {})) b.own[k] = v;
+    for (const [f, x] of Object.entries(set.loras || {})) {
+      if ("strength" in x) b.own.loras = Object.assign({}, b.own.loras || {}, { [f]: x.strength });
+      if ("file" in x) { b.own.lfile = Object.assign({}, b.own.lfile || {}); if (x.file === f) delete b.own.lfile[f]; else b.own.lfile[f] = x.file; }
+      const sd = Object.fromEntries(Object.entries(x).filter(([k]) => SIDES.includes(k) || k === "blocks"));
+      if (Object.keys(sd).length) b.own.lside = Object.assign({}, b.own.lside || {}, { [f]: Object.assign({}, (b.own.lside || {})[f] || {}, sd) });
+    }
+    if (set.keystone) b.keystone = set.keystone;
+  }
+  // Compare: the block rendered once per combination of the values of one or more of its settings, as one run of the
+  // block alone. Each setting is written as a slot of the run, an arm per combination; the first one is the baseline's
+  const snapOf = (b) => ({ v: 2, seed: b.seed, frames: b.frames, len: b.len, on: onScreen(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : { trim: b.trim || null }) });
+  const MARK = "\u0001";   // where the compared words sit while the block is written out
+  const BAD_VAL = /[;|{}\n]/;
+  function compareList(ref, pn) {
+    const b = blockOf(ref), film = filmOwn(pn), o = b.own || {}, isShot = ref[0] === "s", k = P.shots.indexOf(shotOf(ref));
+    const now = (key) => (said(o[key]) ? o[key] : film[key]);
+    const sampler = now("sampler"), dials = (pn.dials || {})[sampler] || {};
+    const ownNum = (key, label, lo, hi, int, cur) => ({ id: key, label, type: "num", lo, hi, int, cur: cur ?? now(key),
+      apply: (bb, v) => { bb.own = Object.assign({}, bb.own || {}, { [key]: v }); }, slot: (c, t) => { c.own[key] = t; }, set: (st, v) => { st.own[key] = v; } });
+    const ownPick = (key, label, opts) => ({ id: key, label, type: "pick", opts, cur: now(key),
+      apply: (bb, v) => { bb.own = Object.assign({}, bb.own || {}, { [key]: v }); }, slot: (c, t) => { c.own[key] = t; }, set: (st, v) => { st.own[key] = v; } });
+    const out = [ownNum("steps", "steps", 1, 200, true), ownPick("sampler", "sampler", (pn.fields.find((x) => x.key === "sampler_name") || {}).opts || []),
+                 ownPick("scheduler", "scheduler", (pn.fields.find((x) => x.key === "scheduler") || {}).opts || []),
+                 ownNum("shift", "shift", 0.01, 100), ownNum("audio_shift", "audio shift", 0.01, 100)];
+    if ("eta" in dials) out.push(ownNum("eta", "eta", 0, 10, false, said(o.eta) ? o.eta : said(film.eta) ? film.eta : dials.eta));
+    if ("s_noise" in dials) out.push(ownNum("s_noise", "s noise", 0, 100, false, said(o.s_noise) ? o.s_noise : said(film.s_noise) ? film.s_noise : dials.s_noise));
+    out.push(ownNum("pin_hold", "pin hold", 0, 1), ownNum("pin_hold_sound", "pin hold sound", 0, 1));
+    const L = ownLoras(b);
+    for (const [f, { s, src }] of lorasOn(ref)) {
+      const nm = "LoRA " + loraShort(f), x = L[f] || {};
+      const lo = (part, apply) => ({ apply, slot: (c, t) => { c.loras[f] = Object.assign({}, c.loras[f] || {}, { [part]: t }); }, set: (st, v) => { st.loras[f] = Object.assign({}, st.loras[f] || {}, { [part]: v }); } });
+      const lside = (bb, part, v) => { bb.own = Object.assign({}, bb.own || {}); bb.own.lside = Object.assign({}, bb.own.lside || {}, { [f]: Object.assign({}, (bb.own.lside || {})[f] || {}, { [part]: v }) }); };
+      out.push(Object.assign({ id: "ls:" + f, label: nm, type: "num", lo: -4, hi: 4, cur: said(x.strength) ? x.strength : s }, lo("strength", (bb, v) => { bb.own = Object.assign({}, bb.own || {}); bb.own.loras = Object.assign({}, bb.own.loras || {}, { [f]: v }); })));
+      out.push(Object.assign({ id: "lf:" + f, label: nm + " file", type: "pick", opts: [...new Set([f, ...(pn.loras || []).filter((n) => n && n !== "none")])], cur: x.file || f, show: loraShort },
+        lo("file", (bb, v) => { bb.own = Object.assign({}, bb.own || {}); bb.own.lfile = Object.assign({}, bb.own.lfile || {}); if (v === f) delete bb.own.lfile[f]; else bb.own.lfile[f] = v; })));
+      for (const side of SIDES) out.push(Object.assign({ id: `l${side[0]}:` + f, label: `${nm} ${side}`, type: "num", lo: 0, hi: 2, cur: said(x[side]) ? x[side] : said((src || {})[side]) ? +src[side] : 1 }, lo(side, (bb, v) => lside(bb, side, v))));
+      out.push(Object.assign({ id: "lb:" + f, label: nm + " blocks", type: "blocks", cur: x.blocks || (src || {}).blocks || "all", slotVal: (v) => v.replace(/,/g, "+") }, lo("blocks", (bb, v) => lside(bb, "blocks", v))));
+    }
+    if (isShot && k > 0) out.push({ id: "keystone", label: "keystone", type: "pick", opts: ["on", "off"], cur: b.keystone === "film" ? (P.settings.keystone ? "on" : "off") : b.keystone,
+      apply: (bb, v) => { bb.keystone = v; }, slot: (c, t) => { c.keystone = t; }, set: (st, v) => { st.keystone = v; } });
+    if (!isShot && !KEYF()) {
+      const holdOf = (key, label) => {
+        const opts = [5, 22, 39, 56, 73].filter((v) => v === +b[key] || fits(() => { b[key] = v; }));
+        return opts.length > 1 ? { id: key, label, type: "pick", opts: opts.map(String), cur: String(b[key]), frames: true, apply: (bb, v) => { bb[key] = +v; }, slot: (c, t) => { c[key] = t; }, set: () => {} } : null;
+      };
+      if (b.ends !== "end") out.push(holdOf("hin", `how much of shot ${k + 1} it holds`));
+      if (b.ends !== "start") out.push(holdOf("hout", `how much of shot ${k === P.shots.length - 1 ? 1 : k + 2} it holds`));
+    }
+    out.push({ id: "words", label: "words", type: "words", cur: "", apply: (bb, v, r) => { bb.text = (bb.text || "").split(r.phrase).join(v); }, slot: () => {}, set: () => {} });
+    return out.filter(Boolean);
+  }
   async function compareDialog(ref) {
-    const pn = await panelInfo(), b = blockOf(ref), S = P.settings, f = (k) => pn.fields.find((x) => x.key === k) || {};
-    const film = { steps: S.steps ?? f("steps").default, sampler: S.sampler_name ?? f("sampler_name").default, scheduler: S.scheduler ?? f("scheduler").default,
-                   shift: S.shift ?? f("shift").default, audio_shift: S.audio_shift ?? f("audio_shift").default };
-    const o = b.own || {}, now = (k) => (said(o[k]) ? o[k] : film[k]);
-    const list = [{ key: "steps", label: "steps", lo: 1, hi: 200, int: true, cur: now("steps") }, { key: "sampler", label: "sampler", opts: f("sampler_name").opts || [], cur: now("sampler") },
-                  { key: "scheduler", label: "scheduler", opts: f("scheduler").opts || [], cur: now("scheduler") },
-                  { key: "shift", label: "shift", lo: 0.01, hi: 100, cur: now("shift") }, { key: "audio_shift", label: "audio shift", lo: 0.01, hi: 100, cur: now("audio_shift") }];
-    for (const [fl, { s }] of lorasOn(ref)) list.push({ key: "lora", file: fl, label: "LoRA " + fl.split(/[\\/]/).pop().replace(/\.safetensors$/, ""), lo: -4, hi: 4, cur: said((o.loras || {})[fl]) ? +o.loras[fl] : s });
-    const which = el("select", {}, ...list.map((x, k) => el("option", { value: k, text: x.label })));
-    const area = el("div", { style: "margin-top:8px" }), msg = el("div", { class: "sm", style: "margin-top:8px;min-height:1.3em" }), go = el("button", { class: "go", text: "Queue", disabled: true });
-    let values = [];
-    const check = () => {
-      const x = list[+which.value];
-      if (x.opts) values = [...area.querySelectorAll("input:checked")].map((i) => i.value);
-      else {
-        const typed = area.querySelector("input").value.split(/[\s,;|]+/).filter(Boolean), bad = typed.filter((t) => !isFinite(+t) || +t < x.lo || +t > x.hi || (x.int && +t !== Math.round(+t)));
-        values = [...new Set(typed.filter((t) => !bad.includes(t)).map((t) => +t))].map(String);
-        if (bad.length) { msg.className = "sm warn"; msg.textContent = `Not a value ${x.label} takes: ${bad.join(", ")}. It takes ${x.int ? "whole numbers" : "numbers"} from ${x.lo} to ${x.hi}.`; go.disabled = true; go.textContent = "Queue"; return; }
+    const pn = await panelInfo(), b = blockOf(ref), list = compareList(ref, pn);
+    const rowsBox = el("div", {}), msg = el("div", { class: "sm", style: "margin-top:8px;min-height:1.3em" }), go = el("button", { class: "go", text: "Queue", disabled: true });
+    const seeds = el("input", { type: "number", min: 1, max: 16, value: 1, style: "width:60px" });
+    const rows = [];
+    const valuesOf = (r) => {   // -> [values] or a string saying what is wrong
+      const x = list[+r.sel.value];
+      if (x.type === "pick") return [...r.area.querySelectorAll("input:checked")].map((i) => i.value);
+      if (x.type === "words") {
+        const ph = r.area.querySelector("input").value, alts = r.area.querySelector("textarea").value.split("\n").map((t) => t.trim()).filter(Boolean);
+        if (!ph) return "Type the words to replace.";
+        if (!(b.text || "").includes(ph)) return `“${ph}” isn't in this block's words.`;
+        const bad = [ph, ...alts].find((t) => BAD_VAL.test(t)); if (bad) return `Words compared can't have ; | { or } in them: “${bad}”.`;
+        r.phrase = ph; return [...new Set([ph, ...alts])];
       }
-      msg.className = "sm dim"; msg.textContent = values.length < 2 ? "Give two values or more." : "";
-      go.disabled = values.length < 2 || !!job; go.textContent = values.length >= 2 ? `Queue ${values.length} takes` : "Queue";
+      const typed = r.area.querySelector("input").value.split(x.type === "blocks" ? /\s+/ : /[\s,;|]+/).filter(Boolean);
+      if (x.type === "blocks") {
+        const bad = typed.filter((t) => !/^(all|\d+(-\d+)?(,\d+(-\d+)?)*)$/.test(t)); if (bad.length) return `Not a block range: ${bad.join(", ")}. Write them 0-24, or 0-9,40-49, or all.`;
+        return [...new Set(typed)];
+      }
+      const bad = typed.filter((t) => !isFinite(+t) || +t < x.lo || +t > x.hi || (x.int && +t !== Math.round(+t)));
+      if (bad.length) return `Not a value ${x.label} takes: ${bad.join(", ")}. It takes ${x.int ? "whole numbers" : "numbers"} from ${x.lo} to ${x.hi}.`;
+      return [...new Set(typed.map((t) => +t))];
     };
-    const fill = () => {
-      const x = list[+which.value]; area.textContent = "";
-      if (x.opts) {
-        area.append(el("div", { class: "sm dim", text: `Tick the ones to try. This block's now: ${x.cur}.` }),
-          el("div", { style: "max-height:220px;overflow:auto;margin-top:4px;columns:2" }, ...x.opts.map((v) => { const i = el("input", { type: "checkbox", value: v }); if (v === x.cur) i.checked = true; i.onchange = check; return el("label", { class: "sm", style: "display:block" }, i, " " + v); })));
+    const check = () => {
+      let n = 1, why = null;
+      const ids = rows.map((r) => list[+r.sel.value].id);
+      if (new Set(ids).size < ids.length) why = "Each setting once.";
+      for (const r of rows) { const v = valuesOf(r); if (typeof v === "string") { why = why || v; n = 0; } else n *= v.length; }
+      const sd = Math.max(1, Math.min(16, Math.round(+seeds.value || 1))); n *= sd;
+      if (!why && n < 2) why = "Give two values or more, or more than one seed.";
+      msg.className = why ? "sm warn" : "sm dim"; msg.textContent = why || "";
+      go.disabled = !!why || !!job; go.textContent = why ? "Queue" : `Queue ${n} takes`;
+    };
+    const fill = (r) => {
+      const x = list[+r.sel.value]; r.area.textContent = "";
+      if (x.type === "pick") {
+        r.area.append(el("div", { class: "sm dim", text: `Tick the ones to try. This block's now: ${(x.show || String)(x.cur)}.` }),
+          el("div", { style: "max-height:180px;overflow:auto;margin-top:4px;columns:2" }, ...x.opts.map((v) => { const i = el("input", { type: "checkbox", value: v }); if (String(v) === String(x.cur)) i.checked = true; i.onchange = check; return el("label", { class: "sm", style: "display:block" }, i, " " + (x.show || String)(v)); })));
+      } else if (x.type === "words") {
+        const ph = el("input", { type: "text", style: "width:100%", placeholder: "walks" }), alts = el("textarea", { rows: 3, style: "width:100%;margin-top:4px", placeholder: "runs\nstrolls" });
+        ph.oninput = check; alts.oninput = check;
+        r.area.append(el("div", { class: "sm dim", text: "Type words from this block's words, then what to try in their place, one per line." }), ph, alts);
       } else {
-        const i = el("input", { type: "text", style: "width:100%", placeholder: x.int ? "8, 12, 16" : x.file ? "0.6, 0.8, 1" : "3, 6, 12" });
+        const i = el("input", { type: "text", style: "width:100%", placeholder: x.type === "blocks" ? "0-24 25-49 0-9,40-49" : x.int ? "8 12 16" : "0.6 0.8 1" });
         i.value = String(x.cur); i.oninput = check;
-        area.append(el("div", { class: "sm dim", text: `Type the values to try, separated by commas. This block's now: ${x.cur}.` }), i);
+        r.area.append(el("div", { class: "sm dim", text: (x.type === "blocks" ? "Type the block ranges to try, separated by spaces." : "Type the values to try, separated by commas or spaces.") + ` This block's now: ${x.cur}.` }), i);
       }
       check();
     };
-    which.onchange = fill;
+    const addRow = () => {
+      const used = new Set(rows.map((r) => +r.sel.value)), first = list.findIndex((x, k) => !used.has(k));
+      const r = { sel: el("select", {}, ...list.map((x, k) => el("option", { value: k, text: x.label }))), area: el("div", { style: "margin-top:6px" }) };
+      r.sel.value = String(Math.max(0, first)); r.sel.onchange = () => fill(r);
+      const box = el("div", { style: "margin-top:10px;padding-top:8px;border-top:1px solid var(--line)" },
+        el("div", { class: "row sm", style: "gap:8px" }, el("span", { text: rows.length ? "and" : "Compare" }), r.sel, el("span", { class: "grow" }),
+          rows.length ? el("button", { text: "✕", title: "Take this setting out", onclick: () => { rows.splice(rows.indexOf(r), 1); box.remove(); check(); } }) : null), r.area);
+      rows.push(r); rowsBox.append(box); fill(r);
+    };
+    seeds.oninput = check;
     go.onclick = async () => {
-      const x = list[+which.value], vals = values.slice(), sg = [];
-      go.disabled = true; msg.className = "sm dim"; msg.textContent = "Checking each value…";
-      const was = b.own === undefined ? undefined : JSON.stringify(b.own);
-      let refused = null;
-      try {   // what the block would be rendered from with each value: its takes are signed by it, and a value a run refuses isn't queued
-        for (const v of vals) {
-          setOwn(b, x.key, x.file, x.opts ? v : +v);
-          await replanNow();
-          if (plan.error) { refused = `${x.label} ${v}: ${plan.error}`; break; }
-          sg.push(sigs.get(ref));
+      const R = rows.map((r) => ({ x: list[+r.sel.value], vals: valuesOf(r), phrase: r.phrase }));
+      const sd = Math.max(1, Math.min(16, Math.round(+seeds.value || 1))), seedList = [b.seed, ...Array.from({ length: sd - 1 }, newSeed)];
+      let combos = [[]];
+      for (const r of R) combos = combos.flatMap((c) => r.vals.map((v) => [...c, v]));
+      combos = combos.flatMap((c) => seedList.map((s) => ({ vals: c, seed: s })));
+      go.disabled = true; msg.className = "sm dim"; msg.textContent = `Checking ${combos.length} takes…`;
+      const wr = R.find((r) => r.x.type === "words");
+      if (wr) {   // the words compared must change only those words in what the block is sent
+        const was = b.text; let base;
+        try { b.text = was.split(wr.phrase).join(MARK); base = compile().storyboard; } finally { b.text = was; }
+        for (const v of wr.vals) {
+          let got; try { b.text = was.split(wr.phrase).join(v); got = compile().storyboard; } finally { b.text = was; }
+          if (got !== base.split(MARK).join(v)) { msg.className = "sm warn"; msg.textContent = `“${v}” can't be compared in one run: it changes more of what this block is sent than the words (a card's name, a spoken line). Leave those out of the words compared.`; go.disabled = false; return; }
         }
-      } finally { if (was === undefined) delete b.own; else b.own = JSON.parse(was); await replanNow(); }
+      }
+      const saved = P.shots.map((s) => [s, { ...s }, s.join, { ...s.join }]), before = faults();
+      const restore = () => { for (const [s, a, j, bb] of saved) { for (const kk of Object.keys(s)) if (!(kk in a)) delete s[kk]; Object.assign(s, a); for (const kk of Object.keys(j)) if (!(kk in bb)) delete j[kk]; Object.assign(j, bb); } derive(); };
+      let refused = null;
+      try {
+        for (const cb of combos) {
+          R.forEach((r, i) => r.x.apply(b, cb.vals[i], r)); b.seed = cb.seed; derive();
+          cb.label = R.map((r, i) => (r.x.type === "words" ? `“${cb.vals[i]}”` : `${r.x.label} ${(r.x.show || String)(cb.vals[i])}`)).concat(sd > 1 ? [`seed ${cb.seed}`] : []).join(" · ");
+          if ([...faults()].some((kk) => !before.has(kk))) { refused = `${cb.label}: ${faultWords([...faults()].find((kk) => !before.has(kk)))}`; break; }
+          await replanNow();
+          if (plan.error) { refused = `${cb.label}: ${plan.error}`; break; }
+          cb.sig = sigs.get(ref); cb.snap = snapOf(b); cb.frames = b.frames;
+          cb.set = { own: {}, loras: {} }; R.forEach((r, i) => r.x.set(cb.set, cb.vals[i]));
+          restore();
+        }
+      } finally { restore(); await replanNow(); }
       if (refused) { msg.className = "sm warn"; msg.textContent = refused; go.disabled = false; return; }
       closeDialog();
-      render(ref, { key: x.key, file: x.file || null, label: x.label, values: vals.map((v) => (x.opts ? v : +v)), sigs: sg });
+      render(ref, { rows: R, combos, seeds: sd > 1, what: R.map((r) => r.x.label).join(" × ") });
     };
-    dialog(el("h2", { text: `Compare: ${namesOf(plan.refs)[plan.refs.indexOf(ref)] || "this block"}` }),
-      el("div", { class: "row sm", style: "gap:8px" }, el("span", { text: "Pick the setting to compare" }), which), area, msg,
+    dialog(el("h2", { text: `Compare: ${namesOf(plan.refs)[plan.refs.indexOf(ref)] || "this block"}` }), rowsBox,
+      el("div", { class: "row sm", style: "margin-top:8px" }, el("button", { text: "+ another setting", onclick: () => { if (rows.length < list.length) addRow(); } })),
+      el("div", { class: "row sm", style: "margin-top:10px;gap:8px" }, el("span", { text: "Seeds for each" }), seeds), msg,
       el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog }), go));
-    fill();
+    addRow();
   }
   // a LoRA card: its file, strength, how much reaches each side or which blocks, and where it is on
   function loraPanel(c) {
@@ -2077,12 +2216,20 @@
       else opt.solo = ref;
     }
     let C = compile(opt), arms = "", name = P.name || "Storyboard";
-    if (cmp) {   // one run of the block alone, an arm per value: its own setting is a slot of the run, the first value the baseline's
-      const used = C.prompt + C.storyboard, slot = "zyxwvutsrqponmlkjihgfedcba".split("").find((l) => !new RegExp(`\\{${l}[:}]`).test(used));
-      cmpSlot = { b: blockOf(ref), key: cmp.key, file: cmp.file, tok: `{${slot}:${cmp.values[0]}}` };
-      try { C = compile(opt); } finally { cmpSlot = null; }
-      arms = `${slot} = ${cmp.values.slice(1).join(" | ")}`;
-      name = `${name} · ${namesOf(plan.refs)[plan.refs.indexOf(ref)]} · ${cmp.label}`;
+    if (cmp) {   // one run of the block alone, an arm per combination: each setting a slot of the run, the first combination the baseline's
+      const b = blockOf(ref), used = C.prompt + C.storyboard, free = "zyxwvutsrqponmlkjihgfedcba".split("").filter((l) => !new RegExp(`\\{${l}[:}]`).test(used));
+      const keys = cmp.rows.map((r, i) => ({ l: free.shift(), v: (cb) => (r.x.slotVal || String)(String(cb.vals[i])), r }));
+      if (cmp.rows.some((r) => r.x.frames)) keys.push({ l: free.shift(), v: (cb) => String(cb.frames), frames: true });
+      if (cmp.seeds) keys.push({ l: free.shift(), v: (cb) => String(cb.seed), seed: true });
+      const c0 = cmp.combos[0], c = { b, own: {}, loras: {} };
+      for (const k of keys) { const t = `{${k.l}:${k.v(c0)}}`; if (k.frames) c.frames = t; else if (k.seed) c.seed = t; else k.r.x.slot(c, t); }
+      const wr = keys.find((k) => k.r && k.r.x.type === "words"), was = b.text;
+      if (wr) b.text = (was || "").split(wr.r.phrase).join(MARK);
+      cmpSlot = c;
+      try { C = compile(opt); } finally { cmpSlot = null; b.text = was; }
+      if (wr) C.storyboard = C.storyboard.split(MARK).join(`{${wr.l}:${wr.v(c0)}}`);
+      arms = cmp.combos.slice(1).map((cb) => keys.map((k) => `${k.l} = ${k.v(cb)}`).join("; ")).join("\n");
+      name = `${name} · ${namesOf(plan.refs)[plan.refs.indexOf(ref)]} · ${cmp.what}`;
     }
     const S = Object.assign({}, P.settings, { name, seed: 1, seeds_per_arm: 1, arms, mode: "run", shots: 1, same_seed: false });
     const words = { prompt: C.prompt, storyboard: C.storyboard };
@@ -2238,24 +2385,26 @@
     function st(t) { return (t || "").trim().split("\n")[0].slice(0, 300); }
     let take, man;
     try { man = await getJSON(`/h3royale/run/${m[1]}/royale.json`); take = man.arms[0].takes[0]; } catch (e) { return done("The run finished, but its record couldn't be read: " + e.message, true); }
-    const keep = async (ref, tk, p, sig, extra) => {
-      const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: tk.file, start: p.start + ((j.snaps.get(ref) || {}).skip || 0), frames: Math.min(p.frames, (j.snaps.get(ref) || {}).on || p.frames), cache: p.cache || [] });
-      const t = Object.assign({ id: uid(), file: r.file, sig, at: Date.now(), snap: j.snaps.get(ref), run: m[1] }, extra || {});
+    const keep = async (ref, tk, p, sig, extra, sn) => {
+      sn = sn || j.snaps.get(ref) || {};
+      const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: tk.file, start: p.start + (sn.skip || 0), frames: Math.min(p.frames, sn.on || p.frames), cache: p.cache || [] });
+      const t = Object.assign({ id: uid(), file: r.file, sig, at: Date.now(), snap: sn, run: m[1] }, extra || {});
       takesOf(ref).push(t); return t;
     };
-    if (j.cmp) {   // one take of the block per arm, labelled with its value; the blocks beside it as an ordinary render keeps them
+    if (j.cmp) {   // one take of the block per arm, labelled with its values; the blocks beside it as an ordinary render keeps them
       const c = j.cmp, gone = [];
       let made = 0;
       for (const [i, a] of (man.arms || []).entries()) {
-        const tk = (a.takes || [])[0], v = c.values[i];
-        if (!tk || tk.status !== "done") { gone.push(`${c.label} ${v}`); continue; }
+        const tk = (a.takes || [])[0], cb = c.combos[i];
+        if (!cb) continue;
+        if (!tk || tk.status !== "done") { gone.push(cb.label); continue; }
         for (const p of tk.pieces || []) {
           const ref = j.refs[j.names.indexOf(p.name)]; if (!ref || !blockOf(ref)) continue;
           try {
             if (ref === c.ref) {
-              const label = `${c.label} ${v}`, have = takesOf(ref).find((t) => t.sig === c.sigs[i]);
-              if (have) { have.label = label; have.set = { key: c.key, file: c.file, value: v }; have.run = m[1]; }
-              else { await keep(ref, tk, p, c.sigs[i], { label, set: { key: c.key, file: c.file, value: v } }); made++; }
+              const have = takesOf(ref).find((t) => t.sig === cb.sig);
+              if (have) Object.assign(have, { label: cb.label, set: cb.set, snap: cb.snap, run: m[1] });
+              else { await keep(ref, tk, p, cb.sig, { label: cb.label, set: cb.set }, cb.snap); made++; }
             } else if (i === 0 && !takesOf(ref).some((t) => t.sig === j.sigs.get(ref))) P.picks[ref] = (await keep(ref, tk, p, j.sigs.get(ref))).id;
           } catch (e) { return done("Rendered, but a take couldn't be kept: " + e.message, true); }
         }

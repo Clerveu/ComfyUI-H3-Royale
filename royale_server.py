@@ -511,6 +511,13 @@ def register(routes):
         runup = 17 if ck.get("lead_in") else 0
         rolling_timeline.set_kind(pieces, rolling_timeline.read_kind(ck.get("model_kind") or "reference"), runup, loaded)
         rolling_timeline.pre_checks(pieces, runup, built["solo"])
+        for p in pieces:   # a block's own eta / s noise, on a sampler that has them
+            o = p.get("own") or {}
+            if "eta" in o or "s_noise" in o:
+                try:
+                    rolling_timeline.sampler_dials(o.get("sampler") or ck.get("sampler_name") or "euler", o.get("eta"), o.get("s_noise"))
+                except ValueError as e:
+                    raise ValueError(f"{p['name']}: {e}")
 
     @routes.post("/h3royale/sb/plan")
     async def sb_plan(request):

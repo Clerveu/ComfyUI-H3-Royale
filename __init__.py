@@ -233,6 +233,11 @@ class H3RollingRoyale:
             "video_vaes": [royale_fields.AUTO] + _named(folder_paths.get_filename_list("vae"), "video"),
             "audio_vaes": [royale_fields.AUTO] + _named(folder_paths.get_filename_list("vae"), "audio")})
         panel["arms_tip"] = ARMS_TIP
+        try:   # which samplers have an eta / s noise, and their own numbers: the storyboard page offers them only there
+            from . import rolling_timeline
+            panel["dials"] = {n: rolling_timeline.sampler_own_dials(n) for n in comfy.samplers.KSampler.SAMPLERS}
+        except Exception:
+            panel["dials"] = {}
         required = {
             "prompt": ("STRING", {"forceInput": True, "tooltip": "The prompt, from H3 Royale Words or any node that outputs text."}),
             "settings": ("H3_ROYALE_SETTINGS", {"panel": panel}),

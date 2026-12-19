@@ -105,7 +105,8 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     # [[loader sound index, its number, "start" | "level" | "stop", dB, "take" or None]]: a sound laid
                     # under the finished take's own sound from this piece (see mix_under)
                     "mix": p.get("mix"),
-                    # {"loras": {file: strength}, "steps", "sampler", "scheduler", "shift", "audio_shift"}: what this
+                    # {"loras": {file: strength}, "steps", "sampler", "scheduler", "shift", "audio_shift", "eta", "s_noise",
+                    # "pin_hold", "pin_hold_sound"}: what this
                     # piece renders with in place of the take's (see "a piece's own settings" in the run)
                     "own": read_own(p.get("own"), f"piece {i + 1}"),
                     # [[loader video index, the index of the shot it started on, its number]]: videos this piece is
@@ -127,7 +128,7 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
     return number(out), notes
 
 
-OWN_KEYS = ("loras", "steps", "sampler", "scheduler", "shift", "audio_shift")
+OWN_KEYS = ("loras", "steps", "sampler", "scheduler", "shift", "audio_shift", "eta", "s_noise", "pin_hold", "pin_hold_sound")
 
 
 def read_own(own, where):
@@ -149,10 +150,24 @@ def read_own(own, where):
     for k in ("sampler", "scheduler"):
         if own.get(k):
             o[k] = str(own[k])
-    for k in ("shift", "audio_shift"):
+    for k, lo, hi in (("shift", 0.01, 100), ("audio_shift", 0.01, 100), ("eta", 0, 10), ("s_noise", 0, 100), ("pin_hold", 0, 1), ("pin_hold_sound", 0, 1)):
         if own.get(k) is not None:
-            o[k] = read_number(own[k], f"{where}: {k.replace('_', ' ')}", 0.01, 100)
+            o[k] = read_number(own[k], f"{where}: {k.replace('_', ' ')}", lo, hi)
     return o or None
+
+
+def own_holds(holds, o):
+    """The take's pin holds (read_holds) with a piece's own pin hold / pin hold sound in their place."""
+    if not o or ("pin_hold" not in o and "pin_hold_sound" not in o):
+        return holds
+    h = dict(holds)
+    for (what, key, base), k in zip(PIN_HOLDS, ("pin_hold", "pin_hold_sound")):
+        if k in o:
+            if o[k] == base:
+                h.pop(key, None)
+            else:
+                h[key] = o[k]
+    return h
 
 
 LORA_SIDES = ("picture", "sound", "words")
@@ -869,6 +884,20 @@ def check_tiled(upscaler, n_pieces, edit):
                          "edit's mask would be lost. Use 3d or 2d")
 
 
+def sampler_own_dials(name):
+    """-> {"eta": its own number, "s_noise": ...}: the two numbers a sampler has, with its own values."""
+    import inspect
+
+    import comfy.k_diffusion.sampling as kd
+    if name == "er_sde":  # eta is the ER-SDE node's; the sampler itself only has s_noise
+        return {"eta": 1.0, "s_noise": 1.0}
+    fn = getattr(kd, f"sample_{name}", None)
+    if fn is None:
+        return {}
+    ps = inspect.signature(fn).parameters
+    return {k: float(ps[k].default) for k in ("eta", "s_noise") if k in ps and isinstance(ps[k].default, (int, float))}
+
+
 def sampler_dials(sampler_name, eta=None, s_noise=None):
     """-> {"eta": x, "s_noise": y}: only what was said and isn't the sampler's own number. Raises, in plain
     words, for a sampler that has no such setting."""
@@ -876,20 +905,8 @@ def sampler_dials(sampler_name, eta=None, s_noise=None):
             if v is not None}
     if not said:
         return {}
-    import inspect
-
-    import comfy.k_diffusion.sampling as kd
     import comfy.samplers
-
-    def own_of(name):
-        if name == "er_sde":  # eta is the ER-SDE node's; the sampler itself only has s_noise
-            return {"eta": 1.0, "s_noise": 1.0}
-        fn = getattr(kd, f"sample_{name}", None)
-        if fn is None:
-            return {}
-        ps = inspect.signature(fn).parameters
-        return {k: float(ps[k].default) for k in ("eta", "s_noise") if k in ps and isinstance(ps[k].default, (int, float))}
-
+    own_of = sampler_own_dials
     own = own_of(sampler_name)
     for k in said:
         if k not in own:
@@ -2374,6 +2391,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             d = sampler_dials(sn, eta, s_noise)
         except ValueError:   # the film's eta / s noise, on a sampler that has no such number
             d = {}
+        if "eta" in o or "s_noise" in o:   # its own: on a sampler that has them, or refused
+            try:
+                mine = sampler_dials(sn, o.get("eta"), o.get("s_noise"))
+                d = {k: v for k, v in d.items() if k not in o}   # its own, the sampler's own number included, in place of the film's
+                d.update(mine)
+            except ValueError as e:
+                raise ValueError(f"{name(i)}: {e}")
         smp = dialed_sampler(sn, d) if (sn, d) != (sampler_name, dials) else sampler
         up = None
         if upscaler:
@@ -2585,8 +2609,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return out.args
 
     def sample(cond, latent_samples, sig, noise_seed, mask=None):
-        if holds:  # one place: after Add Guide, Image to Video, a keyframe bridge and the RefMod encoder alike
-            cond = node_helpers.conditioning_set_values(cond, holds)
+        hd = own_holds(holds, pieces[cur["i"]]["own"] if cur["i"] is not None else None)
+        if hd:  # one place: after Add Guide, Image to Video, a keyframe bridge and the RefMod encoder alike
+            cond = node_helpers.conditioning_set_values(cond, hd)
         guider = Guider_Basic(model_of(cur["i"]))
         guider.set_conds(cond)
         noise = comfy.sample.prepare_noise(latent_samples, noise_seed)
@@ -2752,8 +2777,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             return sample(cond, big, R(cur["i"])["up"], noise_seed, mask)
         from comfy_extras.nodes_custom_sampler import Noise_RandomNoise
         split, t_par, s_par = tiler
-        if holds:
-            cond = node_helpers.conditioning_set_values(cond, holds)
+        hd = own_holds(holds, pieces[cur["i"]]["own"] if cur["i"] is not None else None)
+        if hd:
+            cond = node_helpers.conditioning_set_values(cond, hd)
         out = split.execute(latent={"samples": big}, conditioning=cond, model=M(cur["i"]), noise=Noise_RandomNoise(noise_seed),
                             sampler=R(cur["i"])["sampler"], sigmas=R(cur["i"])["up"],
                             temporal_split_param=t_par.execute(73, 22, 0.999, "22", 24).args[0],

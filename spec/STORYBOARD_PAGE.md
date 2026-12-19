@@ -595,12 +595,18 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
 **Stage 4, three page-only items (agreed with the owner and built, 12-19).**
 - **A take's run.** The take shown on a shot or flow has "Open its run": its run on the results page, where Load into
   Workflow and Royale from This Take open it in Comfy. This is the way back into the graph; nothing more (the owner).
-- **Compare.** Beside Roll 4: pick one of the block's own settings (steps, sampler, scheduler, shift, audio shift, the
-  strength of each LoRA on it) and the values to try. One run of the block alone, an arm per value, on its seed; viewed
-  on the results page. Each take lands on the block labelled with its value; picking it makes that value the block's
-  own setting. Call: the block's own setting is written as a slot of the run (`steps {z:8}`, the arms `z = 12 | 16`),
-  so an arm reaches a LoRA card's strength and a flow's shots come back from the cache; the results page names such a
-  slot's column by its setting. Every value is checked with the run's own plan check before queueing.
+- **Compare.** Beside Roll 4: one or more of the block's settings, crossed, each with the values to try, and seeds for
+  each. A block's own settings (steps, sampler, scheduler, shift, audio shift, eta and s noise where its sampler has
+  them, pin hold, pin hold sound) and, per LoRA on it, its strength, another file in its place (epochs), how much
+  reaches the picture / sound / words, its blocks; on a shot after the first, keystone; on a flow, how much it holds
+  of each shot; words from the block's words and what to try in their place. One run of the block alone, an arm per
+  combination; viewed on the results page. Each take lands on the block labelled with its values; picking it makes
+  them the block's own (the seed, words and holds as any take puts them back). Calls: each setting is a slot of the
+  run (`steps {z:8}`, an arms line per combination `z = 12; y = 0.7`), so an arm reaches a LoRA card's strength and
+  a flow's shots come back from the cache; the results page names each slot's column by its setting. Every
+  combination is checked with the run's own plan check before queueing; words that would change more of what the
+  block is sent than themselves (a card's name, a spoken line) are refused in the window. The model, text encoder,
+  size, VAEs and upscale stay film-wide (a later "compare the whole film").
 - **Saved cards.** "Save to library" on a card's panel; "From the library" beside a kind's + in the bin, when the
   library has one of that kind. A card goes with its variants and its LoRA cards (a variant saves the card it is a
   variant of; a LoRA card saved alone goes with nothing); not its bars. Loading makes a copy; a name the film has

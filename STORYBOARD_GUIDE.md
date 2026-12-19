@@ -85,6 +85,10 @@ Settings go right after the marker, in lowercase, before the words.
 - `trim 5 12` on a shot with a hard cut on both sides: the film shows it without its first 5 and last 12 frames. Nothing is rendered again
 - `steps 12`, `sampler euler`, `scheduler beta`, `shift 6`, `audio shift 3`: this piece renders with these in place of the node's
 - `lora "zara_v2.safetensors" 0.6`: a LoRA at that strength on this piece only (one the node already has takes this strength; 0 takes it off)
+- `lora "zara_v2.safetensors" 0.6 picture 1 sound 0 words 1`: how much of it reaches the picture, the sound and the words on this piece (0 to 2; 1 = all of it)
+- `lora "zara_v2.safetensors" 0.6 blocks 0-24`: which of H3's 50 blocks it goes onto on this piece (`0-9+40-49` for two stretches; `all`). Blocks or picture / sound / words, not both
+- `eta 0.5`, `s noise 0.9`: the sampler's own two numbers on this piece, where its sampler has them
+- `pin hold 0.95`, `pin hold sound 0.9`: how clean H3 is shown this piece's pinned and reference pictures and sounds (0 to 1)
 
 ## Hard cuts
 A bridge flows one shot into the next. Where you want a cut instead, leave the bridge out, or let it hold one side only.
