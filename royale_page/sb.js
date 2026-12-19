@@ -424,13 +424,16 @@
   const fileKey = (c) => (trimOf(c) ? `${c.file}@${+c.t0 || 0}-${+c.t1 || ""}` : c.file);
   // the sounds and videos as they are used: a card for the text per way of using one ("main.copy", "main.under")
   const masked = (u) => u.use === "swap" && !!u.masked && !!oneLine(u.of);   // remade only around who they replace
+  // the size a video is handed to H3 at, by its short edge: 480p (detail), 360p (motion only), or H3's own (about 768p)
+  const VSIZES = [["480", "480p, for detail"], ["360", "360p, motion only"], ["own", "H3's own size (about 768p)"]];
+  const vidSize = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && ["roll", "whole"].includes(howOf(u)) ? u.size || "480" : null; };
   function fileEntries() {
     const pos = posMap(), out = new Map(), names = new Set();
     for (const u of [...P.uses].sort((x, y) => pos.get(x.a) - pos.get(y.a))) {
       const c = cardOf(u.card); if (!c || !isFile(c) || !c.file) continue;
       const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? +(u.db == null ? -8 : u.db) : null;
       const key = JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? oneLine(u.of) : "",
-                                  how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0]);
+                                  how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, vidSize(u)]);
       if (!out.has(key)) {
         let nm = `${c.name}.${u.use}`, k = 1; while (names.has(nm)) nm = `${c.name}.${u.use}${++k}`; names.add(nm);
         out.set(key, { name: nm, card: c, how, lines, snd, db, uses: [], like: u });
@@ -495,6 +498,7 @@
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
       head.push(`${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : ""}`);
       if (kind === "video" && masked(e.like)) head.push(`  mask: ${oneLine(e.like.of)}`);
+      if (kind === "video" && vidSize(e.like) && vidSize(e.like) !== "own") head.push(`  size: ${vidSize(e.like)}p`);
       if (kind === "video" && e.how === "guide") head.push(`  guide: ${e.like.guide || "edges, people free"}`);
       for (const x of L.is) head.push(`  is: ${wrapNames(x, e.card)}`);
       for (const x of L.keep) head.push(`  keep: ${wrapNames(x, e.card)}`);
@@ -1565,6 +1569,7 @@
       u.use = v;
     };
     out.push(lab("On these shots it is for"), pick(USES[c.kind].filter(([k]) => c.kind !== "video" || u.a[0] === "s" || k === "own").map(([k, t]) => [k, t]), u.use, change));
+    if (vidSize(u)) out.push(lab("Size H3 is handed"), pick(VSIZES, vidSize(u), (v) => { u.size = v; }));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "sm " + (warn ? "warn" : "dim"), style: "margin-top:6px", text });
     const job = () => pick([["", "nothing"], ...JOBS.map((j) => [j, j]), ["video editing + audio reuse", "video editing + audio reuse"]], u.job || "", (v) => { u.job = v; });
@@ -2119,6 +2124,7 @@
           const singers = (c.sung || []).map(([n]) => (byName.get(n) || {}).id).filter(Boolean);
           ways.set(name, { card, how: c.kind === "song" ? "copy" : "", params: mine ? { ...same, ...(c.sung ? { who: singers } : {}) } : c.sung ? { use: "copy", who: singers }
             : { use: "own", is: c.desc || "", keep: c.keep || "", job: c.job || "", sum: c.sum || "", amb: c.amb || "", how: c.kind === "song" ? "copy" : "whole", sound: /audio reuse/.test(c.job || "") } });
+          if (kind === "video") ways.get(name).params.size = c.size ? String(c.size) : "own";   // no size line: H3's own
           byNo.set((kind === "video" ? "video " : "audio ") + (kind === "video" ? c.video : c.audio), name);
           continue;
         }

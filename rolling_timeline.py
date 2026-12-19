@@ -116,6 +116,8 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     # {"video", "origin", "n", "track"}: this piece is an edit of its stretch of a loader video, what
                     # "track" names (followed by SAM3) made again and the rest put back
                     "pedit": p.get("edit"),
+                    # {loader video index: short edge}: the videos this piece hands H3 at a size of their own
+                    "vsize": {int(k): int(v) for k, v in (p.get("vsize") or {}).items()} or None,
                     # the last piece only: a bridge from the last shot back into shot 1, so the film loops
                     "loop": bool(p.get("loop")) and i == len(raw) - 1 and kind == "bridge",
                     # a shot only: [frames cut from its start, from its end] after rendering, in the film only
@@ -1956,6 +1958,28 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             return v, _tensor_id(v)
         return kept(vkey(j) + ("canvas",), make)
 
+    def sized(j, short):
+        """Loader video j with its short edge at `short` (rounded to 32 as H3's node rounds a reference video; never
+        enlarged past the size the node would give it): (frames, fingerprint)."""
+        def make():
+            v = canvas(j)[0]
+            vh, vw = int(v.shape[1]), int(v.shape[2])
+            if min(vh, vw) <= short:
+                return canvas(j)
+            ch, cw = (short, vw * short / vh) if vh <= vw else (vh * short / vw, short)
+            ch, cw = max(32, round(ch / 32) * 32), max(32, round(cw / 32) * 32)
+            src = refs["videos"][j]
+            dev = comfy.model_management.get_torch_device()
+            v = torch.cat([torch.nn.functional.interpolate(src[k:k + 8, ..., :3].to(dev).movedim(-1, 1).float(), size=(ch, cw), mode="area")
+                           .clamp(0, 1).movedim(1, -1).cpu() for k in range(0, src.shape[0], 8)])
+            return v, _tensor_id(v)
+        return kept(vkey(j) + ("sized", short), make)
+
+    def handed(p, v):
+        """Loader video v as piece p hands it to H3: at its own size if it has one, else as loaded."""
+        short = (p.get("vsize") or {}).get(v)
+        return sized(v, short)[0] if short else None
+
     def shaped(j):
         """Loader video j at that size, cut about its centre to the take's shape: (frames, fingerprint)."""
         def make():
@@ -2221,6 +2245,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             row += f" | audio {n} rolls along: its stretch from {ts(off)}"
         for j, off in sorted((p.get("vrolled") or {}).items()):
             row += f" | video {j + 1} runs along: its stretch from its frame {off}"
+        for j, n in sorted((p.get("vsize") or {}).items()):
+            row += f" | video {j + 1} handed at {n}p"
         if p.get("guide"):
             row += f" | steered by its stretch of video {p['guide']['n']} ({p['guide']['how']}, strength {p['guide']['strength']:g})"
         if p.get("pedit"):
@@ -2414,6 +2440,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             lo += ["roll", [[j, off] for j, (_, off, _) in sorted(p["rolled"].items())]]
         if p.get("vrolled"):   # which stretch of a loader video running along this piece is handed
             lo += ["vroll", sorted([j, off] for j, off in p["vrolled"].items())]
+        if p.get("vsize"):   # the size it hands a loader video at
+            lo += ["vsize", sorted([j, n] for j, n in p["vsize"].items() if j in p["refs"][0])]
         if p.get("guide"):   # its own structure guide: the stretch it is steered by, and how hard
             lo += ["guide", LOCK_PATCH, [guide_video(p["guide"])[1], p["guide"]["off"], p["render"]], p["guide"]["how"], p["guide"]["strength"]]
         if cond_tag:
@@ -2502,7 +2530,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # the loader's come first, whole; then the reference video's stretch and the node's own sounds
         rv, rt, rs = p["refs"]
         vr = p.get("vrolled") or {}
-        videos = [stretch(canvas(v)[0], vr[v], p["render"]) if v in vr else refs["videos"][v] for v in rv] + ([video] if video is not None else [])
+        videos = [stretch(handed(p, v) if handed(p, v) is not None else canvas(v)[0], vr[v], p["render"]) if v in vr else
+                  handed(p, v) if handed(p, v) is not None else refs["videos"][v] for v in rv] + ([video] if video is not None else [])
         tracks = [(snd_stretch(refs["tracks"][v], vr[v], p["render"]) if v in vr else refs["tracks"][v]) if v in rt else None
                   for v in rv] + ([track] if video is not None else [])
         voices = [p["rolled"][j][0] if j in p["rolled"] else refs["sounds"][j] for j in rs] + voices

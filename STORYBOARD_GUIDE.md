@@ -79,6 +79,7 @@ Settings go right after the marker, in lowercase, before the words.
 - `roll video 2` on a shot: from this shot on, each piece is handed its own stretch of the loader's video 2 (counted from this shot's first frame), not the whole video. `-video 2` stops it
 - `guide video 2 0.8` on a shot: from this shot on, video 2 steers each piece's layout and camera by its own stretch, at that strength (1 when left out). Under a video card, `guide: edges, people free` (the default: its edges with the people in it left out), `guide: edges`, or `guide: as is` (a video that is already a guide: edges, depth or a pose). `-video 2` stops it
 - `edit video 2` on a shot: from this shot on, each piece is its stretch of video 2 remade only where the card's `mask:` line says (`mask: the man in the pirate hat`, followed through the video); the rest of each frame is the video's own. With a card: `edit clip`
+- `size: 480p` under a video card: H3 is handed that video with its short edge at 480 (360p when only its motion matters). Left off: H3's own size, about 768p
 - `continue video 2 22` on a shot: the shot opens on the last 22 frames of video 2 (5, 22, 39 ...) and goes on from there. With a card: `continue prev 22`
 - `loop` on a last bridge (`~` after the last shot): it arrives back at the first shot, so the film plays round and round. The file ends where shot 1 begins
 - `trim 5 12` on a shot with a hard cut on both sides: the film shows it without its first 5 and last 12 frames. Nothing is rendered again

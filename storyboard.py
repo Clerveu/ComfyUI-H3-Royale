@@ -195,6 +195,7 @@ KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
 VOICE_LINE = re.compile(r"(?i)^\s*voice\s*:\s*audio\s+(\d+)\s*(?:,\s*(.*))?$")
+SIZE_LINE = re.compile(r"(?i)^\s*size\s*:\s*(\d+)p\s*$")   # under a video card: the size it is handed to H3 at (its short edge)
 MASK_LINE = re.compile(r"(?i)^\s*mask\s*:\s*(.*)$")     # under a video card: who an edit of it makes again, tracked
 GUIDE_LINE = re.compile(r"(?i)^\s*guide\s*:\s*(as is|edges|edges, people free)\s*$")   # under a video card: what it steers by
 LORA_LINE = re.compile(r"(?i)^\s*lora\s*:\s*(.+?)(?:\s*,\s*([+-]?\d+(?:\.\d+)?))?\s*$")   # under a card: a LoRA that rides with it
@@ -257,7 +258,7 @@ def parse(text):
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
-                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "guide": "edges, people free"}
+                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "guide": "edges, people free", "size": None}
             last = "desc"
             if kind in WORDS:
                 cur["desc"] = rest
@@ -286,6 +287,10 @@ def parse(text):
             # a file card's lines add up; a person's, place's or thing's second one counts
             said = m.group(1).strip()
             cur["desc"], last = (cur["desc"] + "\n" + said).strip() if cur["kind"] in FILES else said, "desc"
+            continue
+        m = SIZE_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "video":
+            cur["size"] = int(m.group(1))
             continue
         m = MASK_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "video":
@@ -1351,6 +1356,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 raise ValueError(f"{where}: copy audio {n_copy}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
             out["copy"] = ({"audio": n_copy, "from": "take"} if copying[1] == "take" else
                            {"audio": n_copy, "from": "shot", "origin": copying[1]})
+        my_sizes = {n - 1: vcard[n]["size"] for n in my_videos if (vcard.get(n) or {}).get("size")}
+        if my_sizes:   # {loader video index: short edge}: handed to H3 at that size
+            out["vsize"] = my_sizes
         my_vrolls = [[n - 1, o, n] for n, o in sorted(vrolling.items()) if n in my_videos]
         if my_vrolls:   # [loader video index, the index of the shot it started on, its number]
             out["vroll"] = my_vrolls
