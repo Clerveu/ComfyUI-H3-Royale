@@ -821,7 +821,10 @@ function runDims() {
     }
   }
   const sk = [...new Set(A.flatMap((a) => Object.keys(a.settings.slots || {})))].sort();
-  for (const k of sk) { const val = (a) => (a.settings.slots || {})[k] ?? null; add("w:" + k, `words {${k}}`, val); }
+  // a slot that stands for a block's own setting in the storyboard (steps {z:8}, lora "file" {z:0.8}) is named by that setting
+  const slotName = (k) => { const m = new RegExp(`(?:^|\\s)(steps|sampler|scheduler|audio shift|shift|lora\\s+(?:"([^"]+)"|(\\S+)))\\s+\\{${k}[:}]`, "m").exec(man.storyboard || "");
+    return !m ? `words {${k}}` : m[1].startsWith("lora") ? "LoRA " + (m[2] || m[3]).split(/[\\/]/).pop().replace(/\.safetensors$/, "") : m[1]; };
+  for (const k of sk) { const val = (a) => (a.settings.slots || {})[k] ?? null; add("w:" + k, slotName(k), val); }
   return (man._dims = out);
 }
 // the settings that differ, as the choices for across and down; settings that always change together are one choice

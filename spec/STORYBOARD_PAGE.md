@@ -523,7 +523,7 @@ Things the page will need that are not being worked on now. Added to as they com
                             the footage lane, a film that loops, trimming a finished shot.
                             The page only: the queue, getting the film out, pictures from Comfy's folders (those three done
                             12-17: Queue and Stop for this film's job only; Export; From Comfy's folders, Use this frame), the way back into
-                            the graph, saved cards and libraries, comparing settings from the page. In order of friction
+                            the graph, saved cards and libraries, comparing settings from the page (those three done 12-19, below). In order of friction
 5  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
                             standard here first
 last  the music video page  rebuilt around this one, only after 5 (the owner, 12-17: stretch polish at the very end; it should
@@ -592,6 +592,21 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
   together again, and that take keeps its trim (picking an older take puts its trim back). Text: `trim 5 12`.
   Rendered: shot 1 trimmed 5 and 12, then 17 and 0: the second pass rendered nothing.
 
+**Stage 4, three page-only items (agreed with the owner and built, 12-19).**
+- **A take's run.** The take shown on a shot or flow has "Open its run": its run on the results page, where Load into
+  Workflow and Royale from This Take open it in Comfy. This is the way back into the graph; nothing more (the owner).
+- **Compare.** Beside Roll 4: pick one of the block's own settings (steps, sampler, scheduler, shift, audio shift, the
+  strength of each LoRA on it) and the values to try. One run of the block alone, an arm per value, on its seed; viewed
+  on the results page. Each take lands on the block labelled with its value; picking it makes that value the block's
+  own setting. Call: the block's own setting is written as a slot of the run (`steps {z:8}`, the arms `z = 12 | 16`),
+  so an arm reaches a LoRA card's strength and a flow's shots come back from the cache; the results page names such a
+  slot's column by its setting. Every value is checked with the run's own plan check before queueing.
+- **Saved cards.** "Save to library" on a card's panel; "From the library" beside a kind's + in the bin, when the
+  library has one of that kind. A card goes with its variants and its LoRA cards (a variant saves the card it is a
+  variant of; a LoRA card saved alone goes with nothing); not its bars. Loading makes a copy; a name the film has
+  becomes the next free one. One library for every film, `h3_royale_cards.json` beside the templates; paths, not copies.
+  Sharing a library with other people: not this round (the owner).
+
 **The timeline shows each block as long as it is on screen, by whose words made each frame (decided with the owner
 and built, 12-17).** A first build drew a flow from where its render starts; the frames it holds of the shot before
 are that shot's own, made from that shot's words and only decoded again by the flow, so that drew shot 1's content as
@@ -622,7 +637,7 @@ to combinations a run refuses; not in this round.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15. Built 12-18.
 
 **From section 15's second wave, not started**
-- Comparing settings side by side from the page.
+- Comparing settings side by side from the page. Built 12-19 (Compare, one setting at a time).
 - The music video page rebuilt around this one: last of all, after the page's polish (the owner, 12-17).
 
 **Found in use, not built**
@@ -638,11 +653,11 @@ to combinations a run refuses; not in this round.
 - Pictures already on the machine: choose from Comfy's input and output folders, not only upload; send a finished frame of one shot to a card or to the next shot's first frame. Built 12-17 (sounds and videos too).
 - Draft then finish: work small and fast, then one button to run the upscale pass over the takes that were picked.
 - Getting the film out: save or download the finished file under the film's name, and each block's take as its own clip. Built 12-17: Export (output/h3_storyboard/<film>).
-- The way back into the graph: open a shot or the film as a workflow in Comfy, for anyone who wants to wire something the page doesn't offer.
+- The way back into the graph: open a shot or the film as a workflow in Comfy, for anyone who wants to wire something the page doesn't offer. Built 12-19 as a take's link to its run.
 - The queue: see what is waiting in Comfy, and cancel only this film's job. Built 12-17.
 
 **Idea pile** (the owner's, not weighed yet)
-- Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused.
+- Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused. Built 12-19.
 - A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
 - Libraries: with the two above, people build and share collections of camera movements and looks.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).

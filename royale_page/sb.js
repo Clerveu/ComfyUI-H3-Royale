@@ -595,9 +595,12 @@
   const OWN_SET = [["steps", "steps"], ["sampler", "sampler"], ["scheduler", "scheduler"], ["shift", "shift"], ["audio_shift", "audio shift"]];
   const said = (v) => v != null && v !== "";
   const hasOwn = (b) => !!b.own && (OWN_SET.some(([k]) => said(b.own[k])) || Object.values(b.own.loras || {}).some(said));
+  let cmpSlot = null;   // while a comparison is written out: { b, key, file, tok }, that block's setting given as the run's slot
   function ownTokens(b) {
-    const o = b.own || {}, t = OWN_SET.filter(([k]) => said(o[k])).map(([k, w]) => `${w} ${o[k]}`);
-    for (const [f, v] of Object.entries(o.loras || {})) if (said(v)) t.push(`lora "${f}" ${+v}`);
+    const o = Object.assign({}, b.own || {}), c = cmpSlot && cmpSlot.b === b ? cmpSlot : null;
+    if (c && c.file) o.loras = Object.assign({}, o.loras || {}, { [c.file]: c.tok }); else if (c) o[c.key] = c.tok;
+    const t = OWN_SET.filter(([k]) => said(o[k])).map(([k, w]) => `${w} ${o[k]}`);
+    for (const [f, v] of Object.entries(o.loras || {})) if (said(v)) t.push(`lora "${f}" ${c && c.file === f ? v : +v}`);
     return t;
   }
   // the LoRAs a block is rendered with, and the strength each has there before its own settings: the film's that are
@@ -816,7 +819,9 @@
   function drawBin() {
     const bin = $("#bin"); bin.textContent = "";
     for (const [kind, title] of KINDS) {
-      bin.append(el("div", { class: "binhead" }, el("span", { text: title }), el("button", { text: "+", title: "Add", onclick: () => addCard(kind) })));
+      bin.append(el("div", { class: "binhead" }, el("span", { text: title }),
+        Object.values(lib).some((e) => e.kind === kind) ? el("button", { text: "From the library", title: `Load a saved one into this film`, onclick: () => libDialog(kind, title) }) : null,
+        el("button", { text: "+", title: "Add", onclick: () => addCard(kind) })));
       for (const c of orderedCards().filter((c) => c.kind === kind)) {
         const pic = (c.pics || [])[0] || (c.of && (cardOf(c.of).pics || [])[0]);
         const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there" },
@@ -840,6 +845,68 @@
       P.cards.push(c); sel = { type: "card", ids: [c.id] };
     });
     const nm = $("#insp input[data-k=name]"); if (nm) { nm.focus(); nm.select(); }
+  }
+  // ---- the library: cards kept outside any film, for every film on this Comfy (beside the saved settings). A card
+  // goes with its variants and the LoRA cards that go with it; loading makes a copy in the film
+  const LIB_FILE = "h3_royale_cards.json";
+  let lib = {};   // "kind:name" -> { kind, name, saved, cards: [the card first, then its variants and LoRA cards] }
+  async function readLib() {
+    try { const r = await fetch(`/api/userdata/${LIB_FILE}`, { cache: "no-store" }); lib = r.ok ? (await r.json()).cards || {} : {}; } catch (e) { lib = {}; }
+    return lib;
+  }
+  const writeLib = (all) => getJSON(`/api/userdata/${LIB_FILE}?overwrite=true`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards: all }, null, 1) });
+  const copyOf = (x) => JSON.parse(JSON.stringify(x));
+  function bundleOf(c) {   // a LoRA card saved by itself goes with nothing; a variant is saved as the card it is a variant of
+    if (isLora(c)) return [Object.assign(copyOf(c), { follows: null })];
+    const root = baseOf(c), vs = P.cards.filter((v) => v.of === root.id), ids = new Set([root.id, ...vs.map((v) => v.id)]);
+    return [root, ...vs, ...P.cards.filter((x) => isLora(x) && ids.has(x.follows))].map(copyOf);
+  }
+  async function saveToLib(c) {
+    const cards = bundleOf(c), root = cards[0], key = `${root.kind}:${root.name}`, title = (KINDS.find((k) => k[0] === root.kind) || [])[1];
+    const all = await readLib();
+    if (all[key] && !await ask(`The library's ${title} already have one called “${root.name}”. Replace it?`, { yes: "Replace" })) return;
+    all[key] = { kind: root.kind, name: root.name, saved: Date.now(), cards };
+    try { await writeLib(all); lib = all; say(`${root.name} is in the library.`); } catch (e) { say("Couldn't save it to the library: " + e.message, true); }
+    drawBin();
+  }
+  function loadFromLib(e) {   // a copy, with new ids; a name the film already has becomes the next free one
+    const ids = new Map(e.cards.map((x) => [x.id, uid()]));
+    edit(() => {
+      for (const x of e.cards) {
+        const c = Object.assign(copyOf(x), { id: ids.get(x.id), of: x.of ? ids.get(x.of) || null : null });
+        if (isLora(c)) c.follows = x.follows ? ids.get(x.follows) || null : null;
+        if (!c.of && P.cards.some((y) => y.name === c.name && !y.of)) {
+          const base = c.name.replace(/[0-9]+$/, "").length >= 2 ? c.name.replace(/[0-9]+$/, "") : c.name; let n = 2;
+          while (P.cards.some((y) => y.name === base + n && !y.of)) n++;
+          c.name = base + n;
+        }
+        P.cards.push(c);
+      }
+      sel = { type: "card", ids: [ids.get(e.cards[0].id)] };
+    });
+    say(`${cardOf(ids.get(e.cards[0].id)).name} is in this film's bin.`);
+  }
+  async function libDialog(kind, title) {
+    await readLib();
+    const items = Object.entries(lib).filter(([, e]) => e.kind === kind).sort((a, b) => a[1].name.localeCompare(b[1].name));
+    const rows = items.map(([key, e]) => {
+      const r = e.cards[0], pic = (r.pics || [])[0], vs = e.cards.filter((x) => x.of).length, ls = e.cards.slice(1).filter(isLora).map((x) => x.name);
+      const with_ = [vs ? `${vs} variant${vs > 1 ? "s" : ""}` : "", ...ls.map((n) => `LoRA ${n}`)].filter(Boolean).join(", ");
+      const d = el("div", { class: "row sm", style: "gap:8px;margin-top:6px;cursor:pointer", title: "Load it into this film" },
+        pic ? el("img", { src: viewURL(pic), style: "width:54px;height:36px;object-fit:cover;border-radius:3px" }) : el("span", { style: "width:54px" }),
+        el("span", { class: "grow" }, el("b", { text: e.name }), with_ ? el("span", { class: "dim", text: " · with " + with_ }) : null),
+        el("button", { text: "✕", title: "Remove it from the library", onclick: async (ev) => {
+          ev.stopPropagation();
+          if (!await ask(`Remove “${e.name}” from the library?`, { yes: "Remove" })) return;
+          const all = await readLib(); delete all[key];
+          try { await writeLib(all); lib = all; } catch (er) { say("Couldn't change the library: " + er.message, true); }
+          drawBin(); if (Object.values(lib).some((x) => x.kind === kind)) libDialog(kind, title); else closeDialog();
+        } }));
+      d.onclick = () => { closeDialog(); loadFromLib(e); };
+      return d;
+    });
+    dialog(el("h2", { text: `${title}: from the library` }), ...(rows.length ? rows : [el("div", { class: "dim sm", text: "None saved yet." })]),
+      el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
   }
   const follows = (cardId) => { const c = cardOf(cardId); return c && isLora(c) && c.follows ? cardOf(c.follows) : null; };
   const followSay = (t) => say(`It goes with ${cardName(t)}. To drag it onto shots, set its Goes with to its own bars.`);
@@ -1284,16 +1351,21 @@
   }
   function takesRow(ref) {
     const ts = takesOf(ref), row = el("div", { class: "takes" });
-    ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
+    ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: t.label ? `${k + 1} · ${t.label}` : String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
       onclick: () => edit(() => {
         P.picks[ref] = t.id; const b = blockOf(ref); if (!t.snap) return;
         const { on, skip, v, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit
         const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text });
+        if (t.set) setOwn(b, t.set.key, t.set.file, t.set.value);   // a compared take: its value becomes the block's own
       }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
     row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Render 4 new takes", onclick: () => rollTakes(ref, 4) }));
+    const loopFlow = ref === jref(P.shots[P.shots.length - 1]);
+    row.append(el("button", { text: "Compare", disabled: !!job || loopFlow, title: loopFlow ? "The flow back into shot 1 renders with the whole film" : "Render this block once for each value of one setting, on its seed", onclick: () => compareDialog(ref) }));
     if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
+    const t = picked(ref);
+    if (t && t.run) row.append(el("a", { class: "sm", href: `/h3royale?run=${t.run}`, target: "_blank", text: "Open its run", title: "This take's run on the results page" }));
     return row;
   }
   function dropTake(ref) {
@@ -1493,7 +1565,8 @@
       }
       if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
     }
-    box.append(el("div", { class: "row", style: "margin-top:16px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
+    box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } }),
+      el("button", { text: "Save to library", title: c.of ? `Saves ${cardOf(c.of).name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) })));
   }
   // a block's own settings: empty = the film's. Filled in once the box's own lists are in
   function ownBox(b, ref, isShot) {
@@ -1522,6 +1595,70 @@
       }
     });
     return wrap;
+  }
+  // one of a block's own settings set to a value (a LoRA's strength, with file)
+  function setOwn(b, key, file, value) {
+    b.own = b.own || {};
+    if (file) b.own.loras = Object.assign({}, b.own.loras || {}, { [file]: value }); else b.own[key] = value;
+  }
+  // Compare: the block rendered once per value of one of its own settings, on its seed, as one run of the block alone
+  async function compareDialog(ref) {
+    const pn = await panelInfo(), b = blockOf(ref), S = P.settings, f = (k) => pn.fields.find((x) => x.key === k) || {};
+    const film = { steps: S.steps ?? f("steps").default, sampler: S.sampler_name ?? f("sampler_name").default, scheduler: S.scheduler ?? f("scheduler").default,
+                   shift: S.shift ?? f("shift").default, audio_shift: S.audio_shift ?? f("audio_shift").default };
+    const o = b.own || {}, now = (k) => (said(o[k]) ? o[k] : film[k]);
+    const list = [{ key: "steps", label: "steps", lo: 1, hi: 200, int: true, cur: now("steps") }, { key: "sampler", label: "sampler", opts: f("sampler_name").opts || [], cur: now("sampler") },
+                  { key: "scheduler", label: "scheduler", opts: f("scheduler").opts || [], cur: now("scheduler") },
+                  { key: "shift", label: "shift", lo: 0.01, hi: 100, cur: now("shift") }, { key: "audio_shift", label: "audio shift", lo: 0.01, hi: 100, cur: now("audio_shift") }];
+    for (const [fl, { s }] of lorasOn(ref)) list.push({ key: "lora", file: fl, label: "LoRA " + fl.split(/[\\/]/).pop().replace(/\.safetensors$/, ""), lo: -4, hi: 4, cur: said((o.loras || {})[fl]) ? +o.loras[fl] : s });
+    const which = el("select", {}, ...list.map((x, k) => el("option", { value: k, text: x.label })));
+    const area = el("div", { style: "margin-top:8px" }), msg = el("div", { class: "sm", style: "margin-top:8px;min-height:1.3em" }), go = el("button", { class: "go", text: "Queue", disabled: true });
+    let values = [];
+    const check = () => {
+      const x = list[+which.value];
+      if (x.opts) values = [...area.querySelectorAll("input:checked")].map((i) => i.value);
+      else {
+        const typed = area.querySelector("input").value.split(/[\s,;|]+/).filter(Boolean), bad = typed.filter((t) => !isFinite(+t) || +t < x.lo || +t > x.hi || (x.int && +t !== Math.round(+t)));
+        values = [...new Set(typed.filter((t) => !bad.includes(t)).map((t) => +t))].map(String);
+        if (bad.length) { msg.className = "sm warn"; msg.textContent = `Not a value ${x.label} takes: ${bad.join(", ")}. It takes ${x.int ? "whole numbers" : "numbers"} from ${x.lo} to ${x.hi}.`; go.disabled = true; go.textContent = "Queue"; return; }
+      }
+      msg.className = "sm dim"; msg.textContent = values.length < 2 ? "Give two values or more." : "";
+      go.disabled = values.length < 2 || !!job; go.textContent = values.length >= 2 ? `Queue ${values.length} takes` : "Queue";
+    };
+    const fill = () => {
+      const x = list[+which.value]; area.textContent = "";
+      if (x.opts) {
+        area.append(el("div", { class: "sm dim", text: `Tick the ones to try. This block's now: ${x.cur}.` }),
+          el("div", { style: "max-height:220px;overflow:auto;margin-top:4px;columns:2" }, ...x.opts.map((v) => { const i = el("input", { type: "checkbox", value: v }); if (v === x.cur) i.checked = true; i.onchange = check; return el("label", { class: "sm", style: "display:block" }, i, " " + v); })));
+      } else {
+        const i = el("input", { type: "text", style: "width:100%", placeholder: x.int ? "8, 12, 16" : x.file ? "0.6, 0.8, 1" : "3, 6, 12" });
+        i.value = String(x.cur); i.oninput = check;
+        area.append(el("div", { class: "sm dim", text: `Type the values to try, separated by commas. This block's now: ${x.cur}.` }), i);
+      }
+      check();
+    };
+    which.onchange = fill;
+    go.onclick = async () => {
+      const x = list[+which.value], vals = values.slice(), sg = [];
+      go.disabled = true; msg.className = "sm dim"; msg.textContent = "Checking each value…";
+      const was = b.own === undefined ? undefined : JSON.stringify(b.own);
+      let refused = null;
+      try {   // what the block would be rendered from with each value: its takes are signed by it, and a value a run refuses isn't queued
+        for (const v of vals) {
+          setOwn(b, x.key, x.file, x.opts ? v : +v);
+          await replanNow();
+          if (plan.error) { refused = `${x.label} ${v}: ${plan.error}`; break; }
+          sg.push(sigs.get(ref));
+        }
+      } finally { if (was === undefined) delete b.own; else b.own = JSON.parse(was); await replanNow(); }
+      if (refused) { msg.className = "sm warn"; msg.textContent = refused; go.disabled = false; return; }
+      closeDialog();
+      render(ref, { key: x.key, file: x.file || null, label: x.label, values: vals.map((v) => (x.opts ? v : +v)), sigs: sg });
+    };
+    dialog(el("h2", { text: `Compare: ${namesOf(plan.refs)[plan.refs.indexOf(ref)] || "this block"}` }),
+      el("div", { class: "row sm", style: "gap:8px" }, el("span", { text: "Pick the setting to compare" }), which), area, msg,
+      el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog }), go));
+    fill();
   }
   // a LoRA card: its file, strength, how much reaches each side or which blocks, and where it is on
   function loraPanel(c) {
@@ -1924,7 +2061,7 @@
   }
 
   // ---------------------------------------------------------------- rendering
-  async function render(ref) {
+  async function render(ref, cmp) {
     if (job) return;
     await saveNow(); await replanNow();
     if (plan.error) { say(plan.error, true); return; }
@@ -1939,8 +2076,15 @@
       if (needsFirst && i > 0) opt.only = new Set(along ? Array.from({ length: upto + 1 }, (_, k) => k) : ref[0] === "s" ? [0, i] : [0, i, i + 1]);
       else opt.solo = ref;
     }
-    const C = compile(opt);
-    const S = Object.assign({}, P.settings, { name: P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: "", mode: "run", shots: 1, same_seed: false });
+    let C = compile(opt), arms = "", name = P.name || "Storyboard";
+    if (cmp) {   // one run of the block alone, an arm per value: its own setting is a slot of the run, the first value the baseline's
+      const used = C.prompt + C.storyboard, slot = "zyxwvutsrqponmlkjihgfedcba".split("").find((l) => !new RegExp(`\\{${l}[:}]`).test(used));
+      cmpSlot = { b: blockOf(ref), key: cmp.key, file: cmp.file, tok: `{${slot}:${cmp.values[0]}}` };
+      try { C = compile(opt); } finally { cmpSlot = null; }
+      arms = `${slot} = ${cmp.values.slice(1).join(" | ")}`;
+      name = `${name} · ${namesOf(plan.refs)[plan.refs.indexOf(ref)]} · ${cmp.label}`;
+    }
+    const S = Object.assign({}, P.settings, { name, seed: 1, seeds_per_arm: 1, arms, mode: "run", shots: 1, same_seed: false });
     const words = { prompt: C.prompt, storyboard: C.storyboard };
     const G = {
       "10": { class_type: "H3RoyaleWords", inputs: { words } },
@@ -1953,7 +2097,7 @@
     try { pid = (await post("/prompt", { prompt: G, extra_data: { extra_pnginfo: { workflow: canvas } } })).prompt_id; }
     catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
     const want = ref ? (ref[0] === "j" ? [C.refs[C.refs.indexOf(ref) - 1], ref, C.refs[C.refs.indexOf(ref) + 1]] : [ref]) : C.refs;
-    job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, film: filmSig(),
+    job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, film: filmSig(), cmp: cmp ? Object.assign({ ref }, cmp) : null,
             busy: new Set(want.filter((r) => r && (r === ref || stateOf(r) !== "ok"))),
             snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { v: 2, seed: b.seed, frames: b.frames, len: b.len, on: onScreen(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : { trim: b.trim || null }) }]; })) };
     say("In Comfy's queue…");
@@ -2059,12 +2203,13 @@
         const resp = await fetch(`/h3royale/run/${j.run}/royale.json`, { cache: "no-store" }), said = Date.parse(resp.headers.get("Date") || "");
         if (said) skew = said / 1000 + 0.5 - Date.now() / 1000;
         const man = j.man = await resp.json();
-        const take = ((man.arms || [])[0] || { takes: [] }).takes[0] || {}, ps = (take.progress || {}).pieces || [];
+        const all = (man.arms || []).map((a) => (a.takes || [])[0]).filter(Boolean), take = all.find((t) => t.status === "rendering") || all[0] || {}, ps = (take.progress || {}).pieces || [];
         const now = ps.find((p) => p.lo === "rendering" || p.hi === "rendering");
         const left = ps.filter((p) => p.lo === "waiting").length;
         if (ps.length) {
           j.busy = new Set(ps.filter((p) => p.lo === "waiting" || p.lo === "rendering").map((p) => j.refs[j.names.indexOf(p.name)]).filter(Boolean));
-          say(now ? `Rendering ${now.name}` + (left ? `, ${left} more to go` : "") : left ? "Getting ready…" : "Putting it together…");
+          const of = j.cmp && all.length > 1 ? ` (${all.indexOf(take) + 1} of ${all.length})` : "";
+          say(now ? `Rendering ${now.name}${of}` + (left ? `, ${left} more to go` : "") : left ? "Getting ready…" : "Putting it together…");
           drawStates();
         }
       }
@@ -2091,8 +2236,33 @@
     const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || "");
     if (!m) return done(st(text) || "The run ended without a result.", true);
     function st(t) { return (t || "").trim().split("\n")[0].slice(0, 300); }
-    let take;
-    try { const man = await getJSON(`/h3royale/run/${m[1]}/royale.json`); take = man.arms[0].takes[0]; } catch (e) { return done("The run finished, but its record couldn't be read: " + e.message, true); }
+    let take, man;
+    try { man = await getJSON(`/h3royale/run/${m[1]}/royale.json`); take = man.arms[0].takes[0]; } catch (e) { return done("The run finished, but its record couldn't be read: " + e.message, true); }
+    const keep = async (ref, tk, p, sig, extra) => {
+      const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: tk.file, start: p.start + ((j.snaps.get(ref) || {}).skip || 0), frames: Math.min(p.frames, (j.snaps.get(ref) || {}).on || p.frames), cache: p.cache || [] });
+      const t = Object.assign({ id: uid(), file: r.file, sig, at: Date.now(), snap: j.snaps.get(ref), run: m[1] }, extra || {});
+      takesOf(ref).push(t); return t;
+    };
+    if (j.cmp) {   // one take of the block per arm, labelled with its value; the blocks beside it as an ordinary render keeps them
+      const c = j.cmp, gone = [];
+      let made = 0;
+      for (const [i, a] of (man.arms || []).entries()) {
+        const tk = (a.takes || [])[0], v = c.values[i];
+        if (!tk || tk.status !== "done") { gone.push(`${c.label} ${v}`); continue; }
+        for (const p of tk.pieces || []) {
+          const ref = j.refs[j.names.indexOf(p.name)]; if (!ref || !blockOf(ref)) continue;
+          try {
+            if (ref === c.ref) {
+              const label = `${c.label} ${v}`, have = takesOf(ref).find((t) => t.sig === c.sigs[i]);
+              if (have) { have.label = label; have.set = { key: c.key, file: c.file, value: v }; have.run = m[1]; }
+              else { await keep(ref, tk, p, c.sigs[i], { label, set: { key: c.key, file: c.file, value: v } }); made++; }
+            } else if (i === 0 && !takesOf(ref).some((t) => t.sig === j.sigs.get(ref))) P.picks[ref] = (await keep(ref, tk, p, j.sigs.get(ref))).id;
+          } catch (e) { return done("Rendered, but a take couldn't be kept: " + e.message, true); }
+        }
+      }
+      const now = takesOf(c.ref).find((t) => t.sig === sigs.get(c.ref)); if (now) P.picks[c.ref] = now.id;
+      return done(`Done: ${made} take${made === 1 ? "" : "s"} to compare, one per value.` + (gone.length ? ` Not rendered: ${gone.join(", ")}.` : ""), !!gone.length);
+    }
     if (take.status !== "done") return done(take.status === "stopped" ? "Stopped." : `The run ${take.status}: ${take.error || ""}`.slice(0, 400), take.status !== "stopped");
     say("Keeping the takes…");
     let made = 0;
@@ -2102,9 +2272,7 @@
       const have = takesOf(ref).find((t) => t.sig === sig);
       if (have) { P.picks[ref] = have.id; continue; }
       try {
-        const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: take.file, start: p.start + ((j.snaps.get(ref) || {}).skip || 0), frames: Math.min(p.frames, (j.snaps.get(ref) || {}).on || p.frames), cache: p.cache || [] });
-        const t = { id: uid(), file: r.file, sig, at: Date.now(), snap: j.snaps.get(ref) };
-        takesOf(ref).push(t); P.picks[ref] = t.id; made++;
+        P.picks[ref] = (await keep(ref, take, p, sig)).id; made++;
       } catch (e) { return done("Rendered, but a take couldn't be kept: " + e.message, true); }
     }
     if (j.full) {
@@ -2445,6 +2613,7 @@
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
+    readLib().then(() => { if (P) drawBin(); });
     const last = localStorage.getItem("h3sb.project");
     if (!(last && await openProject(last))) {
       const list = await listProjects().catch(() => []);
