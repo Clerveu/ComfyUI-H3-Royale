@@ -699,7 +699,13 @@ class _RawReader:
                 raise RuntimeError("ffmpeg failed while writing " + sink.tmp)
             self.raw = sink.path[:-4] + ".raw.mp4"
             os.replace(sink.tmp, self.raw)
-            self.proc = subprocess.Popen([sink.exe, "-v", "error", "-i", self.raw, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            src = self.raw
+            import folder_paths   # TEMPORARY test readout: the edit stage on a test pattern in place of the film
+            t = os.path.join(folder_paths.get_user_directory(), "h3_royale_test_raw.txt")
+            if os.path.isfile(t):
+                src = open(t, encoding="utf-8").read().strip()
+                print(f"[H3 Rolling Timeline] TEST: the edit stage reads {src}")
+            self.proc = subprocess.Popen([sink.exe, "-v", "error", "-i", src, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                          stdout=subprocess.PIPE)
 
     def read(self, a, n):
