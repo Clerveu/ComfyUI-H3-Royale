@@ -262,66 +262,76 @@ class H3RollingRoyale:
         from . import storyboard as storyboard_mod
         for mod in (royale_fields, royale_config, rolling_core, rolling_refmods, rolling_timeline, storyboard_mod, rolling_royale):
             importlib.reload(mod)
-        st = royale_fields.read(settings)
-        if not st["model"]:
-            raise ValueError("no model is picked on the node")
-        # what a job from before 12-12 still carries on the node's old sockets (OLD_WIRES)
-        clip, vae, audio_vae, ref_video, ref_audio, ref_audio_2, source_video, source_mask, control_video = (
-            kw.get(k) for k in OLD_WIRES[:9])
-        old = any(x is not None for x in (ref_video, ref_audio, ref_audio_2, source_video, source_mask, control_video))
-        ref_video, source_video, ref_audio, ref_audio_2, mine = _picked(st, ref_video, source_video, ref_audio, ref_audio_2, old)
-        base = royale_fields.base_of(st)
-        size = base.pop("resolution")
-        if size:   # Custom Resolution on the panel: that width and height, and the shape nearest to it for an arm to start from
-            A = royale_fields.ASPECTS
-            base["exact"], base["mp"] = size, max(0.1, round(size[0] * size[1] / (1024 * 1024), 2))
-            base["aspect"] = min(A, key=lambda k: abs(A[k][0] / A[k][1] - size[0] / size[1]))
-        base["pins"] = storyboard_mod.read_pins(base["pins"])
-        pictures, refs, edit = [kw.get(f"picture_{i}") for i in range(1, 10)], None, None
-        if references is not None:   # the media loader's bundle: its pictures, and its videos and sounds whole
-            pictures, refs = royale_loader.media(references, pictures, (
-                ("ref_video", ref_video), ("ref_audio", ref_audio), ("ref_audio_2", ref_audio_2),
-                ("source_video", source_video), ("control_video", control_video)))
-            edit = royale_loader.edit(references)
-        if edit is not None:   # the clip the loader has marked for editing, and its mask: the Royale's edit, a stretch at a time
-            if source_video is not None or source_mask is not None:
-                raise ValueError(f"the media loader has a clip marked for editing ({edit['name']}) and a source video is "
-                                 "picked on the box as well: a take is built on one video. Clear one of the two")
-            source_video, source_mask = edit["video"], edit["mask"]
-            print(f"[H3 Rolling Royale] editing {edit['name']} from the media loader: {source_video.shape[0]} frames at "
-                  f"{source_video.shape[2]}x{source_video.shape[1]}, read a stretch at a time")
-            if edit["sound"] is not None and ref_audio_2 is None:
-                ref_audio_2, mine[1] = edit["sound"], True
-            if refs and edit["at"] is not None and edit["hide"] != "off" and edit["at"] < len(refs["videos"]):
-                refs["videos"][edit["at"]] = royale_loader.hidden(refs["videos"][edit["at"]], edit)
-        # a picked video's own sound, with nothing said about it, goes with its video (rolling_timeline, "sound").
-        # With both videos picked, source is the source video's: the reference video's sound then isn't used
-        if not old:
-            if mine[1] and base["audio_2"] is None:
-                base["audio_2"] = "source"
-            if mine[0] and base["audio"] is None:
-                base["audio"] = "generate" if mine[1] and base["audio_2"] == "source" else "source"
-            if not mine[0] and mine[1] and base["audio"] not in (None, "generate") and royale_fields.said(st["audio_2"]) is None:
-                base["audio_2"], base["audio"] = base["audio"], None   # a template from when the first free sound took it
-        base["audio"], base["sound"] = rolling_timeline.node_sound(base["audio"], "on" if st["sound"] else "off",
-                                                                   ref_audio is not None)
-        extra = extra if isinstance(extra, dict) else {}
-        if (extra.get("h3royale_base") or {}).get("exact"):  # a run started from a take that had an exact size
-            base["exact"] = [int(x) for x in extra["h3royale_base"]["exact"]]
-        # "base": what a run started from the page was handed beside the job, so Continue can hand it over again
-        job = ({"prompt": job_graph, "node_id": str(node_id), "base": extra.get("h3royale_base") or {}}
-               if job_graph and node_id is not None else None)
-        report, folder = rolling_royale.run_royale(
-            clip, vae, audio_vae, prompt or "", storyboard or "", st["arms"], base, st["shots"], st["seed"],
-            st["frame_labels"], st["mode"], pictures, ref_video=ref_video,
-            ref_audio=ref_audio, ref_audio_2=ref_audio_2, source_video=source_video, source_mask=source_mask,
-            control_video=control_video, job=job, origin=extra.get("h3royale_origin"), mods=mods,
-            refmod_weights=(extra.get("h3royale_base") or {}).get("refmods"),
-            place={"on": bool(st["place"]), "words": st["place_prompt"] or "", "seed": int(st["place_seed"]),
-                   "more": st["more_places"]},
-            run_name=st["name"], canvas=extra.get("workflow"), refs=refs, models=_MODELS,
-            loader_edit={k: edit[k] for k in ("grow", "feather", "invert", "name", "at")} if edit is not None else None)
-        return {"ui": {"text": [report]}, "result": (report, folder)}
+        return royale(prompt, settings, storyboard, references, mods, job_graph, node_id, extra, kw)
+
+
+def royale(prompt, settings, storyboard, references, mods, job_graph, node_id, extra, kw, check=None):
+    """The Royale box's run, after its modules are reloaded. check: the storyboard page's check of a film
+    (royale_server, /h3royale/sb/check): (pictures, refs) in place of the media loader's bundle; the run stops
+    once everything it refuses before rendering is checked, and nothing is reloaded, drawn, written or rendered."""
+    from . import storyboard as storyboard_mod
+    st = royale_fields.read(settings)
+    if not st["model"]:
+        raise ValueError("no model is picked on the node")
+    # what a job from before 12-12 still carries on the node's old sockets (OLD_WIRES)
+    clip, vae, audio_vae, ref_video, ref_audio, ref_audio_2, source_video, source_mask, control_video = (
+        kw.get(k) for k in OLD_WIRES[:9])
+    old = any(x is not None for x in (ref_video, ref_audio, ref_audio_2, source_video, source_mask, control_video))
+    ref_video, source_video, ref_audio, ref_audio_2, mine = _picked(st, ref_video, source_video, ref_audio, ref_audio_2, old)
+    base = royale_fields.base_of(st)
+    size = base.pop("resolution")
+    if size:   # Custom Resolution on the panel: that width and height, and the shape nearest to it for an arm to start from
+        A = royale_fields.ASPECTS
+        base["exact"], base["mp"] = size, max(0.1, round(size[0] * size[1] / (1024 * 1024), 2))
+        base["aspect"] = min(A, key=lambda k: abs(A[k][0] / A[k][1] - size[0] / size[1]))
+    base["pins"] = storyboard_mod.read_pins(base["pins"])
+    pictures, refs, edit = [kw.get(f"picture_{i}") for i in range(1, 10)], None, None
+    if check is not None:
+        pictures, refs = check
+    elif references is not None:   # the media loader's bundle: its pictures, and its videos and sounds whole
+        pictures, refs = royale_loader.media(references, pictures, (
+            ("ref_video", ref_video), ("ref_audio", ref_audio), ("ref_audio_2", ref_audio_2),
+            ("source_video", source_video), ("control_video", control_video)))
+        edit = royale_loader.edit(references)
+    if edit is not None:   # the clip the loader has marked for editing, and its mask: the Royale's edit, a stretch at a time
+        if source_video is not None or source_mask is not None:
+            raise ValueError(f"the media loader has a clip marked for editing ({edit['name']}) and a source video is "
+                             "picked on the box as well: a take is built on one video. Clear one of the two")
+        source_video, source_mask = edit["video"], edit["mask"]
+        print(f"[H3 Rolling Royale] editing {edit['name']} from the media loader: {source_video.shape[0]} frames at "
+              f"{source_video.shape[2]}x{source_video.shape[1]}, read a stretch at a time")
+        if edit["sound"] is not None and ref_audio_2 is None:
+            ref_audio_2, mine[1] = edit["sound"], True
+        if refs and edit["at"] is not None and edit["hide"] != "off" and edit["at"] < len(refs["videos"]):
+            refs["videos"][edit["at"]] = royale_loader.hidden(refs["videos"][edit["at"]], edit)
+    # a picked video's own sound, with nothing said about it, goes with its video (rolling_timeline, "sound").
+    # With both videos picked, source is the source video's: the reference video's sound then isn't used
+    if not old:
+        if mine[1] and base["audio_2"] is None:
+            base["audio_2"] = "source"
+        if mine[0] and base["audio"] is None:
+            base["audio"] = "generate" if mine[1] and base["audio_2"] == "source" else "source"
+        if not mine[0] and mine[1] and base["audio"] not in (None, "generate") and royale_fields.said(st["audio_2"]) is None:
+            base["audio_2"], base["audio"] = base["audio"], None   # a template from when the first free sound took it
+    base["audio"], base["sound"] = rolling_timeline.node_sound(base["audio"], "on" if st["sound"] else "off",
+                                                               ref_audio is not None)
+    extra = extra if isinstance(extra, dict) else {}
+    if (extra.get("h3royale_base") or {}).get("exact"):  # a run started from a take that had an exact size
+        base["exact"] = [int(x) for x in extra["h3royale_base"]["exact"]]
+    # "base": what a run started from the page was handed beside the job, so Continue can hand it over again
+    job = ({"prompt": job_graph, "node_id": str(node_id), "base": extra.get("h3royale_base") or {}}
+           if job_graph and node_id is not None else None)
+    report, folder = rolling_royale.run_royale(
+        clip, vae, audio_vae, prompt or "", storyboard or "", st["arms"], base, st["shots"], st["seed"],
+        st["frame_labels"], "check" if check is not None else st["mode"], pictures, ref_video=ref_video,
+        ref_audio=ref_audio, ref_audio_2=ref_audio_2, source_video=source_video, source_mask=source_mask,
+        control_video=control_video, job=job, origin=extra.get("h3royale_origin"), mods=mods,
+        refmod_weights=(extra.get("h3royale_base") or {}).get("refmods"),
+        place={"on": bool(st["place"]), "words": st["place_prompt"] or "", "seed": int(st["place_seed"]),
+               "more": st["more_places"]},
+        run_name=st["name"], canvas=extra.get("workflow"), refs=refs, models=_MODELS,
+        loader_edit={k: edit[k] for k in ("grow", "feather", "invert", "name", "at")} if edit is not None else None)
+    return {"ui": {"text": [report]}, "result": (report, folder)}
 
 
 class H3RoyaleHowTo:

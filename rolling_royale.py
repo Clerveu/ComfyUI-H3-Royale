@@ -1178,7 +1178,8 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
     except ValueError as e:
         raise ValueError(f"the node's own settings: {e}")
     shaped = ref_video if ref_video is not None else source_video
-    _VIDEO[0] = (int(shaped.shape[2]), int(shaped.shape[1])) if shaped is not None else None
+    if mode != "check":   # a check runs beside a render: it leaves the render's own alone
+        _VIDEO[0] = (int(shaped.shape[2]), int(shaped.shape[1])) if shaped is not None else None
     resolve_size(base)
     base.update({"slots": dict(slots), "seeds_set": False})
     base["refmod_pictures"] = _stack_pictures(base.get("refmod_pictures") or "every 4th")
@@ -1404,6 +1405,8 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                     f"{len(pieces)} pieces, up to ~{_hms(a['est'])} a take")
         rows += [f"    {x}" for x in a["pin_lines"]]
 
+    if mode == "check":   # the storyboard page's check of a film (royale_server, /h3royale/sb/check): every refusal
+        return "ok", ""   # above, as a run gives it before rendering; nothing drawn, written or rendered
     # ---- order: baseline, then arms grouped by model + LoRA chain so each chain loads once
     order, chains = [arms[0]], [arms[0]["chain"]]
     for a in arms[1:]:

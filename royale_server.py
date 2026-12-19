@@ -10,6 +10,8 @@
                                       with checks (the film's settings), everything a run refuses before rendering
                                       (storyboard.build, nothing rendered): {pieces: [{kind, prompt, media, frames,
                                       seed}], notes} or {error}
+  POST /h3royale/sb/check             {settings, prompt, storyboard, media}: the film through the Royale box's own run, up to
+                                      where it would start drawing or rendering: {ok} or {error: what a run refuses}
   POST /h3royale/sb/read              {text}: a storyboard as text, read (storyboard.parse): {cards, pieces, ...}
   POST /h3royale/sb/keep              {project, name, run, file, start, frames, cache: [names]}: that stretch of a
                                       run's take saved as the project's own clip, and its pieces held in the piece
@@ -518,6 +520,57 @@ def register(routes):
                     rolling_timeline.sampler_dials(o.get("sampler") or ck.get("sampler_name") or "euler", o.get("eta"), o.get("s_noise"))
                 except ValueError as e:
                     raise ValueError(f"{p['name']}: {e}")
+
+    def _check_media(media):
+        """The film's media as the run gets them from the media loader, for /sb/check: a stand-in for each picture,
+        each video read a stretch at a time (nothing decoded until asked for), the sounds themselves."""
+        from . import rolling_core
+        pics, vids, tracks, snds, vn, sn = [], [], [], [], [], []
+        for m in media if isinstance(media, list) else []:
+            if not isinstance(m, dict) or m.get("enabled") is False:
+                continue
+            kind, f = m.get("kind"), str(m.get("file") or "")
+            if kind == "picture":
+                pics.append(True)
+                continue
+            path = folder_paths.get_annotated_filepath(f)
+            if not path or not os.path.isfile(path):
+                raise ValueError(f"the {kind} {f} isn't in the input folder")
+            t = m.get("trim") if isinstance(m.get("trim"), dict) else {}
+            a, b = float(t.get("start") or 0), float(t.get("end") or 0)
+            if kind == "video":
+                v = rolling_core.VideoFile(path, a, b)
+                vids.append(v)
+                tracks.append(rolling_core._load_audio(path, a, v.shape[0] / rolling_core.FPS) if m.get("has_audio") else None)
+                vn.append(str(m.get("name") or f))
+            elif kind == "audio":
+                snds.append(rolling_core._load_audio(path, a, (b - a) if b > a else None))
+                sn.append(str(m.get("name") or f))
+        refs = {"videos": vids, "tracks": tracks, "sounds": [x for x in snds if x is not None], "names": {"videos": vn, "sounds": sn}} if vids or snds else None
+        return pics, refs
+
+    @routes.post("/h3royale/sb/check")
+    async def sb_check(request):
+        """{settings, prompt, storyboard, media}: the storyboard page's film through the Royale box's own run, up to
+        where it starts drawing or rendering -> {ok} or {error: what the run refuses}. Nothing is queued."""
+        import sys
+        try:
+            b = await request.json()
+            settings, media = b.get("settings"), b.get("media")
+            prompt, sb = str(b.get("prompt") or ""), str(b.get("storyboard") or "")
+        except (ValueError, TypeError, AttributeError):
+            return _fail("the request isn't in the shape expected")
+        pkg = sys.modules[__package__]
+
+        def go():
+            try:
+                pkg.royale(prompt, settings, sb, None, None, None, None, None, {}, check=_check_media(media))
+                return {"ok": True}
+            except ValueError as e:
+                return {"error": str(e)}
+            except Exception as e:   # not a refusal (Comfy reloading the pack mid-run, a file being written): no verdict
+                return {"ok": True, "unsure": f"{type(e).__name__}: {e}"}
+        return _json(await asyncio.get_running_loop().run_in_executor(None, go))
 
     @routes.post("/h3royale/sb/plan")
     async def sb_plan(request):

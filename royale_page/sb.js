@@ -2231,7 +2231,7 @@
       arms = cmp.combos.slice(1).map((cb) => keys.map((k) => `${k.l} = ${k.v(cb)}`).join("; ")).join("\n");
       name = `${name} · ${namesOf(plan.refs)[plan.refs.indexOf(ref)]} · ${cmp.what}`;
     }
-    const S = Object.assign({}, P.settings, { name, seed: 1, seeds_per_arm: 1, arms, mode: "run", shots: 1, same_seed: false });
+    const S = runSettings(name, arms);
     const words = { prompt: C.prompt, storyboard: C.storyboard };
     const G = {
       "10": { class_type: "H3RoyaleWords", inputs: { words } },
@@ -2656,9 +2656,29 @@
     return panel;
   }
   async function defaults() { const p = await panelInfo(), d = {}; for (const f of p.fields) d[f.key] = JSON.parse(JSON.stringify(f.default)); return d; }
+  // the film's settings as a run is handed them
+  const runSettings = (name, arms) => Object.assign({}, P.settings, { name: name || P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: arms || "", mode: "run", shots: 1, same_seed: false });
+  // what a run refuses about the film as it stands, through the Royale box's own run up to where it would start
+  // rendering (nothing is queued): its words, or null. No shots: no verdict
+  let filmBad = null, checkSeq = 0;
+  async function checkFilm() {
+    if (!P.shots.length) return null;
+    const C = compile();
+    try { const r = await post("/h3royale/sb/check", { settings: runSettings(), prompt: C.prompt, storyboard: C.storyboard, media: C.media }); return r.error || null; }
+    catch (e) { return null; }
+  }
   async function drawSettings() {
     const pn = await panelInfo(), S = P.settings, body = $("#setbody"); body.textContent = "";
-    const set = (k, v, redraw) => { snap(); S[k] = v; changed(); if (redraw) drawSettings(); };
+    // a change a run would refuse is taken back, with the run's own words; one made while the film is already
+    // refused stands (it may be the way out)
+    const set = async (k, v, redraw) => {
+      const was = filmBad, seq = ++checkSeq; snap(); S[k] = v; changed();
+      const now = await checkFilm(); if (seq !== checkSeq) return;
+      if (now && !was) { undoOne(); say("Not done: " + now, true); drawSettings(); return; }
+      filmBad = now; if (redraw || !!now !== !!was) drawSettings();
+    };
+    if (filmBad) body.append(el("div", { class: "sm warn", style: "margin:0 0 10px", text: "A render refuses these settings: " + filmBad }));
+    const dials = (pn.dials || {})[S.sampler_name ?? (pn.fields.find((x) => x.key === "sampler_name") || {}).default] || {};
     const num = (v, f, on) => { const i = el("input", { type: "number", min: f.min, max: f.max, step: f.step || (f.t === "int" ? 1 : "any") }); i.value = v == null ? "" : v; i.onchange = () => on(i.value === "" ? "" : +i.value); return i; };
     const sel_ = (v, opts, on) => { const s = el("select", {}, ...[...new Set([...(opts || []), v])].filter((o) => o != null).map((o) => el("option", { value: o, text: o }))); s.value = v; s.onchange = () => on(s.value); return s; };
     const jsonBox = (f, rows) => { const t = el("textarea", { rows: rows || 3, style: "min-height:0" }); t.value = typeof S[f.key] === "string" ? S[f.key] : JSON.stringify(S[f.key] ?? f.default, null, 1);
@@ -2670,9 +2690,13 @@
       const box = el("div", { class: "sgrp" }, el("h4", { text: title }));
       for (const f of fs) {
         const v = S[f.key] === undefined ? f.default : S[f.key], c = el("div", { class: "c" });
-        if (f.t === "combo") c.append(sel_(v, f.opts, (x) => set(f.key, x, true)));
+        if (f.t === "combo") { const x = sel_(v, f.opts, (y) => set(f.key, y, true)); c.append(x);
+          if (f.key === "sampler_name") for (const o of x.options) { const d = (pn.dials || {})[o.value] || {}, miss = ["eta", "s_noise"].filter((k) => said(S[k]) && !(k in d));
+            if (miss.length && o.value !== v) { o.disabled = true; o.text += ` (no ${miss.map((k) => k.replace("_", " ")).join(" or ")})`; } } }
         else if (f.t === "bool") { const i = el("input", { type: "checkbox" }); i.checked = !!v; i.onchange = () => set(f.key, i.checked, true); c.append(i); }
-        else if (f.t === "num" || f.t === "int" || f.t === "optnum") { const i = num(v, f, (x) => set(f.key, x === "" && f.t !== "optnum" ? f.default : x)); if (f.ph) i.placeholder = f.ph; c.append(i); }
+        else if (f.t === "num" || f.t === "int" || f.t === "optnum") { const i = num(v, f, (x) => set(f.key, x === "" && f.t !== "optnum" ? f.default : x)); if (f.ph) i.placeholder = f.ph;
+          if ((f.key === "eta" || f.key === "s_noise") && !(f.key in dials) && !said(v)) { i.disabled = true; i.title = `The sampler ${S.sampler_name} has no ${f.key.replace("_", " ")}`; }
+          c.append(i); }
         else if (f.t === "size") c.append(num((v || [])[0], f, (x) => set(f.key, [x || f.default[0], (S[f.key] || f.default)[1]])), "×", num((v || [])[1], f, (x) => set(f.key, [(S[f.key] || f.default)[0], x || f.default[1]])));
         else if (f.t === "text" || f.t === "source" || f.t === "lock") { const i = el("input", { type: "text", placeholder: f.ph || "" }); i.value = v || ""; i.onchange = () => set(f.key, i.value); c.append(i); }
         else if (f.t === "area") { const t = el("textarea", { rows: f.rows || 3, style: "min-height:0", placeholder: f.ph || "" }); t.value = v || ""; t.onchange = () => set(f.key, t.value); c.append(t); }
@@ -2684,11 +2708,13 @@
           list.forEach((l, k) => {
             const up = (key, x) => { const next = now(); if (next[k]) { next[k][key] = x; set(f.key, next); } };
             const on = el("input", { type: "checkbox", title: "on" }); on.checked = !!l.on; on.onchange = () => up("on", on.checked);
-            const blocks = el("input", { type: "text", placeholder: "blocks (all)", style: "width:120px" }); blocks.value = l.blocks || ""; blocks.onchange = () => up("blocks", blocks.value);
+            const sided = ["picture", "sound", "words"].some((k) => said(l[k]) && +l[k] !== 1), blocked = !!(l.blocks || "").trim() && l.blocks.trim() !== "all";
+            const blocks = el("input", { type: "text", placeholder: "blocks (all)", style: "width:120px", disabled: sided, title: sided ? "Blocks or picture / sound / words, not both" : "" }); blocks.value = l.blocks || ""; blocks.onchange = () => up("blocks", blocks.value);
+            const side = (k) => { const i = num(l[k], { step: 0.05 }, (x) => up(k, +x)); if (blocked) { i.disabled = true; i.title = "Blocks or picture / sound / words, not both"; } return i; };
             c.append(el("div", { class: "lorarow", style: "width:100%" },
               el("div", { class: "row" }, on, el("div", { class: "grow" }, Object.assign(sel_(l.file, pn.loras, (x) => up("file", x)), { style: "width:100%" })), el("button", { text: "✕", onclick: () => set(f.key, now().filter((_, n) => n !== k), true) })),
-              el("div", { class: "row sm dim" }, "strength", num(l.strength, { step: 0.05 }, (x) => up("strength", +x)), "picture", num(l.picture, { step: 0.05 }, (x) => up("picture", +x)),
-                "sound", num(l.sound, { step: 0.05 }, (x) => up("sound", +x)), "words", num(l.words, { step: 0.05 }, (x) => up("words", +x)), blocks)));
+              el("div", { class: "row sm dim" }, "strength", num(l.strength, { step: 0.05 }, (x) => up("strength", +x)), "picture", side("picture"),
+                "sound", side("sound"), "words", side("words"), blocks)));
           });
           c.append(el("button", { text: "+ LoRA", onclick: () => set(f.key, [...now(), JSON.parse(JSON.stringify(pn.lora_row))], true) }));
         }
@@ -2713,7 +2739,7 @@
   }
   $("#tplLoad").onclick = async () => {
     const t = (await templates())[$("#tplSel").value]; if (!t) return;
-    snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); drawSettings(); say(`Loaded “${$("#tplSel").value}”.`);
+    snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); filmBad = await checkFilm(); drawSettings(); say(`Loaded “${$("#tplSel").value}”.`);
   };
   $("#tplSave").onclick = async () => {
     const name = ((await ask("Save these settings as:", { value: $("#tplSel").value || P.name, yes: "Save" })) || "").trim(); if (!name) return;
@@ -2732,7 +2758,7 @@
   $("#bProjects").onclick = projectsDialog;
   $("#bScene").onclick = sceneDialog;
   $("#bText").onclick = textDialog;
-  $("#bSettings").onclick = () => { $("#setpage").classList.add("open"); drawSettings(); };
+  $("#bSettings").onclick = async () => { $("#setpage").classList.add("open"); filmBad = await checkFilm(); drawSettings(); };
   $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
   $("#bAll").onclick = () => render(null);
   $("#bFilm").onclick = () => { mode = "film"; drawViewer(); const v = $("#view video"); if (v) { v.currentTime = 0; v.play(); } };

@@ -633,8 +633,11 @@ shot 1 shorter than the clip it carries on from, a sound past the end of its rec
 would hand a block more than H3 takes is taken back; frame 0 of a shot that gets the keystone with no lead-in, and
 the frames of the clip shot 1 carries on from, take no picture ("First frame of shot N" turns that shot's keystone
 off); a card can't take a word the text uses as its name. The page's plan check runs everything a run checks before
-rendering (holds, keystone, carried-on clip, pins, model kind, lengths). The film's settings page can still be set
-to combinations a run refuses; not in this round.
+rendering (holds, keystone, carried-on clip, pins, model kind, lengths). On the film's settings page (12-19) each change
+goes through the Royale box's own run up to where it would start rendering (a check mode: nothing queued, drawn or
+written; the videos read a stretch at a time, so nothing is decoded); a change a run refuses is taken back with the
+run's words, and settings already refused (a template) are said at the top. Greyed: eta / s noise on a sampler
+without them, and such a sampler while one is set; a LoRA row's picture / sound / words or its blocks, not both.
 
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
