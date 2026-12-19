@@ -932,7 +932,7 @@
     // a LoRA's strength where a block has its own, on that block's stretch of the bar
     const ovr = (bar, file, a, z) => { for (const it of L.items) if (it.x >= a.x && it.x + it.w <= z.x + z.w) {
       const b = blockOf(it.ref), v = b && b.own && b.own.loras && b.own.loras[file];
-      if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x}px;width:${it.w - 2}px`, text: String(+v), title: "This block's own strength" }));
+      if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x + Math.max(0, it.w - 36)}px;width:${Math.min(32, it.w - 4)}px`, text: String(+v), title: "This block's own strength" }));
     } };
     for (const [kind, title] of KINDS) {
       const cards = orderedCards().filter((c) => c.kind === kind), film = kind === "lora" && L.items.length ? filmLoras() : [];
