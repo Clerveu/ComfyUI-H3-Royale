@@ -184,7 +184,9 @@ def lora_strength(v):
 def own_line(o):
     """A piece's own settings in a few words, for the plan."""
     parts = [f"{k.replace('_', ' ')} {o[k]:g}" if isinstance(o[k], float) else f"{k} {o[k]}" for k in OWN_KEYS[1:] if k in o]
-    parts += [f"LoRA {os.path.splitext(os.path.basename(f))[0]} {lora_strength(v):g}" for f, v in (o.get("loras") or {}).items()]
+    parts += [f"LoRA {os.path.splitext(os.path.basename(f))[0]} {lora_strength(v):g}"
+              + ("" if not isinstance(v, dict) else " (" + ", ".join(f"{k} {v[k]:g}" if k != "blocks" else f"blocks {v[k]}" for k in v if k != "strength") + ")")
+              for f, v in (o.get("loras") or {}).items()]
     return ", ".join(parts)
 
 
