@@ -869,12 +869,58 @@
           bar.onclick = () => select("use", u.id);
           barPointer(bar, u, L);
           row.append(bar);
+          if (runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
         }
         lane.append(row);
       }
       if (lane.children.length > 1) lanes.append(lane);
     }
     drawStates();
+  }
+  // ---- a video that runs along its bar: how much of it the bar uses, drawn on the bar. The used stretch is solid,
+  // past the video's end the bar is hatched (each shot is handed its last frame there), and a selected stretch longer
+  // than the bar goes on past its end, faint. The card's from / to are the strip's two handles
+  const runsAlong = (u, c) => c.kind === "video" && c.file && ["roll", "guide"].includes(howOf(u)) && clipDur(c) > 0;
+  const clipDur = (c) => +c.dur || +c.t1 || 0;
+  function frameX(L, f) {   // a frame of the film to an x on the timeline
+    let last = null;
+    for (const it of L.items) {
+      const b = it.kind === "shot" ? it.sh : it.sh.join, n = it.kind === "shot" ? onScreen(b) : b.kind === "flow" ? onScreen(b) : 0;
+      if (n && f <= it.at + n) return it.x + Math.max(0, f - it.at) / n * (it.w - 2);
+      last = { it, n };
+    }
+    return last ? last.it.x + last.it.w - 2 + (f - last.it.at - last.n) / FPS * P.zoom : 0;
+  }
+  function clipStrip(bar, row, u, c, L, a, z) {
+    const f0 = a.at, f1 = z.at + blockLen(u.b), barW = z.x + z.w - a.x - 2, dur = clipDur(c);
+    const strip = el("div", { class: "vstrip" }), used = el("div", { class: "vuse" }), over = el("div", { class: "vover", title: "Past the video's end: each shot here is handed its last frame" });
+    const more = el("div", { class: "vmore", title: "Selected, past the bar's end: not used" });
+    const from = el("div", { class: "vh from", title: "Drag: where in the video the bar starts" }), to = el("div", { class: "vh to", title: "Drag: where in the video it ends" });
+    strip.append(used, over, from, to); bar.append(strip); row.append(more);
+    const lab = bar.childNodes[1];
+    const put = (t0, t1) => {   // seconds of the video
+      const n = Math.round((t1 - t0) * FPS), x = Math.min(barW, frameX(L, f0 + n) - a.x);
+      Object.assign(used.style, { width: x + "px" });
+      Object.assign(over.style, { left: x + "px", width: Math.max(0, barW - x) + "px" });
+      const xm = frameX(L, f0 + n) - a.x;
+      Object.assign(more.style, { left: a.x + barW + "px", width: Math.max(0, xm - barW) + "px", display: n > f1 - f0 ? "" : "none" });
+      to.style.left = Math.min(barW, x) - 4 + "px";
+    };
+    const t0 = () => +c.t0 || 0, t1 = () => +c.t1 || dur;
+    put(t0(), t1());
+    const grab = (h, which) => h.onpointerdown = (e) => {
+      if (e.button) return;
+      e.stopPropagation(); h.setPointerCapture(e.pointerId);
+      const x0 = e.clientX, a0 = t0(), b0 = t1(), was = lab.textContent; let A = a0, B = b0;
+      h.onpointermove = (m) => {
+        const d = (m.clientX - x0) / P.zoom;   // seconds, at the timeline's scale
+        if (which === "from") A = Math.min(B - 1 / FPS, Math.max(0, Math.round((a0 + d) * 10) / 10)); else B = Math.max(A + 1 / FPS, Math.min(dur, Math.round((b0 + d) * 10) / 10));
+        put(A, B); lab.textContent = which === "from" ? `from ${A.toFixed(1)} s of the video` : `to ${B.toFixed(1)} s of the video`;
+      };
+      h.onpointerup = () => { h.onpointermove = h.onpointerup = null; lab.textContent = was;
+        if (A !== a0 || B !== b0) edit(() => { c.t0 = A || 0; c.t1 = B >= dur - 0.05 ? 0 : B; }); else put(a0, b0); };
+    };
+    grab(from, "from"); grab(to, "to");
   }
   const USES = { sound: [["copy", "the recording is the sound", "is the sound"], ["under", "music under the scene", "under"], ["ref", "something to sound like, or heard in the scene", "reference"], ["own", "my own words", "own words"]],
                  video: [["swap", "put someone in it", "swap"], ["guide", "a structure guide: its layout and camera steer the shots", "guide"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
