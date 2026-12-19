@@ -2410,7 +2410,7 @@
         }
       }
       const now = takesOf(c.ref).find((t) => t.sig === sigs.get(c.ref)); if (now) P.picks[c.ref] = now.id;
-      return done(`Done: ${made} take${made === 1 ? "" : "s"} to compare, one per value.` + (gone.length ? ` Not rendered: ${gone.join(", ")}.` : ""), !!gone.length);
+      return done(`Done: ${made} take${made === 1 ? "" : "s"} to compare.` + (gone.length ? ` Not rendered: ${gone.join(", ")}.` : ""), !!gone.length);
     }
     if (take.status !== "done") return done(take.status === "stopped" ? "Stopped." : `The run ${take.status}: ${take.error || ""}`.slice(0, 400), take.status !== "stopped");
     say("Keeping the takes…");
