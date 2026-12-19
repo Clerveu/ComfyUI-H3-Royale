@@ -318,7 +318,7 @@ memory on a long upscale                                               bounded h
 ## 11. How the page is worked (decided with the owner, 12-14)
 1. **Two ways to render.** "Render this block" and "Render what needs it". Every block shows its state: rendered, needs rendering, rendering. A block can be watched on its own. (A piece is a plain H3 render kept on disk as its raw result; a block already in the cache is shown by decoding it, with no rendering.)
 2. **A block keeps its takes for good,** inside the project, outside the cache's housekeeping. Flip between them on the block and pick one; picking another re-renders only the joins either side.
-3. **A block has its own seed from the moment it is made,** so its place in the order no longer decides its roll. A move then changes a block only for the reasons that are real, and the page says which before the drop: it moved under a song, a rolling sound, a reference video, a lock or an edit (another stretch of it); it moved into or out of first place (shot 1 has no lead-in); shot 1 changed under a keystone or a still; a bridge always follows its two shots.
+3. **A block has its own seed from the moment it is made,** so its place in the order no longer decides its roll. A move then changes a block only for the reasons that are real.
 4. **A new length is a new shot.** Dragging an edge marks the block as needing rendering and keeps its current take in its list. No trimming of finished footage. This is how H3 works and is not worked around.
 5. **Order or time.** With no song or reference video on the timeline, blocks sit in order and deleting one closes the space. With one, blocks sit in time against it and a deleted block leaves its space, flagged to fill or close. Whenever something is filled in or moved by the page, it has to be plain on screen why.
 6. **Editing during a render is free.** A render works from what was queued; a block changed meanwhile is marked as needing rendering when it finishes. Nothing is asked.
@@ -456,7 +456,7 @@ start:                               with nothing after it: none of the numbered
 - The settings page is drawn from the box's own field list; the page sets name, seed, arms, seeds per arm, mode and shots itself, and leaves off what every block says for itself (shot and bridge seconds, bridge hold, same seed). Pins, the source video, the lock and places are plain boxes there until their lanes exist.
 - Text: shown, copied, and opened back in (`/h3royale/sb/read`); pictures stay with cards of the same name.
 
-**Not in this build** (section 15's second wave, unchanged): sounds and songs in the bin, looks' own controls, places H3 draws and the two ways of using a place, pictures locked on frames, the footage lane, comparing settings, the music video page folded in. Order-or-time (11.5) has no song lane to act on yet. A move does not yet say before the drop what it will change (11.3); the block's state says it after.
+**Not in this build** (section 15's second wave, unchanged): sounds and songs in the bin, looks' own controls, places H3 draws and the two ways of using a place, pictures locked on frames, the footage lane, comparing settings, the music video page folded in. Order-or-time (11.5) has no song lane to act on yet.
 
 **Tested / not tested.** Headless on the owner's Comfy: blank film, shots, cards and variants, bars and stretching, multi-select drop, cut and flow, what a shot is sent, text out and back in, length by the edge, move, delete, undo, settings change, saved settings save / load / delete. Two short renders (1.6 s shots of the test subject): render this shot, then render what needs it (shot 1 back from the cache, takes and film kept and served). Not rendered: a flow join, the keystone path of render this block, picking an older take, Stop.
 
@@ -525,7 +525,7 @@ Things the page will need that are not being worked on now. Added to as they com
                             12-17: Queue and Stop for this film's job only; Export; From Comfy's folders, Use this frame), the way back into
                             the graph, saved cards and libraries, comparing settings from the page (those three done 12-19, below). In order of friction
 5  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
-                            standard here first
+                            standard here first; with it, order or time once a song or reference video is on the timeline (11.5)
 last  the music video page  rebuilt around this one, only after 5 (the owner, 12-17: stretch polish at the very end; it should
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
@@ -645,8 +645,6 @@ to combinations a run refuses; not in this round.
 - The music video page rebuilt around this one: last of all, after the page's polish (the owner, 12-17).
 
 **Found in use, not built**
-- Whether a spoken line fits its shot's length.
-- A move saying what it will change before the drop (11.3); order or time once a song is on the timeline (11.5).
 - (12-15, the owner, from a day of use: renders, re-renders and keystones from the page are good across the board.)
 
 **What a long-time Comfy user would reach for and not find** (the reviewer's, 12-15, asked for by the owner; not weighed with him yet)
