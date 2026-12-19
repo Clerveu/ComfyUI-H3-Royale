@@ -83,7 +83,15 @@ Settings go right after the marker, in lowercase, before the words.
 - `size: 480p` under a video card: H3 is handed that video with its short edge at 480 (360p when only its motion matters). Left off: H3's own size, about 768p
 - `continue video 2 22` on a shot: the shot opens on the last 22 frames of video 2 (5, 22, 39 ...) and goes on from there. With a card: `continue prev 22`
 - `loop` on a last bridge (`~` after the last shot): it arrives back at the first shot, so the film plays round and round. The file ends where shot 1 begins
-- `trim 5 12` on a shot with a hard cut on both sides: the film shows it without its first 5 and last 12 frames. Nothing is rendered again
+- Done to the film after rendering, when it is put together again from the cache. Nothing is rendered again:
+  - `trim 5 12` on a shot with a hard cut on both sides: the film shows it without its first 5 and last 12 frames
+  - `speed 1.5` on a shot with a hard cut on both sides: played at 1.5x (0.25 to 4), its sound at its own pitch
+  - `reverse` on a shot with a hard cut on both sides: played backwards, silent
+  - `freeze 12 0` on a shot with a hard cut on both sides: its first frame held for 12 frames before it, its last held for 0 after, silent
+  - `fade 12 0` on a shot: in from black over its first 12 frames, out to black over its last 0, its sound with it. The fade in goes at a hard cut or the film's start, the fade out at a hard cut or its end
+  - `dissolve 12` on a shot after a hard cut: the shot before overlaps its first 12 frames, fading across, the sound crossfading
+  - `volume -6` on a shot or bridge: its sound 6 dB down; `mute`: silent
+- `draft` on any piece, with the upscale pass on: that piece at its first stage, scaled to the film's size; its second stage isn't made
 - `steps 12`, `sampler euler`, `scheduler beta`, `shift 6`, `audio shift 3`: this piece renders with these in place of the node's
 - `lora "zara_v2.safetensors" 0.6`: a LoRA at that strength on this piece only (one the node already has takes this strength; 0 takes it off)
 - `lora "zara_v2.safetensors" 0.6 picture 1 sound 0 words 1`: how much of it reaches the picture, the sound and the words on this piece (0 to 2; 1 = all of it)
@@ -153,6 +161,7 @@ music score: slow solo piano, sparse
 - `is:` what it is. The node writes `<Subject 1> is a woman in a red coat in <Picture 1> and <Picture 2>.` Write `<Picture>` in the sentence to say where the pictures are named (`is: the woman from the sheet <Picture>`)
 - `keep:` what H3 preserves from the pictures. Left off: a person's appearance and clothing, a thing's appearance, a place as shown (so the room a person was photographed in doesn't come along with them)
 - `look` and a name, then words. They are added to every piece the look is on: where `{look}` is in the prompt, or after the piece's own words
+- `colour: black and white, brightness 10, contrast 20, saturation 120, gamma 1.1, warmth 15` under a look: done to the frames of every piece the look is on, after rendering. Never sent to H3. Any of them can be left out
 - `soundscape` and a name, then words: what the place sounds like, with no voices in it. They go where `{soundscape}` is in the prompt, or under `overall_soundscape:` (made at the end if the prompt has none)
 - `music` and a name, then words: a score laid over the scene. Where `{music}` is, or under `non_diegetic_music:`. `{music}` with no music on is `N/A`, H3's word for none
 - `voice: audio 3, hoarse` under a person: a sample of their voice from the loader, and anything to say about it. It goes along only in the pieces where they speak, which is where the words give them a speaker label ahead of a line: `{zara} (S1) says, <d>[English] Hi.</d>`. There the node hands the sample over, writes its definition and retention lines, and puts `<Subject 1>'s voice is the voice in <Audio 3>, hoarse.` ahead of the sentence she first speaks in
@@ -169,6 +178,8 @@ music score: slow solo piano, sparse
 - A card's pictures are handed only to the pieces the card is on. A picture on no card goes by its number: `image 2`, `-image 1`, and `start: image 1, image 2` for which of those the take starts with (left off: all of them)
 - The storyboard page (`/h3royale/storyboard` on your Comfy) writes all of this for you: cards are made in its bin and dragged onto shots. It also writes H3's six-section layout around every shot, turns words in quotation marks after "says" into spoken lines, and closes the line with "stops talking" in a shot where only one person speaks
 - On the page, click a picture on a card or on a frame to crop it (drag on it), turn it, mirror it or cap its size. Click a person's video to choose its part, crop or mirror it, and Trim beside a voice to choose its part. A sound or video card shows in the viewer: drag the handles under it to choose the part H3 is handed, and on a video drag on its picture to crop it. Everything shows as H3 will get it; the same file set up two ways is two pictures, videos or sounds to H3
+- On the page, the viewer and Play film play the blocks' takes with everything done to them after rendering, as Export will have it. Drag from a shot's top corners for a fade, from its bottom corners to hold its first or last frame, and drag a cut sideways for a dissolve. Speed, Play it backwards and Volume are in the shot's panel; black and white and the colour settings on a look card. Click the ruler to show the film from there
+- Renders from the page are drafts. Finish, beside Render what needs it, upscales every block's picked take that isn't finished yet; Finish this take does one. The upscale settings are on the page's settings page. Export puts the film together first when it has changed since it was last put together
 
 More cards:
 

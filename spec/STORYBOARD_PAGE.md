@@ -666,7 +666,8 @@ as H3 will get it. As built:
   Text: `mask shape: grow 24, feather 8, invert, hide blur 24` under the video card.
 - Crop to mask and a reference strength below 1 are not offered: a run refuses both.
 
-**Next: the page's own player, draft then finish, and editing a finished film (agreed with the owner, 12-19).**
+**The page's own player, draft then finish, and editing a finished film (agreed with the owner, 12-19; built 12-19, as
+built at the end of this item).**
 In this order:
 - **The page's own player.** The viewer and Play film play the film straight from the blocks' kept takes: two clips
   loaded in turn so joins have no gap, drawn through a shader on the page that applies every edit below as it plays,
@@ -690,6 +691,29 @@ In this order:
   or last frame for a length dragged out, silent: these three on a shot with a cut on both sides, as the trim is.
   Volume in dB, or mute, on any shot or flow.
 - All of it after rendering: nothing renders again, and each block is drawn at its length on screen.
+- **As built (12-19).** The player draws from the picked takes through a WebGL shader; the next clips load ahead, a
+  dissolve plays two at once; a block with no take is grey with its words, in its place. A playhead runs on the
+  timeline; clicking the ruler shows the film from there. The engine's last stage (post_film) does the same with the
+  same formulas when the film is put together. Calls, replacing the trim's of 12-18: a take is kept as rendered, with
+  nothing done to it; everything after rendering is the block's (`trim`, `speed`, `reverse`, `freeze 12 0`, `fade 12 0`,
+  `dissolve 12`, `volume -6`, `mute`) and the look's (`colour: black and white, contrast 20`), written in the text for
+  the plan check and the film Export puts together, never in a render. So none of it marks a block as needing
+  rendering, and picking another take leaves it as it is. Pictures on frames stay on the frame rendered: a trim, speed
+  or reverse moves where they show, never what renders; one a trim cuts off is drawn faint at the block's edge.
+  Fades from a shot's top corners, a hold of the first or last frame from its bottom corners (dragged right), a
+  dissolve by dragging the cut sideways (a crossed band, the shots overlapping); a cut with a dissolve has no fade.
+  Speed (16 steps, 0.25x to 4x), "Play it backwards, silent", Volume (-30 to +12 dB) and Mute in the panel, and "Done
+  to it after rendering" listing the fades, holds and dissolve, each with a ✕. A look card: "Make the shots it is on
+  black and white" and Brightness, Contrast, Saturation, Gamma, Warmth (double-click puts one back). Finish and
+  Finish this take are greyed while a block they would include needs rendering (finishing never makes a draft); a
+  take finished with other upscale settings plays its draft and says "needs finishing". Export's film needs every
+  block rendered; out of date, it is put together from the cache first, finished blocks at their finished size and
+  drafts scaled to it. Each block's own file is its finished take where there is one, without the edits. Takes
+  made before this keep their names (a trimmed one is made again, from the cache). Tested on the owner's Comfy, a
+  two-shot test film from the cache: page frame against exported frame within 1.3 levels on average (5 at most) for
+  colour, black and white, a fade and a dissolve on test-pattern takes, each frame the same one (reverse, 1.5x, a
+  hold); 75 frames on the timeline and in the file; Finish of the 1.6 s shot rendered nothing and upscaled one; a
+  mixed Export rendered nothing.
 
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
