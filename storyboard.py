@@ -336,7 +336,8 @@ def read_cube(path, name=None):
             raise ValueError(f"{name} is made for footage shot in a camera's log mode (it says “{w.group(0).strip()}”). "
                              f"H3's frames are ordinary video, so it would come out wrong. {rec}")
     if (lo and any(abs(x) > 1e-6 for x in lo)) or (hi and any(abs(x - 1) > 1e-6 for x in hi)):
-        raise ValueError(f"{name} takes colours from {lo or [0] * 3} to {hi or [1] * 3}, which is log or linear footage, not ordinary video. {rec}")
+        num = lambda v, d: (lambda x: " ".join(x) if len(set(x)) > 1 else x[0])([f"{a:g}" for a in (v or [d] * 3)])
+        raise ValueError(f"{name} takes colours from {num(lo, 0)} to {num(hi, 1)}, not ordinary video's 0 to 1: it is made for log or linear footage. {rec}")
     if not 2 <= n <= 256:
         raise ValueError(f"{name} can't be read as a .cube file: its size {n} is out of range")
     try:

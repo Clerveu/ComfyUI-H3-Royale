@@ -715,6 +715,36 @@ In this order:
   hold); 75 frames on the timeline and in the file; Finish of the 1.6 s shot rendered nothing and upscaled one; a
   mixed Export rendered nothing.
 
+**LUTs on a look card, and the viewer always at the marker (built 12-19, as built).**
+- **The viewer** always shows the film where the marker is; there is no other viewer mode. Clicking a block puts the
+  marker on its first frame (a cut: the next shot's), selecting a card or a bar puts it on the first block the card is
+  on when it isn't on one already, the ruler and Space as before. The caption names the block under the marker and its
+  take's state. A video or sound card's part, crop and mirror are chosen in a window (Choose its part). Use this frame
+  takes the block under the marker.
+- **A LUT on a look card:** a 3D .cube and a strength (0 to 1), under the colour settings; `lut: gmic/bw/kodak-tri-x-400.cube, 0.8`
+  under the look (the path in the library, or the file in Comfy's input folder; the strength left off at 1). From
+  Browse the library (a list in the panel grouped Film stocks, Black and white, Grades, each with whose it is;
+  moving over a name, or through the list with the arrow keys from its box, shows it in the viewer at once; a click
+  or Enter keeps it, leaving the list or Escape puts back the one kept; typing narrows the list), From Comfy's
+  folders (.cube files) or From the computer. Refused when picked, with the reason: not a 3D .cube, a 1D shaper ahead
+  of the table, an input range other than 0 to 1, or a name, title or note that says camera log (S-Log, LogC, V-Log,
+  Cineon and the like). The engine reads it the same way and the plan check refuses a film naming one it can't use.
+  Order in both: warmth, brightness, contrast, saturation, gamma, the LUT mixed with the frame before it at its
+  strength, black and white. Trilinear in both: the engine through grid_sample, the page as a 2D texture of the blue
+  slices (float where the browser has it), red and green by the texture's filter, blue blended by hand. Never sent.
+- **The library** (`luts/`, 224 files, 162 MB): the RawTherapee / G'MIC film simulation collection from
+  NatronGitHub/clut (CC BY-SA 4.0) and t3mujinpack (MIT), each in its own folder with its licence and credits, and
+  `luts/THIRD_PARTY.md`. Converted from their Hald CLUTs to 33 steps a side, marked as converted. Left out of G'MIC's:
+  its lighter, darker and alt strength variants of the instant and negative films, exact duplicates, and the print
+  films (made for log footage). Stocks in both kept, each named with whose it is.
+- **Tested on the owner's Comfy, 12-19,** a two-shot test film with a flow, test-pattern takes and a temporary
+  readout (no film was in the cache under today's code: during the test a piece stood in for itself unsampled and
+  nothing went into the cache). Page frame against exported frame, exact cell averages of the full frames: the
+  graded shots (a LUT at 1 and at 0.5 on its own, at 1 with the colour settings, at 0.5 with the colour settings and
+  black and white) within 1.8 to 2.3 levels on average (4.5 at most), the ungraded flow 2.3: video decoding and the
+  export's encode, the same with or without a grade (graded minus ungraded within 0.15 by channel). All 224 library
+  files read through Comfy; the conversions against their Hald images 0.2 levels on average (the worst file 0.74).
+
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15. Built 12-18.
