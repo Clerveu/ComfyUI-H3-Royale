@@ -524,9 +524,12 @@ Things the page will need that are not being worked on now. Added to as they com
                             The page only: the queue, getting the film out, pictures from Comfy's folders (those three done
                             12-17: Queue and Stop for this film's job only; Export; From Comfy's folders, Use this frame), the way back into
                             the graph, saved cards and libraries, comparing settings from the page (those three done 12-19, below). In order of friction
-5  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
-                            standard here first; with it, order or time once a song or reference video is on the timeline (11.5)
-last  the music video page  rebuilt around this one, only after 5 (the owner, 12-17: stretch polish at the very end; it should
+5  every feature still to come   what is listed below and not built, and anything new that comes up before 6. All of it
+                            lands before the polish (the owner, 12-19)
+6  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
+                            standard here first; with it, order or time once a song or reference video is on the timeline (11.5).
+                            Holistic: done once everything that will be on the page is known (the owner, 12-19)
+last  the music video page  rebuilt around this one, only after 6 (the owner, 12-17: stretch polish at the very end; it should
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
 
