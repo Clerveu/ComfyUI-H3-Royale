@@ -666,6 +666,31 @@ as H3 will get it. As built:
   Text: `mask shape: grow 24, feather 8, invert, hide blur 24` under the video card.
 - Crop to mask and a reference strength below 1 are not offered: a run refuses both.
 
+**Next: the page's own player, draft then finish, and editing a finished film (agreed with the owner, 12-19).**
+In this order:
+- **The page's own player.** The viewer and Play film play the film straight from the blocks' kept takes: two clips
+  loaded in turn so joins have no gap, drawn through a shader on the page that applies every edit below as it plays,
+  two clips overlapping for a dissolve. Any change shows at once, with nothing queued. The engine puts the film
+  together with the same formulas, and its file is needed only for Export.
+- **Draft then finish.** Renders are always drafts: the upscale pass tick comes off the page's settings page (the
+  box keeps its own); the upscale settings stay there, as how finishing is done. "Finish" beside Render what needs it
+  upscales the picked take of every block not yet finished; "Finish this take" on a block. A finished take is the same
+  take with "finished" on it, not a new one; the viewer, Play film and Export use the finished version where there is
+  one; an unfinished take shows its draft. Changing the upscale settings marks finished takes as needing finishing
+  again and leaves drafts alone.
+- **Black and white, and colour.** On a look card: "Make the shots it is on black and white", and brightness,
+  contrast, saturation and the rest of an editor's simplest colour panel (gamma, warmth). They act wherever the
+  look's bars are, flows included when a bar covers them; where a bar ends the next block is as rendered (a bar
+  ending on a shot before a flow: at the flow's start). The look's words go to H3 as typed; nothing is added. True
+  black and white: each frame's brightness, no colour left; on or off.
+- **Editing a finished film.** Fade in from black / out to black on a shot's start or end at a cut or the film's
+  ends, dragged from the block's top corner, the sound fading with it. A dissolve on a cut, dragged on the cut, the
+  two shots overlapping by that many frames and their sound crossfading, up to what both have to spare. Speed 0.25x
+  to 4x, its sound stretched at its own pitch; reverse, silent (Comfy writes a reversed copy); a freeze of the first
+  or last frame for a length dragged out, silent: these three on a shot with a cut on both sides, as the trim is.
+  Volume in dB, or mute, on any shot or flow.
+- All of it after rendering: nothing renders again, and each block is drawn at its length on screen.
+
 **Cards and videos, second round** (agreed with the owner, 12-15: each needs engine work)
 - A LoRA that belongs to a card; a structure guide on some shots only; a swap with a drawn mask; carrying on from a video anywhere but the first shot. All four built 12-18.
 - The footage lane (a long video remade stretch by stretch, carrying on from a clip) from section 15. Built 12-18.
