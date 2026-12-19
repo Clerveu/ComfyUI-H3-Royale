@@ -605,13 +605,11 @@ last  the music video page  rebuilt around this one, only after 5 (the owner, 12
   run (`steps {z:8}`, an arms line per combination `z = 12; y = 0.7`), so an arm reaches a LoRA card's strength and
   a flow's shots come back from the cache; the results page names each slot's column by its setting. Every
   combination is checked with the run's own plan check before queueing; words that would change more of what the
-  block is sent than themselves (a card's name, a spoken line) are refused in the window. Comparing the whole film
-  (model, text encoder, size, VAEs, upscale) is out of scope (the owner, 12-19).
+  block is sent than themselves (a card's name, a spoken line) are refused in the window.
 - **Saved cards.** "Save to library" on a card's panel; "From the library" beside a kind's + in the bin, when the
   library has one of that kind. A card goes with its variants and its LoRA cards (a variant saves the card it is a
   variant of; a LoRA card saved alone goes with nothing); not its bars. Loading makes a copy; a name the film has
   becomes the next free one. One library for every film, `h3_royale_cards.json` beside the templates; paths, not copies.
-  Sharing a library with other people is out of scope (the owner, 12-19).
 
 **The timeline shows each block as long as it is on screen, by whose words made each frame (decided with the owner
 and built, 12-17).** A first build drew a flow from where its render starts; the frames it holds of the shot before
@@ -665,7 +663,6 @@ to combinations a run refuses; not in this round.
 **Idea pile** (the owner's, not weighed yet)
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused. Built 12-19.
 - A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
-- Libraries: with the two above, people build collections of camera movements and looks. Built 12-19 as saved cards; sharing them is out of scope (the owner, 12-19).
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
