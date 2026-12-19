@@ -2665,7 +2665,7 @@
   async function checkFilm() {
     if (!P.shots.length) return null;
     const C = compile();
-    try { const r = await post("/h3royale/sb/check", { settings: runSettings(), prompt: C.prompt, storyboard: C.storyboard, media: C.media }); return r.error || null; }
+    try { const r = await post("/h3royale/sb/check", { settings: runSettings(), prompt: C.prompt, storyboard: C.storyboard, media: C.media }); return r.error ? r.error.replace(/^(arm 0 \(baseline\)|the node's own settings): /, "") : null; }
     catch (e) { return null; }
   }
   async function drawSettings() {
