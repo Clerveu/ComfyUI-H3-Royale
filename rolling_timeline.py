@@ -634,9 +634,36 @@ def check_post(pieces):
             raise ValueError(f"{nm}: its dissolves ({d} and {d_next} frames) and what its bridges hold ({held}) are more than the {outs[i]} frames it shows")
 
 
+_LUTS = {}   # (path, mtime, size) -> the table as grid_sample takes it, for this run
+
+
+def lut_table(name):
+    """A look's LUT by its storyboard name -> its table [1, 3, n (blue), n (green), n (red)] as float32."""
+    from .storyboard import lut_file, read_cube
+    p = lut_file(name)
+    st = os.stat(p)
+    k = (p, st.st_mtime_ns, st.st_size)
+    if k not in _LUTS:
+        _, t = read_cube(p, name)
+        _LUTS[k] = torch.from_numpy(t).permute(3, 0, 1, 2).unsqueeze(0).contiguous()
+    return _LUTS[k]
+
+
+def apply_lut(x, tab):
+    """Frames [n, H, W, 3] (0..1) through a 3D LUT, trilinear: the colour (r, g, b) is looked up at r, g, b times
+    (size - 1) between the table's entries. The page's shader does the same (royale_page/sb.js, GRADE)."""
+    out = torch.empty_like(x)
+    for i in range(x.shape[0]):   # a frame at a time, to keep the lookup's memory small
+        grid = (x[i].float() * 2 - 1).reshape(1, 1, x.shape[1], x.shape[2], 3)   # x, y, z: red, green, blue
+        y = torch.nn.functional.grid_sample(tab, grid, mode="bilinear", padding_mode="border", align_corners=True)
+        out[i] = y[0, :, 0].permute(1, 2, 0).to(x.dtype)
+    return out
+
+
 def grade(x, tints):
     """A look's colour on frames [n, H, W, 3] (0..1), in place where it can be: the page's player does the same in
-    its shader (royale_page/sb.js, GRADE). Warmth, brightness, contrast, saturation, gamma, then black and white."""
+    its shader (royale_page/sb.js, GRADE). Warmth, brightness, contrast, saturation, gamma, then the LUT at its
+    strength (mixed with the frame before it), then black and white."""
     luma = torch.tensor([0.2126, 0.7152, 0.0722], dtype=x.dtype)
     for t in tints:
         w = float(t.get("warmth", 0)) / 100
@@ -655,6 +682,13 @@ def grade(x, tints):
         g = float(t.get("gamma", 1) or 1)
         if g != 1:
             x.pow_(1 / g)
+        mix = float(t.get("lut_mix", 1))
+        if t.get("lut") and mix > 0:
+            y = apply_lut(x, lut_table(t["lut"]))
+            if mix >= 1:
+                x[...] = y
+            else:
+                x.add_((y - x) * mix)
         if t.get("bw"):
             x[...] = (x * luma).sum(-1, keepdim=True)
     return x.clamp_(0, 1)

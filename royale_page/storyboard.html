@@ -66,6 +66,10 @@
   .trim .vstage { flex:1 1 auto; min-height:120px; display:flex; align-items:center; justify-content:center; overflow:hidden; }
   .trim .vinner { position:relative; flex:none; } .trim .vinner video { width:100%; height:100%; display:block; object-fit:fill; }
   .trimdlg { height:62vh; display:flex; } .trimdlg .trim { height:100%; }
+  .lutbrowse { margin-top:8px; } .lutlist { max-height:340px; overflow-y:auto; margin-top:5px; border:1px solid var(--line, #333); border-radius:6px; }
+  .lutgroup { position:sticky; top:0; background:var(--panel); padding:4px 8px; font-size:11px; color:var(--dim); text-transform:uppercase; letter-spacing:.04em; }
+  .lutrow { display:flex; justify-content:space-between; gap:8px; padding:3px 8px; cursor:pointer; font-size:12px; } .lutrow .dim { font-size:11px; }
+  .lutrow.hi { background:var(--b); color:#000; } .lutrow.hi .dim { color:#000a; } .lutrow.kept { font-weight:600; }
   .cropwrap { display:flex; justify-content:center; } .cropstage { position:relative; } .cropstage canvas { display:block; }
   .cropov { position:absolute; inset:0; overflow:hidden; cursor:crosshair; touch-action:none; }
   .cropr { position:absolute; box-shadow:0 0 0 9999px #000a; outline:1px solid #ffb454; cursor:move; }

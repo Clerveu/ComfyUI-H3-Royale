@@ -749,13 +749,13 @@ def register(routes):
         return _json({"ok": True})
 
     KINDS = {"picture": (".png", ".jpg", ".jpeg", ".webp", ".bmp"), "video": (".mp4", ".webm", ".mov", ".mkv"),
-             "sound": (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus")}
+             "sound": (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"), "lut": (".cube",)}
 
     @routes.get("/h3royale/files")
     async def media_files(request):
         where, kind = request.query.get("where", "input"), request.query.get("kind", "picture")
         if where not in ("input", "output") or kind not in KINDS:
-            return _fail("where is input or output; kind is picture, video or sound")
+            return _fail("where is input or output; kind is picture, video, sound or lut")
         root = folder_paths.get_input_directory() if where == "input" else folder_paths.get_output_directory()
 
         def walk():
@@ -772,6 +772,42 @@ def register(routes):
             out.sort(reverse=True)
             return [{"file": f, "t": int(t)} for t, f in out[:5000]]
         return _json(await asyncio.get_running_loop().run_in_executor(None, walk))
+
+    @routes.get("/h3royale/luts")
+    async def lut_library(request):
+        """The pack's own LUTs (luts/index.json): [{file, name, kind: film | bw | grade, by}]."""
+        from . import storyboard
+        return _json(_read_json(os.path.join(storyboard.LUT_DIR, "index.json")) or [])
+
+    luts_read = {}
+
+    @routes.get("/h3royale/lut")
+    async def lut_data(request):
+        """?file: a LUT as a look names it (in the library, else in the input folder), read and checked as the engine
+        reads it -> its size n as a little-endian uint32, then its n^3 entries (red fastest, then green, then blue)
+        as r, g, b uint16 (0..65535). A file the engine would refuse -> {error: the sentence why}, 400."""
+        from . import storyboard
+        importlib.reload(storyboard)
+        name = str(request.query.get("file") or "")
+        try:
+            path = storyboard.lut_file(name)
+            key = (path, os.stat(path).st_mtime_ns)
+        except ValueError as e:
+            return _fail(str(e).removeprefix("lut: "))
+
+        def make():
+            import numpy as np
+            n, t = storyboard.read_cube(path, name.split("/")[-1])
+            return np.uint32(n).tobytes() + np.round(t.reshape(-1) * 65535).astype("<u2").tobytes()
+        if key not in luts_read:
+            try:
+                data = await asyncio.get_running_loop().run_in_executor(None, make)
+            except ValueError as e:
+                return _fail(str(e))
+            while len(luts_read) >= 64:
+                luts_read.pop(next(iter(luts_read)))
+            luts_read[key] = data
+        return web.Response(body=luts_read[key], content_type="application/octet-stream", headers={"Cache-Control": "no-cache"})
 
     @routes.post("/h3royale/sb/export")
     async def sb_export(request):

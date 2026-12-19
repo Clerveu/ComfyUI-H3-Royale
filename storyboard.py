@@ -121,7 +121,10 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    back, and so does naming zara again. It uses zara's pictures, words, keep and voice where it gives none.
    A look is words: they go where {look} is in the prompt, or after the piece's own text. "colour:" under a look
    ("colour: black and white, brightness 10, contrast 20, saturation 120, gamma 1.1, warmth 15") is done to the
-   film's frames after rendering, on every piece the look is on; it is never sent. A soundscape's words
+   film's frames after rendering, on every piece the look is on; it is never sent. "lut:" under a look ("lut:
+   gmic/bw/kodak-tri-x-400.cube, 0.8") is a 3D .cube file in the pack's library (luts/) or in Comfy's input folder,
+   at a strength of 0 to 1 (1 when not said), done after the colour line's gamma and before its black and white;
+   never sent either. A soundscape's words
    go where {soundscape} is, or under overall_soundscape: (made at the end if the prompt has none); music's go
    where {music} is, or under non_diegetic_music:. {music} with no music on is "N/A", H3's word for none.
    {task} in the prompt is the kind of job from what the piece is handed: [reference generation], with
@@ -159,6 +162,7 @@ in each piece. A tag for a picture a piece doesn't have is reported in the plan 
 does that part). {still 2} is the same thing with a stand-in: shot 1 is handed picture_2 where the still will
 be, and every later piece gets the still there and is never handed picture_2.
 """
+import os
 import re
 
 try:
@@ -251,6 +255,122 @@ def read_colour(said, where):
             raise ValueError(f"storyboard: {where}: colour: {m.group(1)} is {lo} to {hi}, not {m.group(2)}")
         out[m.group(1)] = v
     return out
+
+
+LUT_LINE = re.compile(r"(?i)^\s*lut\s*:\s*(.*)$")   # under a look card: a .cube file and how much of it: lut: gmic/bw/kodak-tri-x-400.cube, 0.8
+LUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "luts")
+# words in a LUT's name, title or notes that say it is made for a camera's log footage (or Cineon, ACEScc)
+LOG_WORDS = re.compile(r"(?i)(?<![a-z0-9])(s[ -]?log ?[23]?|log ?c ?[34]?|v[ -]?log|c[ -]?log ?[23]?|f[ -]?log ?2?|n[ -]?log|d[ -]?log|l[ -]?log|"
+                       r"red ?log ?film|log3g1[02]|bmd ?film|blackmagic ?film|apple ?log|canon ?log|arri ?log|cineon|acescct?|log)(?![a-z0-9])")
+
+
+def lut_file(name):
+    """A look's LUT as the storyboard names it -> its path: in the pack's library (luts/), else in Comfy's input
+    folder. Raises ValueError when it is in neither."""
+    import os
+    n = str(name or "").strip().replace("\\", "/")
+    if not n.lower().endswith(".cube") or n.startswith("/") or ":" in n or ".." in n.split("/"):
+        raise ValueError(f"lut: {n or 'nothing'} isn't a .cube file in the pack's library or in Comfy's input folder")
+    p = os.path.join(LUT_DIR, *n.split("/"))
+    if os.path.isfile(p):
+        return p
+    try:
+        import folder_paths
+        p = os.path.join(folder_paths.get_input_directory(), *n.split("/"))
+        if os.path.isfile(p):
+            return p
+    except ImportError:
+        pass
+    raise ValueError(f"lut: there is no {n} in the pack's library or in Comfy's input folder")
+
+
+def read_cube(path, name=None):
+    """A 3D .cube file -> (its size n, its table as float32 [n (blue), n (green), n (red), 3]), red running fastest as
+    the file lists it. Refuses, with a sentence why, a file that isn't a plain 3D .cube for ordinary video: a 1D LUT,
+    a 1D shaper ahead of the table, an input range other than 0 to 1, or one made for camera log footage."""
+    import os
+    import numpy as np
+    name = name or os.path.basename(path)
+    rec = "Pick one made for ordinary (Rec.709) video."
+    hit = LOG_WORDS.search(re.sub(r"[_.]+", " ", os.path.splitext(os.path.basename(path))[0]))
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            text = f.read()
+    except OSError as e:
+        raise ValueError(f"{name} can't be read: {e.strerror or e}")
+    n, one, lo, hi, data, said = 0, 0, None, None, [], []
+    for line in text.splitlines():
+        s = line.strip()
+        if not s:
+            continue
+        if s[0] == "#":
+            said.append(s[1:])
+            continue
+        if s[0].isalpha():
+            k, _, v = s.partition(" ")
+            k, v = k.upper(), v.strip()
+            try:
+                if k == "TITLE":
+                    said.append(v.strip('"'))
+                elif k == "LUT_3D_SIZE":
+                    n = int(v)
+                elif k == "LUT_1D_SIZE":
+                    one = int(v)
+                elif k == "DOMAIN_MIN":
+                    lo = [float(x) for x in v.split()]
+                elif k == "DOMAIN_MAX":
+                    hi = [float(x) for x in v.split()]
+                elif k == "LUT_3D_INPUT_RANGE":
+                    lo, hi = [float(v.split()[0])] * 3, [float(v.split()[1])] * 3
+            except (ValueError, IndexError):
+                raise ValueError(f"{name} can't be read as a .cube file: its line “{s[:60]}” isn't understood")
+            continue
+        data.append(s)
+    if not n:
+        raise ValueError(f"{name} is a 1D LUT, which only changes each colour channel on its own. Pick a 3D .cube." if one else
+                         f"{name} isn't a 3D .cube file: it has no LUT_3D_SIZE line.")
+    if one:
+        raise ValueError(f"{name} has a 1D part ahead of its 3D table, which is how LUTs for log or linear footage are made. {rec}")
+    for w in [hit] + [LOG_WORDS.search(re.sub(r"[_.]+", " ", x)) for x in said]:
+        if w:
+            raise ValueError(f"{name} is made for footage shot in a camera's log mode (it says “{w.group(0).strip()}”). "
+                             f"H3's frames are ordinary video, so it would come out wrong. {rec}")
+    if (lo and any(abs(x) > 1e-6 for x in lo)) or (hi and any(abs(x - 1) > 1e-6 for x in hi)):
+        raise ValueError(f"{name} takes colours from {lo or [0] * 3} to {hi or [1] * 3}, which is log or linear footage, not ordinary video. {rec}")
+    if not 2 <= n <= 256:
+        raise ValueError(f"{name} can't be read as a .cube file: its size {n} is out of range")
+    try:
+        t = np.array(" ".join(data).split(), dtype=np.float32)
+    except ValueError:
+        raise ValueError(f"{name} can't be read as a .cube file: some of its numbers aren't numbers")
+    if t.size != n ** 3 * 3:
+        raise ValueError(f"{name} can't be read as a .cube file: it says {n} a side ({n ** 3} entries) and has {t.size // 3}")
+    return n, np.clip(t.reshape(n, n, n, 3), 0, 1)
+
+
+def read_lut(said, where):
+    """A look's lut line: "gmic/bw/kodak-tri-x-400.cube, 0.8" -> {"lut", "lut_mix"} (its strength 0 to 1; 1 when
+    not said). The file is found and read here, so a film that names one it can't use is refused before rendering."""
+    s = (said or "").strip()
+    m = re.match(r"^(.*?)\s*,\s*([+-]?\d+(?:\.\d+)?)$", s)
+    name, mix = (m.group(1), float(m.group(2))) if m else (s, 1.0)
+    if not 0 <= mix <= 1:
+        raise ValueError(f"storyboard: {where}: lut: its strength is 0 to 1, not {m.group(2)}")
+    try:
+        read_cube(lut_file(name), name)
+    except ValueError as e:
+        raise ValueError(f"storyboard: {where}: {e}")
+    return {"lut": name.strip().replace("\\", "/"), "lut_mix": mix}
+
+
+def look_tint(card):
+    """What a look card does to the colour of the blocks it is on, after rendering, or None: its colour line and its
+    LUT together (rolling_timeline, grade)."""
+    if not card.get("colour") and not card.get("lut"):
+        return None
+    t = dict(card.get("colour") or read_colour("", ""))
+    t.update(card.get("lut") or {})
+    return t
 
 
 def mask_shape(said, where):
@@ -384,6 +504,10 @@ def parse(text):
         m = COLOUR_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "look":
             cur["colour"] = read_colour(m.group(1), f"look {cur['name']}")
+            continue
+        m = LUT_LINE.match(line)
+        if m and cur is not None and cur.get("kind") == "look":
+            cur["lut"] = read_lut(m.group(1), f"look {cur['name']}")
             continue
         m = SIZE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "video":
@@ -1568,7 +1692,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         for k in ("volume", "mute", "draft"):
             if p.get(k) is not None:
                 out[k] = p[k]
-        tints = [dict(cards[n]["colour"]) for n in cards_on if cards.get(n, {}).get("kind") == "look" and cards[n].get("colour")]
+        tints = [look_tint(cards[n]) for n in cards_on if cards.get(n, {}).get("kind") == "look" and look_tint(cards[n])]
         if tints:
             out["colour"] = tints
         if p.get("loop"):

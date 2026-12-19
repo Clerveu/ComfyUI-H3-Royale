@@ -111,7 +111,6 @@
   let job = null;                     // the render in the queue
   let roll = null;                    // several takes of one block, one run after another: { ref, n, k }
   let undo = [];
-  let mode = "block";                 // the viewer: the selected block, or the film
   let lastL = null;                   // the timeline as last drawn (layout)
   let panel = null;                   // the Royale box's own list of settings
 
@@ -555,6 +554,7 @@
       if (isWords(c)) {
         head.push(`${c.kind} ${nm}: ${wrapNames(oneLine(c.is))}`);
         if (c.kind === "look" && !opt.raw && colourWords(c)) head.push(`  colour: ${colourWords(c)}`);
+        if (c.kind === "look" && !opt.raw && lutOn(c)) head.push(`  lut: ${c.lut.file}${mixOf(c) < 1 ? ", " + mixOf(c) : ""}`);
         if (c.kind === "camera" && oneLine(c.move)) head.push(`  move: ${wrapNames(oneLine(c.move))}`);
         continue;
       }
@@ -691,7 +691,9 @@
   // a look's colour settings: black and white, brightness, contrast, saturation, gamma, warmth (the engine's grade)
   const COLOUR = [["brightness", "Brightness", -100, 100, 1, 0], ["contrast", "Contrast", -100, 100, 1, 0], ["saturation", "Saturation", 0, 200, 1, 100],
                   ["gamma", "Gamma", 0.2, 3, 0.05, 1], ["warmth", "Warmth", -100, 100, 1, 0]];
-  const tintOf = (c) => { const t = { bw: !!c.bw }; for (const [k, , , , , d] of COLOUR) t[k] = c.col && said(c.col[k]) ? +c.col[k] : d; return t; };
+  const tintOf = (c) => { const t = { bw: !!c.bw, lut: lutOn(c) ? c.lut.file : null, mix: mixOf(c) }; for (const [k, , , , , d] of COLOUR) t[k] = c.col && said(c.col[k]) ? +c.col[k] : d; return t; };
+  // a look's LUT: {file: in the pack's library or Comfy's input folder, mix: 0..1, 1 when not said}
+  const lutOn = (c) => !!(c.lut && c.lut.file), mixOf = (c) => (c.lut && said(c.lut.mix) ? +c.lut.mix : 1);
   const colourWords = (c) => { const t = tintOf(c), w = t.bw ? ["black and white"] : [];
     for (const [k, , , , , d] of COLOUR) if (t[k] !== d) w.push(`${k} ${t[k]}`); return w.join(", "); };
   // H3's own six sections, written by the page unless the film has a layout of its own (the Whole film window).
@@ -1150,7 +1152,7 @@
     ruler.onclick = (e) => {   // the film, from the frame clicked
       const x = tlX(e), it = L.items.find((i) => (i.kind === "shot" || i.sh.join.kind === "flow") && x >= i.x && x < i.x + i.w); if (!it) return;
       const b = it.kind === "shot" ? it.sh : it.sh.join;
-      mode = "film"; drawViewer(); player.seek(it.at + Math.round((x - it.x) / Math.max(1, it.w - 2) * (onScreen(b) - 1)));
+      player.seek(it.at + Math.round((x - it.x) / Math.max(1, it.w - 2) * (onScreen(b) - 1)));
     };
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
@@ -1511,16 +1513,31 @@
       if (!room) last.join.kind = "cut";
       // a card that was on the last shot is on the new one too
       if (last) for (const u of P.uses) if (u.b === sref(last)) u.b = sref(sh);
-      sel = { type: "shot", ids: [sref(sh)] }; mode = "block";
+      sel = { type: "shot", ids: [sref(sh)] };
     });
+    toMarker();
     const t = $("#insp textarea"); if (t) t.focus();
   }
   function select(type, id, add) {
     if (add && sel.type === type) sel.ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
     else sel = { type, ids: [id] };
     if (!sel.ids.length) sel.type = null;
-    mode = "block";
     draw();
+    if (!add) toMarker();
+  }
+  // the marker onto what was selected: a block's first frame; a cut's next shot; a card or bar's first block, when
+  // the marker isn't on a block it is on already
+  function toMarker() {
+    if (sel.ids.length !== 1 || !P.shots.length) return;
+    const at = screenAt(), id = sel.ids[0];
+    if (sel.type === "shot" || (sel.type === "join" && blockOf(id).kind === "flow")) { player.seek(at.get(id)); return; }
+    if (sel.type === "join") { const B = P.shots[P.shots.indexOf(shotOf(id)) + 1]; if (B) player.seek(at.get(sref(B))); return; }
+    const c = sel.type === "card" ? cardOf(id) : sel.type === "use" ? cardOf((P.uses.find((u) => u.id === id) || {}).card) : null;
+    if (!c) return;
+    const prog = filmProgram(), F = player.frameNow(), on = (g) => onAtRef(g.ref).includes(c);
+    if (prog.some((g) => F >= g.at && F < g.at + g.out && on(g))) return;
+    const u = sel.type === "use" ? P.uses.find((x) => x.id === id) : null, g = u ? prog.find((x) => x.ref === u.a) : prog.find(on);
+    if (g) player.seek(g.at);
   }
   function removeSelected() {
     if (!sel.type) return;
@@ -1803,8 +1820,8 @@
         el("button", { text: "From Comfy's folders", onclick: () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got)) })));
       if (c.file) {
         const t = [+c.t0 || 0, +c.t1 || 0], cut = !snd && (c.crop || c.mirror);
-        box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: (snd ? "Drag the handles in the viewer to choose the part H3 is handed." : "Drag the handles in the viewer to choose the part H3 is handed, and drag on its picture to crop it.")
-          + (t[0] || t[1] ? ` It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}.` : "") + (cut ? ` It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
+        box.append(el("div", { class: "row", style: "margin-top:6px" }, el("button", { text: snd ? "Choose its part" : "Choose its part, crop or mirror it", onclick: () => trimCard(c) })));
+        if (t[0] || t[1] || cut) box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
       if (sel.type === "card") box.append(el("p", { class: "dim sm", text: "Drag it onto a shot, then click its bar on the timeline to say what it is for there. The same file can do different things on different shots." }));
     } else if (c.kind === "picture") {
@@ -2071,7 +2088,87 @@
       r.ondblclick = () => edit(() => { if (c.col) delete c.col[k]; });
       out.append(el("div", { class: "row sm", style: "gap:6px", title: "Double-click to put it back" }, el("span", { style: "min-width:72px", text: lab }), r, v));
     }
+    out.append(lutPanel(c));
     return out;
+  }
+  // ---- a look's LUT: a film stock or a grade as a 3D .cube, at a strength, after the colour settings and before
+  // black and white. From the pack's library (luts/), Comfy's input folder or the computer
+  let lutLib = null, lutOpen = null;   // the library's list; the look whose library list is open
+  const LUT_KINDS = [["film", "Film stocks"], ["bw", "Black and white"], ["grade", "Grades"]], LUT_BY = { gmic: "G'MIC", t3mujinpack: "t3mujinpack" };
+  const lutList = () => lutLib || (lutLib = getJSON("/h3royale/luts").catch(() => { lutLib = null; return []; }));
+  const lutsRead = new Map();          // file -> its table, as the engine reads it: Promise<{n, u16}>, or a refusal
+  function lutData(file) {
+    if (!lutsRead.has(file)) lutsRead.set(file, fetch(`/h3royale/lut?file=${encodeURIComponent(file)}`).then(async (r) => {
+      if (!r.ok) { let m = "It can't be read."; try { m = (await r.json()).error || m; } catch (e) {} lutsRead.delete(file); throw new Error(m); }
+      const b = await r.arrayBuffer(); return { n: new Uint32Array(b, 0, 1)[0], u16: new Uint16Array(b, 4) };
+    }));
+    return lutsRead.get(file);
+  }
+  async function setLut(c, file) {   // a LUT the engine can use goes on the look; one it would refuse is said why, and isn't
+    try { await lutData(file); } catch (e) { say(e.message, true); return; }
+    edit(() => { c.lut = Object.assign({ file }, said(c.lut && c.lut.mix) && +c.lut.mix < 1 ? { mix: +c.lut.mix } : {}); });
+  }
+  function lutPanel(c) {
+    const out = el("div", { style: "margin-top:10px" }), name = el("span", { class: "grow sm", text: lutOn(c) ? c.lut.file.split("/").pop() : "none" });
+    lutList().then((all) => { const x = lutOn(c) && all.find((e) => e.file === c.lut.file); if (x) name.textContent = `${x.name} · ${LUT_BY[x.by] || x.by}`; });
+    const fileIn = el("input", { type: "file", accept: ".cube", style: "display:none" });
+    fileIn.onchange = async () => { const f = fileIn.files[0]; if (!f) return; try { await setLut(c, await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } };
+    out.append(el("div", { class: "lab", text: "LUT" }),
+      el("div", { class: "row", style: "gap:6px" }, name, lutOn(c) ? el("button", { text: "✕", title: "Take the LUT off", onclick: () => edit(() => { delete c.lut; }) }) : null),
+      el("div", { class: "row", style: "margin-top:5px;gap:6px;flex-wrap:wrap" },
+        el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; drawInspector(); } }),
+        el("button", { text: "From Comfy's folders", onclick: () => fromComfy("lut", false, (got) => setLut(c, got[0])) }),
+        el("button", { text: "From the computer", onclick: () => { fileIn.value = ""; fileIn.click(); } }), fileIn));
+    if (lutOn(c)) {
+      const r = el("input", { type: "range", min: 0, max: 1, step: 0.01, style: "flex:1" }), v = el("span", { class: "dim", style: "min-width:38px;text-align:right" });
+      let live = false; r.value = mixOf(c); v.textContent = mixOf(c).toFixed(2);
+      r.oninput = () => { if (!live) { snap(); live = true; } c.lut = Object.assign({}, c.lut, { mix: +r.value }); if (+r.value === 1) delete c.lut.mix; v.textContent = (+r.value).toFixed(2); drawViewer(); };
+      r.onchange = () => { live = false; changed(); draw(); };
+      r.ondblclick = () => edit(() => { delete c.lut.mix; });
+      out.append(el("div", { class: "row sm", style: "gap:6px;margin-top:5px", title: "Double-click to put it back" }, el("span", { style: "min-width:72px", text: "Strength" }), r, v));
+    }
+    if (lutOpen === c.id) out.append(lutBrowser(c));
+    return out;
+  }
+  // the library as a list grouped by kind: moving over a name (the mouse, or the arrow keys in the box above it) shows
+  // it in the viewer at once; a click or Enter keeps it; leaving the list or Escape puts back the one kept
+  function lutBrowser(c) {
+    const kept = c.lut ? Object.assign({}, c.lut) : null, find = el("input", { type: "text", placeholder: "Type part of a name to narrow the list", style: "width:100%" });
+    const list = el("div", { class: "lutlist" }); let rows = [], hi = -1;
+    const show = (file) => { if ((c.lut && c.lut.file) === file) return; if (file) c.lut = Object.assign({}, kept || {}, { file }); else delete c.lut; drawViewer(); };
+    const back = () => { if (kept) c.lut = Object.assign({}, kept); else delete c.lut; drawViewer(); };
+    const light = (i, go) => {
+      if (hi >= 0 && rows[hi]) rows[hi].el.classList.remove("hi"); hi = i; if (i < 0 || !rows[i]) return;
+      rows[i].el.classList.add("hi"); if (go) rows[i].el.scrollIntoView({ block: "nearest" });
+      show(rows[i].file); for (const k of [i - 2, i - 1, i + 1, i + 2]) if (rows[k]) lutData(rows[k].file).catch(() => {});   // the neighbours, ready
+    };
+    const keep = (file) => { back(); lutOpen = null; if (!kept || kept.file !== file) setLut(c, file); else drawInspector(); };
+    const paint = (all) => {
+      list.textContent = ""; rows = []; hi = -1;
+      const q = find.value.trim().toLowerCase();
+      for (const [k, title] of LUT_KINDS) {
+        const hits = all.filter((e) => e.kind === k && (!q || e.name.toLowerCase().includes(q) || (LUT_BY[e.by] || "").toLowerCase().includes(q)));
+        if (!hits.length) continue;
+        list.append(el("div", { class: "lutgroup", text: title }));
+        for (const e of hits) {
+          const i = rows.length, row = el("div", { class: "lutrow" + (kept && kept.file === e.file ? " kept" : "") }, el("span", { text: e.name }), el("span", { class: "dim", text: LUT_BY[e.by] || e.by }));
+          row.onmouseenter = () => light(i); row.onclick = () => keep(e.file);
+          rows.push({ el: row, file: e.file }); list.append(row);
+        }
+      }
+      if (!rows.length) list.append(el("div", { class: "dim sm", text: "Nothing with that in its name." }));
+    };
+    list.onmouseleave = () => { light(-1); back(); };
+    find.onblur = () => { if (!list.matches(":hover")) { light(-1); back(); } };
+    find.onkeydown = (e) => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); light(Math.max(0, Math.min(rows.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1))), true); }
+      else if (e.key === "Enter") { e.preventDefault(); if (rows[hi]) keep(rows[hi].file); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); lutOpen = null; drawInspector(); }
+    };
+    lutList().then((all) => { find.oninput = () => { back(); paint(all); }; paint(all);
+      const k = kept ? rows.findIndex((r) => r.file === kept.file) : -1; if (k >= 0) requestAnimationFrame(() => rows[k].el.scrollIntoView({ block: "center" })); });
+    requestAnimationFrame(() => find.focus());
+    return el("div", { class: "lutbrowse" }, find, list);
   }
   function loraPanel(c) {
     const wrap = el("div", {});
@@ -2327,7 +2424,7 @@
       const q = find.value.trim().toLowerCase(), hits = list.filter((x) => !q || x.file.toLowerCase().includes(q));
       for (const x of hits.slice(0, shown)) {
         const tile = el("div", { class: "f" + (chosen.includes(x.file) ? " on" : ""), title: x.file },
-          kind === "picture" ? el("img", { src: view(x.file), loading: "lazy", draggable: "false" }) : el("div", { class: "noimg", text: kind === "sound" ? "♪" : "▶" }),
+          kind === "picture" ? el("img", { src: view(x.file), loading: "lazy", draggable: "false" }) : el("div", { class: "noimg", text: kind === "sound" ? "♪" : kind === "lut" ? "LUT" : "▶" }),
           el("div", { class: "n", text: x.file.split("/").pop() }));
         tile.onclick = () => { if (!multi) return take([x.file]); const k = chosen.indexOf(x.file); if (k >= 0) chosen.splice(k, 1); else chosen.push(x.file); addB.disabled = !chosen.length; addB.textContent = chosen.length ? `Add ${chosen.length}` : "Add"; paint(); };
         grid.append(tile);
@@ -2472,8 +2569,7 @@
   }
 
   // a sound's or a video's stretch on its waveform or a strip of its frames, and a video's crop on its frame and its
-  // mirror: in the viewer while a sound or video card or its bar is selected
-  let trim = null;                  // the one on screen: {id, file, box, paint}
+  // mirror: in a window, from the card's panel
   const waves = new Map();          // file -> its samples at 8 kHz (null: no sound in it)
   const strips = new Map();         // file -> {dur, frames: [{t, bmp}]}, a strip of its frames as they are read
   async function waveOf(file) {
@@ -2589,15 +2685,16 @@
     waveOf(file).then((d) => { data = d; if (d) { loud = 0.01; for (let i = 0; i < d.length; i += 7) loud = Math.max(loud, Math.abs(d[i])); } paint(); });
     return { box, paint, med };
   }
-  function drawTrimmer(v, card) {
-    if (trim && trim.id === card.id && trim.file === card.file && v.contains(trim.box)) { trim.paint(); return; }
-    const id = card.id, C = () => cardOf(id) || card;
-    const T = trimmer({ file: card.file, snd: card.kind === "sound", dur: card.dur, get: () => C(),
-                        put: (o) => edit(() => { const c = C(); for (const [k, x] of Object.entries(o)) { if (x == null || x === false) delete c[k]; else c[k] = x; } }) });
-    v.textContent = ""; v.append(T.box);
-    trim = { id, file: card.file, box: T.box, paint: T.paint };
-    T.paint();
+  function trimCard(card) {   // a sound or video card's part, crop and mirror, put on the card on Done
+    const snd = card.kind === "sound", st = { t0: +card.t0 || 0, t1: +card.t1 || 0, crop: card.crop || null, mirror: !!card.mirror };
+    const T = trimmer({ file: card.file, snd, dur: card.dur, get: () => st, put: (o) => { Object.assign(st, o); T.paint(); } });
+    dialog(el("h2", { text: snd ? "The sound, as H3 is handed it" : "The video, as H3 is handed it" }), el("div", { class: "trimdlg" }, T.box),
+      el("div", { class: "row", style: "margin-top:12px;gap:6px" }, el("span", { class: "grow" }),
+        el("button", { text: "Cancel", onclick: () => { T.med.pause(); closeDialog(); } }),
+        el("button", { class: "go", text: "Done", onclick: () => { T.med.pause(); closeDialog(); edit(() => { for (const [k, x] of Object.entries(st)) { if (x == null || x === false) delete card[k]; else card[k] = x; } }); } })));
+    requestAnimationFrame(T.paint);
   }
+
 
   // ---------------------------------------------------------------- the player
   // The viewer and Play film play the blocks' kept takes as they are: the clips loaded ahead in turn, so a join
@@ -2608,30 +2705,42 @@
   const VS = "attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }";
   const GRADE = `precision highp float;
 varying vec2 uv;
-uniform sampler2D ta, tb;
+uniform sampler2D ta, tb, la0, la1, la2, la3, lb0, lb1, lb2, lb3;
 uniform float w, ga, gb;
 uniform int na, nb;
-uniform vec4 pa[4], qa[4], pb[4], qb[4];
+uniform vec4 pa[4], qa[4], ma[4], pb[4], qb[4], mb[4];
 const vec3 L = vec3(0.2126, 0.7152, 0.0722);
-vec3 tint(vec3 c, vec4 p, vec4 q) {   // warmth, brightness, contrast, saturation, gamma, black and white
+vec3 cube(sampler2D t, vec3 c, vec4 m) {   // a 3D LUT, trilinear: m = its size, slices across, the texture's width, height
+  float n1 = m.x - 1.0, z = c.b * n1, z0 = min(floor(z), n1 - 1.0), r0 = floor((z0 + 0.5) / m.y), r1 = floor((z0 + 1.5) / m.y);
+  vec2 rg = c.rg * n1 + 0.5, o0 = vec2(z0 - r0 * m.y, r0) * m.x, o1 = vec2(z0 + 1.0 - r1 * m.y, r1) * m.x;
+  return mix(texture2D(t, (o0 + rg) / m.zw).rgb, texture2D(t, (o1 + rg) / m.zw).rgb, z - z0);   // red, green by the texture's filter; blue by hand
+}
+vec3 tint(vec3 c, vec4 p, vec4 q, vec4 m, sampler2D t) {   // warmth, brightness, contrast, saturation, gamma, the LUT, black and white
   float W = p.x / 100.0; c.r *= 1.0 + 0.2 * W; c.b *= 1.0 - 0.2 * W;
   c += p.y / 200.0;
   c = (c - 0.5) * (1.0 + p.z / 100.0) + 0.5;
   float y = dot(c, L); c = y + (c - y) * (p.w / 100.0);
   c = clamp(c, 0.0, 1.0);
   c = pow(c, vec3(1.0 / q.x));
+  if (m.x > 1.5 && q.z > 0.0) c = mix(c, cube(t, c, m), q.z);
   if (q.y > 0.5) c = vec3(dot(c, L));
   return c;
 }
 void main() {
   vec3 a = texture2D(ta, uv).rgb, b = texture2D(tb, uv).rgb;
-  for (int i = 0; i < 4; i++) { if (i >= na) break; a = tint(a, pa[i], qa[i]); }
-  for (int i = 0; i < 4; i++) { if (i >= nb) break; b = tint(b, pb[i], qb[i]); }
+  if (na > 0) a = tint(a, pa[0], qa[0], ma[0], la0);
+  if (na > 1) a = tint(a, pa[1], qa[1], ma[1], la1);
+  if (na > 2) a = tint(a, pa[2], qa[2], ma[2], la2);
+  if (na > 3) a = tint(a, pa[3], qa[3], ma[3], la3);
+  if (nb > 0) b = tint(b, pb[0], qb[0], mb[0], lb0);
+  if (nb > 1) b = tint(b, pb[1], qb[1], mb[1], lb1);
+  if (nb > 2) b = tint(b, pb[2], qb[2], mb[2], lb2);
+  if (nb > 3) b = tint(b, pb[3], qb[3], mb[3], lb3);
   a = clamp(a, 0.0, 1.0) * ga; b = clamp(b, 0.0, 1.0) * gb;
   gl_FragColor = vec4(mix(a, b, w), 1.0);
 }`;
   const takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`, revURL = (f) => `/h3royale/sb/rev/${P.id}/${f}`;
-  const looksOn = (ref) => onAtRef(ref).filter((c) => c.kind === "look" && colourWords(c)).map(tintOf);
+  const looksOn = (ref) => onAtRef(ref).filter((c) => c.kind === "look" && (colourWords(c) || lutOn(c))).map(tintOf);
   // a block as the player plays it: where it starts in the film as shown, how long, which clip and which of its frames
   function segOf(ref, at, alone) {
     const b = blockOf(ref), t = picked(ref), shot = !isFlow(b), file = t ? clipOf(ref) : null;
@@ -2654,7 +2763,7 @@ void main() {
   }
   const fadeAt = (g, j) => { const [fi, fo] = g.fade; return Math.min(1, fi && j < fi ? j / fi : 1, fo && j >= g.out - fo ? (g.out - 1 - j) / fo : 1); };
   const player = (() => {
-    let box = null, cv = null, gl = null, prog = null, U = {}, black = null, pool = [], ctx = null, raf = 0; const phs = new Map();
+    let box = null, cv = null, gl = null, prog = null, U = {}, black = null, pool = [], ctx = null, raf = 0, flt = false; const phs = new Map(), lts = new Map();
     let segs = [], range = [0, 1], loop = false, playing = false, t0 = 0, f0 = 0, fNow = 0, key = "", ui = {}, cap = "", lastSize = "";
     const now = () => (playing ? f0 + (performance.now() - t0) / 1000 * FPS : fNow);
     function texOf() { const t = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, t); for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v); return t; }
@@ -2666,8 +2775,10 @@ void main() {
       prog = gl.createProgram(); gl.attachShader(prog, sh(gl.VERTEX_SHADER, VS)); gl.attachShader(prog, sh(gl.FRAGMENT_SHADER, GRADE)); gl.linkProgram(prog); gl.useProgram(prog);
       const buf = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, buf); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), gl.STATIC_DRAW);
       const loc = gl.getAttribLocation(prog, "p"); gl.enableVertexAttribArray(loc); gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      for (const n of ["ta", "tb", "w", "ga", "gb", "na", "nb", "pa", "qa", "pb", "qb"]) U[n] = gl.getUniformLocation(prog, n.length === 2 && "pq".includes(n[0]) ? n + "[0]" : n);
+      for (const n of ["ta", "tb", "w", "ga", "gb", "na", "nb", "pa", "qa", "ma", "pb", "qb", "mb"]) U[n] = gl.getUniformLocation(prog, n.length === 2 && "pqm".includes(n[0]) ? n + "[0]" : n);
       gl.uniform1i(U.ta, 0); gl.uniform1i(U.tb, 1);
+      for (let i = 0; i < 4; i++) { gl.uniform1i(gl.getUniformLocation(prog, "la" + i), 2 + i); gl.uniform1i(gl.getUniformLocation(prog, "lb" + i), 6 + i); }   // the LUTs: units 2-5, 6-9
+      flt = !!(gl.getExtension("OES_texture_float") && gl.getExtension("OES_texture_float_linear"));
       black = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0]));
       for (let k = 0; k < 3; k++) {   // the clips: one showing, the next loading, a third for a dissolve
         const v = el("video", { class: "clip", preload: "auto", playsinline: "" }); v.muted = true; v.preservesPitch = true;
@@ -2719,9 +2830,26 @@ void main() {
       if (!p || !p.ready || p.v.readyState < 2) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
       gl.bindTexture(gl.TEXTURE_2D, p.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p.v);
     }
-    function tints(g, n, pq) { const P4 = new Float32Array(16), Q4 = new Float32Array(16), ts = g ? g.tints : [];
-      ts.forEach((t, i) => { P4.set([t.warmth, t.brightness, t.contrast, t.saturation], i * 4); Q4.set([t.gamma || 1, t.bw ? 1 : 0, 0, 0], i * 4); });
-      gl.uniform1i(U[n], ts.length); gl.uniform4fv(U[pq[0]], P4); gl.uniform4fv(U[pq[1]], Q4); }
+    // a LUT as a texture: its blue slices laid out in a grid, each slice n x n with red across and green down
+    function lutTex(file) {
+      if (lts.has(file)) return lts.get(file);
+      const e = { tex: null, m: [0, 0, 0, 0] }; lts.set(file, e);
+      lutData(file).then(({ n, u16 }) => {
+        const cols = Math.ceil(Math.sqrt(n)), W = cols * n, H = Math.ceil(n / cols) * n, px = flt ? new Float32Array(W * H * 3) : new Uint8Array(W * H * 3);
+        for (let b = 0; b < n; b++) { const ox = (b % cols) * n, oy = Math.floor(b / cols) * n;
+          for (let g = 0; g < n; g++) for (let r = 0; r < n; r++) { const s = ((b * n + g) * n + r) * 3, o = ((oy + g) * W + ox + r) * 3;
+            for (let k = 0; k < 3; k++) px[o + k] = flt ? u16[s + k] / 65535 : Math.round(u16[s + k] / 257); } }
+        gl.activeTexture(gl.TEXTURE2); e.tex = texOf(); gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, W, H, 0, gl.RGB, flt ? gl.FLOAT : gl.UNSIGNED_BYTE, px);
+        e.m = [n, cols, W, H];
+      }).catch(() => {});
+      return e;
+    }
+    function tints(g, n, pq, m, unit) { const P4 = new Float32Array(16), Q4 = new Float32Array(16), M4 = new Float32Array(16), ts = g ? g.tints : [];
+      ts.forEach((t, i) => { const L = t.lut ? lutTex(t.lut) : null; P4.set([t.warmth, t.brightness, t.contrast, t.saturation], i * 4); Q4.set([t.gamma || 1, t.bw ? 1 : 0, L && L.tex ? t.mix : 0, 0], i * 4);
+        if (L && L.tex) M4.set(L.m, i * 4); });
+      for (let i = 0; i < 4; i++) { const L = ts[i] && ts[i].lut ? lutTex(ts[i].lut) : null; gl.activeTexture(gl.TEXTURE0 + unit + i); gl.bindTexture(gl.TEXTURE_2D, L && L.tex ? L.tex : black); }
+      gl.uniform1i(U[n], ts.length); gl.uniform4fv(U[pq[0]], P4); gl.uniform4fv(U[pq[1]], Q4); gl.uniform4fv(U[m], M4); }
     function size() {
       const p = pool.find((x) => x.ready && x.v.videoWidth), ar = p ? p.v.videoWidth / p.v.videoHeight : 16 / 9;
       const W = box.clientWidth - 20, H = box.clientHeight - 56; let w = W, h = W / ar; if (h > H) { h = H; w = H * ar; }
@@ -2734,7 +2862,7 @@ void main() {
       const [A, B] = act, pa = A && pool.find((x) => x.seg === A), pb = B && pool.find((x) => x.seg === B);
       gl.viewport(0, 0, cv.width, cv.height);
       bind(0, pa, A); bind(1, pb, B);
-      tints(A, "na", ["pa", "qa"]); tints(B, "nb", ["pb", "qb"]);
+      tints(A, "na", ["pa", "qa"], "ma", 2); tints(B, "nb", ["pb", "qb"], "mb", 6);
       gl.uniform1f(U.ga, A ? fadeAt(A, F - A.at) : 0); gl.uniform1f(U.gb, B ? fadeAt(B, F - B.at) : 0);
       gl.uniform1f(U.w, B ? (F - B.at + 1) / (B.d + 1) : 0);
       gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
@@ -2752,6 +2880,7 @@ void main() {
       for (const g of soon) { const p = elFor(g, keep); if (p) { if (!p.v.paused) p.v.pause(); seekTo(p, (clipFrame(g, 0) + 0.5) / FPS); if (p.gain) p.gain.gain.value = 0; } }
       for (const p of pool) if (!keep.has(p)) { if (!p.v.paused) p.v.pause(); p.seg = null; if (p.gain) p.gain.gain.value = 0; }
       paint(F, act);
+      if (ui.ct) { const t = typeof cap === "function" ? cap(F) : cap; if (ui.ct.textContent !== t) ui.ct.textContent = t; }
       if (ui.bar) { ui.bar.max = Math.max(range[0], range[1] - 1); ui.bar.min = range[0]; if (!ui.bar.dragging) ui.bar.value = F; ui.time.textContent = `${secs(F - range[0])} / ${secs(range[1] - range[0])}`; ui.play.textContent = playing ? "❚❚" : "▶"; }
       playhead(F);
     }
@@ -2772,7 +2901,6 @@ void main() {
           v.append(cv, el("div", { class: "cap" }, ui.play, bar, ui.time, ui.ct, el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => onUse && onUse() })));
           for (const p of pool) if (!p.v.isConnected) v.append(p.v);
         }
-        ui.ct.textContent = caption;
         if (k !== key) { key = k; playing = false; fNow = r[0]; }
         else fNow = Math.max(r[0], Math.min(r[1] - 1, fNow));
         if (!raf) raf = requestAnimationFrame(frame);
@@ -2796,7 +2924,7 @@ void main() {
   window.__sbPlayer = player;   // for checking by numbers what the viewer shows
   function playhead(F) {   // where the film is, on the timeline
     let h = $("#playhead");
-    if (F == null || mode !== "film" || !lastL) { if (h) h.style.display = "none"; return; }
+    if (F == null || !lastL) { if (h) h.style.display = "none"; return; }
     if (!h) { h = el("div", { id: "playhead" }); $("#tlin").append(h); }
     const it = lastL.items.filter((i) => i.kind === "shot" || (i.sh.join.kind === "flow")).find((i) => { const b = i.kind === "shot" ? i.sh : i.sh.join; return F >= i.at && F < i.at + onScreen(b); });
     if (!it) { h.style.display = "none"; return; }
@@ -2804,49 +2932,25 @@ void main() {
     Object.assign(h.style, { display: "", left: it.x + (F - it.at) / Math.max(1, onScreen(b)) * (it.w - 2) + "px" });
   }
 
-  // ---- the viewer
+  // ---- the viewer: always the film, where the marker is
+  const blockAt = (prog, F) => prog.find((g) => F >= g.at && F < g.at + g.out) || null;
+  function captionAt(prog, F) {   // the block under the marker, and what its take is
+    const g = blockAt(prog, F); if (!g) return "";
+    if (!g.url) return `${g.label} · not rendered yet`;
+    const fs = finState(g.ref);
+    return g.label + (g.state === "busy" ? " · Rendering. This is the take from before." : g.state !== "ok" ? " · This take is from before your changes." :
+      fs === "fin" ? " · Finished" : fs === "stale" ? " · Needs finishing again: this is its draft." : "");
+  }
   function drawViewer() {
-    const file = sel.ids.length === 1 && (sel.type === "card" ? cardOf(sel.ids[0]) : sel.type === "use" ? cardOf((P.uses.find((u) => u.id === sel.ids[0]) || {}).card) : null);
-    if (mode !== "film" && file && isFile(file) && file.file) { drawTrimmer($("#view"), file); return; }
     const v = $("#view");
-    const ghost = (...kids) => { v.textContent = ""; v.append(el("div", { id: "ghost" }, ...kids)); };
-    if (mode === "film") {
-      if (!P.shots.length) return ghost(el("div", { text: "An empty film. Add a shot on the timeline below." }));
-      const prog = filmProgram(), miss = prog.filter((g) => !g.url).length, old = prog.filter((g) => g.url && g.state !== "ok").length;
-      player.show(v, prog, [0, Math.max(1, screenAt().end)], !!P.loop, "film",
-        miss ? `The film · ${miss} block${miss > 1 ? "s" : ""} not rendered yet` : old ? "The film · some takes are from before your changes" : "The film", () => useFrame(null));
-      return;
-    }
-    const one = sel.ids.length === 1 && (sel.type === "shot" || sel.type === "join") ? sel.ids[0] : null;
-    if (one && sel.type === "join" && blockOf(one).kind === "cut") {   // a dissolve: the two shots across it
-      const B = P.shots[P.shots.indexOf(shotOf(one)) + 1], d = B ? disOf(B) : 0;
-      if (d && picked(one.replace("j:", "s:")) && picked(sref(B))) {
-        const at = screenAt(), x = at.get(sref(B));
-        player.show(v, filmProgram(), [Math.max(0, x - FPS), Math.min(at.end, x + d + FPS)], true, "dis:" + one, `A dissolve over ${d} frames`, () => useFrame(null));
-        return;
-      }
-      return ghost(el("div", { text: d ? `A dissolve over ${d} frames: render both shots to see it.` : "A cut: the next shot simply starts." }));
-    }
-    const t = one && picked(one);
-    if (t) {
-      const g = segOf(one, 0, true), st = stateOf(one), fs = finState(one);
-      player.show(v, [g], [0, Math.max(1, g.out)], true, "blk:" + one,
-        st === "busy" ? "Rendering. This is the take from before." : st !== "ok" ? "This take is from before your changes." : fs === "fin" ? "Finished" : fs === "stale" ? "Needs finishing again: this is its draft." : "", () => useFrame(one));
-      return;
-    }
-    if (one && sel.type === "join" && blockOf(one).kind === "cut") return ghost(el("div", { text: "A cut: the next shot simply starts." }));
-    if (one) {
-      const b = blockOf(one), cards = onAtRef(one);
-      return ghost(el("div", { text: "Not rendered yet" }), el("div", { class: "words", text: b.text || (sel.type === "shot" ? "(no words yet)" : "(no words: it carries one shot into the next)") }),
-        el("div", { class: "pics" }, ...cards.flatMap((c) => (c.pics && c.pics.length ? c.pics : (c.of && cardOf(c.of).pics) || []).slice(0, 2).map((f) => el("img", { src: picURL(f, 480) })))));
-    }
-    if (!P.shots.length) return ghost(el("div", { text: "An empty film. Add a shot on the timeline below." }));
-    ghost(el("div", { text: "Select a shot to see it here." }));
+    if (!P.shots.length) { v.textContent = ""; v.append(el("div", { id: "ghost" }, el("div", { text: "An empty film. Add a shot on the timeline below." }))); return; }
+    const prog = filmProgram();
+    player.show(v, prog, [0, Math.max(1, screenAt().end)], !!P.loop, "film", (F) => captionAt(prog, F), () => useFrame());
   }
 
   // the frame on screen in the viewer, as a picture: on a card, or the first frame of the shot after the one shown
-  async function useFrame(ref) {
-    const f = player.frameNow(), blob = await player.grab();
+  async function useFrame() {
+    const F = player.frameNow(), g = blockAt(filmProgram(), F), ref = g ? g.ref : null, f = g ? F - g.at : F, blob = await player.grab();
     const k = ref && ref[0] === "s" ? P.shots.indexOf(shotOf(ref)) : -1, next = k >= 0 ? P.shots[k + 1] : null;
     const cards = P.cards.filter((c) => !isWords(c) && !isFile(c) && !isLora(c));
     let file = null;
@@ -3149,7 +3253,6 @@ void main() {
         const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [] });
         if (P.film) post("/h3royale/sb/drop", { project: P.id, files: [P.film.file] }).catch(() => {});
         P.film = { file: r.file, key: j.key, run: m[1] };
-        mode = "film";
       } catch (e) { /* the blocks are kept; the film can be rendered again from the cache */ }
     }
     done(`Done: ${take.rendered || 0} rendered` + (take.cached ? `, ${take.cached} from the cache` : "") + (made ? `, ${made} new take${made > 1 ? "s" : ""}` : "") + ".");
@@ -3273,6 +3376,7 @@ void main() {
         if (lv) { card.level = lv[1]; card.keep = lv[2] || ""; }
         for (const k of ["is", "move", "keep"]) if (isWords(card) || card.kind === "picture") card[k] = card[k].replace(/\{([a-z]\w*)\}/gi, "$1");
         if (c.kind === "look" && c.colour) { card.bw = !!c.colour.bw; card.col = {}; for (const [k, , , , , d] of COLOUR) if (c.colour[k] != null && +c.colour[k] !== d) card.col[k] = +c.colour[k]; }
+        if (c.kind === "look" && c.lut) card.lut = c.lut.lut_mix < 1 ? { file: c.lut.lut, mix: c.lut.lut_mix } : { file: c.lut.lut };
         cards.push(card); byName.set(name, card);
       }
       const fruns = new Map();
@@ -3330,7 +3434,7 @@ void main() {
     await saveNow();
     let p;
     try { p = await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`); } catch (e) { return false; }
-    P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null; roll = null; tidy();
+    P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; job = null; roll = null; tidy();
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan();
     return true;
@@ -3344,7 +3448,7 @@ void main() {
     P = blank(Object.assign({}, def, S ? S.settings : await lastSettings()));
     if (hold) P.flowHold = hold;
     if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
-    undo = []; sel = { type: null, ids: [] }; mode = "block"; job = null; roll = null;
+    undo = []; sel = { type: null, ids: [] }; job = null; roll = null;
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan(); save();
   }
@@ -3488,7 +3592,7 @@ void main() {
   $("#bSettings").onclick = async () => { $("#setpage").classList.add("open"); setNote = ""; filmBad = await checkFilm(); drawSettings(); };
   $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
   $("#bAll").onclick = () => render(null);
-  $("#bFilm").onclick = () => { mode = "film"; drawViewer(); player.seek(0); player.play(); };
+  $("#bFilm").onclick = () => { drawViewer(); player.seek(0); player.play(); };
   $("#bFinish").onclick = finishAll;
   $("#bExport").onclick = exportDialog;
   $("#bStop").onclick = stopJob;
@@ -3507,10 +3611,11 @@ void main() {
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (e.key === "Escape") { if (askEnd) { askEnd(); return; } closeDialog(); if (typing) document.activeElement.blur(); return; }
+    if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
     if (typing || askEnd || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
-    else if (e.key === " ") { e.preventDefault(); const t = $("#veil.open .trim button") || $("#view .trim button"); if (t) t.click(); else player.toggle(); }
+    else if (e.key === " ") { e.preventDefault(); player.toggle(); }
   });
   window.addEventListener("beforeunload", () => { saveNow(); });
 

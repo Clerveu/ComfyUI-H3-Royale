@@ -1,0 +1,1346 @@
+[
+{
+"file": "gmic/bw/agfa-apx-100.cube",
+"name": "Agfa APX 100",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/agfa-apx-100.cube",
+"name": "Agfa APX 100",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/agfa-apx-25.cube",
+"name": "Agfa APX 25",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/agfa-apx-25.cube",
+"name": "Agfa APX 25",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/black-and-white.cube",
+"name": "Black and white",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-fp-3000b.cube",
+"name": "Fuji FP-3000B",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-fp-3000b-high-contrast.cube",
+"name": "Fuji FP-3000B, high contrast",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-fp-3000b-negative.cube",
+"name": "Fuji FP-3000B, negative",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-fp-3000b-negative-early.cube",
+"name": "Fuji FP-3000B, negative, early",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-ilford-delta-3200.cube",
+"name": "Fuji Ilford Delta 3200",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-ilford-hp5.cube",
+"name": "Fuji Ilford HP5",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/fuji-neopan-1600.cube",
+"name": "Fuji Neopan 1600",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/fuji-neopan-1600.cube",
+"name": "Fuji Neopan 1600",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/fuji-neopan-acros-100.cube",
+"name": "Fuji Neopan Acros 100",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/fuji-neopan-acros-100.cube",
+"name": "Fuji Neopan Acros 100",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/ilford-delta-100.cube",
+"name": "Ilford Delta 100",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/ilford-delta-100.cube",
+"name": "Ilford Delta 100",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/ilford-delta-3200.cube",
+"name": "Ilford Delta 3200",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/ilford-delta-3200.cube",
+"name": "Ilford Delta 3200",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/ilford-delta-400.cube",
+"name": "Ilford Delta 400",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/ilford-delta-400.cube",
+"name": "Ilford Delta 400",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/bw/ilford-fp4-125.cube",
+"name": "Ilford FP4 125",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/ilford-fp4-plus-125.cube",
+"name": "Ilford FP4 Plus 125",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/ilford-hp5-plus-400.cube",
+"name": "Ilford HP5 Plus 400",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/ilford-hp5-plus-400.cube",
+"name": "Ilford HP5 Plus 400",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/ilford-hps-800.cube",
+"name": "Ilford HPS 800",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/ilford-pan-f-plus-50.cube",
+"name": "Ilford Pan F Plus 50",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/ilford-xp2.cube",
+"name": "Ilford XP2",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/ilford-xp2.cube",
+"name": "Ilford XP2",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/kodak-bw-400-cn.cube",
+"name": "Kodak BW 400 CN",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/kodak-hie-hs-infrared.cube",
+"name": "Kodak HIE (HS infrared)",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/kodak-t-max-100.cube",
+"name": "Kodak T-Max 100",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/kodak-t-max-3200.cube",
+"name": "Kodak T-Max 3200",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/kodak-t-max-3200.cube",
+"name": "Kodak T-Max 3200",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/kodak-t-max-3200-alt.cube",
+"name": "Kodak T-Max 3200 (alt)",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/kodak-t-max-400.cube",
+"name": "Kodak T-Max 400",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/kodak-tri-x-400.cube",
+"name": "Kodak Tri-X 400",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/bw/kodak-tri-x-400.cube",
+"name": "Kodak Tri-X 400",
+"kind": "bw",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/bw/polaroid-664.cube",
+"name": "Polaroid 664",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/polaroid-665.cube",
+"name": "Polaroid 665",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/polaroid-665-negative.cube",
+"name": "Polaroid 665, negative",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/polaroid-665-negative-high-contrast.cube",
+"name": "Polaroid 665, negative, high contrast",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/polaroid-667.cube",
+"name": "Polaroid 667",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/polaroid-672.cube",
+"name": "Polaroid 672",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/rollei-ir-400.cube",
+"name": "Rollei IR 400",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/rollei-ortho-25.cube",
+"name": "Rollei Ortho 25",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/rollei-retro-100-tonal.cube",
+"name": "Rollei Retro 100 Tonal",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/bw/rollei-retro-80s.cube",
+"name": "Rollei Retro 80s",
+"kind": "bw",
+"by": "gmic"
+},
+{
+"file": "gmic/film/agfa-precisa-100.cube",
+"name": "Agfa Precisa 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/agfa-ultra-color-100.cube",
+"name": "Agfa Ultra Color 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/agfa-vista-100.cube",
+"name": "Agfa Vista 100",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/agfa-vista-200.cube",
+"name": "Agfa Vista 200",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/agfa-vista-200.cube",
+"name": "Agfa Vista 200",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/film/agfa-vista-400.cube",
+"name": "Agfa Vista 400",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-160c.cube",
+"name": "Fuji 160C",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-400h.cube",
+"name": "Fuji 400H",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-800z.cube",
+"name": "Fuji 800Z",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-astia-100-generic.cube",
+"name": "Fuji Astia 100 (generic)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-astia-100f.cube",
+"name": "Fuji Astia 100f",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-astia-100f.cube",
+"name": "Fuji Astia 100F",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/film/fuji-fortia-sp-50.cube",
+"name": "Fuji Fortia SP 50",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-fp-100c.cube",
+"name": "Fuji FP-100C",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-fp-100c-alt.cube",
+"name": "Fuji FP-100C (alt)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-fp-100c-cool.cube",
+"name": "Fuji FP-100C, cool",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-fp-100c-negative.cube",
+"name": "Fuji FP-100C, negative",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-pro-160c.cube",
+"name": "Fuji Pro 160C",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/film/fuji-pro-400h.cube",
+"name": "Fuji Pro 400H",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/film/fuji-pro-800z.cube",
+"name": "Fuji Pro 800Z",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-provia-100-generic.cube",
+"name": "Fuji Provia 100 (generic)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-provia-100f.cube",
+"name": "Fuji Provia 100f",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-provia-100f.cube",
+"name": "Fuji Provia 100F",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-provia-400f.cube",
+"name": "Fuji Provia 400f",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-provia-400f.cube",
+"name": "Fuji Provia 400F",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-provia-400x.cube",
+"name": "Fuji Provia 400x",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-provia-400x.cube",
+"name": "Fuji Provia 400X",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-sensia-100.cube",
+"name": "Fuji Sensia 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-sensia-100.cube",
+"name": "Fuji Sensia 100",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-100.cube",
+"name": "Fuji Superia 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-superia-100.cube",
+"name": "Fuji Superia 100",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-1600.cube",
+"name": "Fuji Superia 1600",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-superia-1600.cube",
+"name": "Fuji Superia 1600",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-200.cube",
+"name": "Fuji Superia 200",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-superia-200.cube",
+"name": "Fuji Superia 200",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-200-cross-processed.cube",
+"name": "Fuji Superia 200 cross-processed",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-superia-400.cube",
+"name": "Fuji Superia 400",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-superia-400.cube",
+"name": "Fuji Superia 400",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-800.cube",
+"name": "Fuji Superia 800",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-superia-800.cube",
+"name": "Fuji Superia 800",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-hg-1600.cube",
+"name": "Fuji Superia HG 1600",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-superia-hg-1600.cube",
+"name": "Fuji Superia HG 1600",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-superia-reala-100.cube",
+"name": "Fuji Superia Reala 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-superia-x-tra-800.cube",
+"name": "Fuji Superia X-Tra 800",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-velvia-100.cube",
+"name": "Fuji Velvia 100",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/fuji-velvia-100-generic.cube",
+"name": "Fuji Velvia 100 (generic)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/fuji-velvia-50.cube",
+"name": "Fuji Velvia 50",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/fuji-velvia-50.cube",
+"name": "Fuji Velvia 50",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodachrome-64-generic.cube",
+"name": "Kodachrome 64 (generic)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-colorplus-200.cube",
+"name": "Kodak ColorPlus 200",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-e-100gx-ektachrome-100.cube",
+"name": "Kodak E-100GX Ektachrome 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-ektachrome-100-g.cube",
+"name": "Kodak Ektachrome 100 G",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/film/kodak-ektachrome-100-gx.cube",
+"name": "Kodak Ektachrome 100 GX",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-ektachrome-100-vs.cube",
+"name": "Kodak Ektachrome 100 VS",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-ektachrome-100-vs.cube",
+"name": "Kodak Ektachrome 100 VS",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-ektachrome-100-vs-generic.cube",
+"name": "Kodak Ektachrome 100 VS (generic)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-ektar-100.cube",
+"name": "Kodak Ektar 100",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-elite-100-cross-processed.cube",
+"name": "Kodak Elite 100 cross-processed",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/kodak-elite-chrome-200.cube",
+"name": "Kodak Elite Chrome 200",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/kodak-elite-chrome-400.cube",
+"name": "Kodak Elite Chrome 400",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-elite-chrome-400.cube",
+"name": "Kodak Elite Chrome 400",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-elite-color-200.cube",
+"name": "Kodak Elite Color 200",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/kodak-elite-color-400.cube",
+"name": "Kodak Elite Color 400",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/kodak-elite-extracolor-100.cube",
+"name": "Kodak Elite Extracolor 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-gold-200.cube",
+"name": "Kodak Gold 200",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-kodachrome-200.cube",
+"name": "Kodak Kodachrome 200",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-kodachrome-200.cube",
+"name": "Kodak Kodachrome 200",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-kodachrome-25.cube",
+"name": "Kodak Kodachrome 25",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-kodachrome-25.cube",
+"name": "Kodak Kodachrome 25",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-kodachrome-64.cube",
+"name": "Kodak Kodachrome 64",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-kodachrome-64.cube",
+"name": "Kodak Kodachrome 64",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-160.cube",
+"name": "Kodak Portra 160",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-160.cube",
+"name": "Kodak Portra 160",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-160-nc.cube",
+"name": "Kodak Portra 160 NC",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-160-nc.cube",
+"name": "Kodak Portra 160 NC",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-160-vc.cube",
+"name": "Kodak Portra 160 VC",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-160-vc.cube",
+"name": "Kodak Portra 160 VC",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-400.cube",
+"name": "Kodak Portra 400",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-400.cube",
+"name": "Kodak Portra 400",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-400-nc.cube",
+"name": "Kodak Portra 400 NC",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-400-nc.cube",
+"name": "Kodak Portra 400 NC",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-400-uc.cube",
+"name": "Kodak Portra 400 UC",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-400-uc.cube",
+"name": "Kodak Portra 400 UC",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-400-vc.cube",
+"name": "Kodak Portra 400 VC",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-400-vc.cube",
+"name": "Kodak Portra 400 VC",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/kodak-portra-800.cube",
+"name": "Kodak Portra 800",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "t3mujinpack/film/kodak-portra-800.cube",
+"name": "Kodak Portra 800",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "t3mujinpack/film/kodak-ultra-max-400.cube",
+"name": "Kodak Ultra Max 400",
+"kind": "film",
+"by": "t3mujinpack"
+},
+{
+"file": "gmic/film/lomography-redscale-100.cube",
+"name": "Lomography Redscale 100",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/lomography-x-pro-slide-200.cube",
+"name": "Lomography X-Pro Slide 200",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-669.cube",
+"name": "Polaroid 669",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-669-cold.cube",
+"name": "Polaroid 669, cold",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-690.cube",
+"name": "Polaroid 690",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-690-cold.cube",
+"name": "Polaroid 690, cold",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-690-warm.cube",
+"name": "Polaroid 690, warm",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-polachrome.cube",
+"name": "Polaroid Polachrome",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-100uvplus-cold.cube",
+"name": "Polaroid PX-100UV+, cold",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-100uvplus-warm.cube",
+"name": "Polaroid PX-100UV+, warm",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-680.cube",
+"name": "Polaroid PX-680",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-680-cold.cube",
+"name": "Polaroid PX-680, cold",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-680-warm.cube",
+"name": "Polaroid PX-680, warm",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-70.cube",
+"name": "Polaroid PX-70",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-70-cold.cube",
+"name": "Polaroid PX-70, cold",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-px-70-warm.cube",
+"name": "Polaroid PX-70, warm",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-time-zero-expired.cube",
+"name": "Polaroid Time Zero (expired)",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/film/polaroid-time-zero-expired-cold.cube",
+"name": "Polaroid Time Zero (expired), cold",
+"kind": "film",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/60s.cube",
+"name": "60s",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/60s-faded.cube",
+"name": "60s faded",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/60s-faded-alt.cube",
+"name": "60s faded (alt)",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/alien-green.cube",
+"name": "Alien green",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/analogfx-anno-1870-color.cube",
+"name": "AnalogFX anno 1870 color",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/analogfx-sepia-color.cube",
+"name": "AnalogFX sepia color",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/bleach-bypass.cube",
+"name": "Bleach bypass",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/blue-mono.cube",
+"name": "Blue mono",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/color-rich.cube",
+"name": "Color rich",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/expired-fade.cube",
+"name": "Expired fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/expired-polaroid.cube",
+"name": "Expired Polaroid",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/extreme.cube",
+"name": "Extreme",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/fade.cube",
+"name": "Fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/faded.cube",
+"name": "Faded",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/faded-alt.cube",
+"name": "Faded (alt)",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/faded-analog.cube",
+"name": "Faded analog",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/faded-extreme.cube",
+"name": "Faded extreme",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/faded-vivid.cube",
+"name": "Faded vivid",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/faux-infrared.cube",
+"name": "Faux infrared",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/golden.cube",
+"name": "Golden",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/golden-bright.cube",
+"name": "Golden bright",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/golden-fade.cube",
+"name": "Golden fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/golden-mono.cube",
+"name": "Golden mono",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/golden-vibrant.cube",
+"name": "Golden vibrant",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/goldfx-bright-spring-breeze.cube",
+"name": "GoldFX bright spring breeze",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/goldfx-bright-summer-heat.cube",
+"name": "GoldFX bright summer heat",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/goldfx-hot-summer-heat.cube",
+"name": "GoldFX hot summer heat",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/goldfx-spring-breeze.cube",
+"name": "GoldFX spring breeze",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/goldfx-summer-heat.cube",
+"name": "GoldFX summer heat",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/green-mono.cube",
+"name": "Green mono",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/hong-kong.cube",
+"name": "Hong kong",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/light-blown.cube",
+"name": "Light blown",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/lomo.cube",
+"name": "Lomo",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/mono-tinted.cube",
+"name": "Mono tinted",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/mute-shift.cube",
+"name": "Mute shift",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/muted-fade.cube",
+"name": "Muted fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/natural-vivid.cube",
+"name": "Natural vivid",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/nostalgic.cube",
+"name": "Nostalgic",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/orange-tone.cube",
+"name": "Orange tone",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/pink-fade.cube",
+"name": "Pink fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/purple.cube",
+"name": "Purple",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/retro.cube",
+"name": "Retro",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/rotate-muted.cube",
+"name": "Rotate muted",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/rotate-vibrant.cube",
+"name": "Rotate vibrant",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/smooth-cromeish.cube",
+"name": "Smooth cromeish",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/smooth-fade.cube",
+"name": "Smooth fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/soft-fade.cube",
+"name": "Soft fade",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/solarized-color.cube",
+"name": "Solarized color",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/solarized-color2.cube",
+"name": "Solarized color2",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/summer.cube",
+"name": "Summer",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/summer-alt.cube",
+"name": "Summer (alt)",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/sunny.cube",
+"name": "Sunny",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/sunny-alt.cube",
+"name": "Sunny (alt)",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/sunny-rich.cube",
+"name": "Sunny rich",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/sunny-warm.cube",
+"name": "Sunny warm",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/super-warm.cube",
+"name": "Super warm",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/super-warm-rich.cube",
+"name": "Super warm rich",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/sutro-fx.cube",
+"name": "Sutro FX",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vibrant.cube",
+"name": "Vibrant",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vibrant-alien.cube",
+"name": "Vibrant alien",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vibrant-contrast.cube",
+"name": "Vibrant contrast",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vibrant-cromeish.cube",
+"name": "Vibrant cromeish",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vintage.cube",
+"name": "Vintage",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vintage-alt.cube",
+"name": "Vintage (alt)",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/vintage-brighter.cube",
+"name": "Vintage brighter",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/warm.cube",
+"name": "Warm",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/warm-highlight.cube",
+"name": "Warm highlight",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/warm-yellow.cube",
+"name": "Warm yellow",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/zilverfx-infrared.cube",
+"name": "ZilverFX infrared",
+"kind": "grade",
+"by": "gmic"
+},
+{
+"file": "gmic/grade/zilverfx-vintage-bandw.cube",
+"name": "ZilverFX vintage B&W",
+"kind": "grade",
+"by": "gmic"
+}
+]
