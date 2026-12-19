@@ -870,7 +870,7 @@
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
     if (P.shots.length && !P.loop) {
       const last = P.shots[P.shots.length - 1], ok = fits(() => { P.loop = true; last.join.kind = "flow"; });
-      P.loop = false;   // fits puts the shots back, not the film's own switch
+      P.loop = false; derive();   // fits puts the shots back, not the film's own switch: their lengths again without the loop
       track.append(el("button", { id: "addloop", style: `left:${L.width + 76}px`, text: "Loop to shot 1", disabled: !ok,
         title: ok ? "A flow after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a flow to hold its frames",
         onclick: () => { edit(() => { P.loop = true; last.join.kind = "flow"; derive(); }); select("join", jref(last)); } }));
