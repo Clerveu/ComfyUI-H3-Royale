@@ -2178,7 +2178,7 @@
       if (e.button) return;
       e.preventDefault(); e.stopPropagation();
       const R = ov.getBoundingClientRect(), at = (ev) => [Math.max(0, Math.min(1, (ev.clientX - R.left) / R.width)), Math.max(0, Math.min(1, (ev.clientY - R.top) / R.height))];
-      const [x0, y0] = at(e), h = e.target.dataset.h || (r.contains(e.target) ? "move" : "new"), was = Object.assign({}, cur), an = shape();
+      const [x0, y0] = at(e), h = e.target.dataset.h || (r.contains(e.target) && !wholeCrop(cur) ? "move" : "new"), was = Object.assign({}, cur), an = shape();
       ov.setPointerCapture(e.pointerId);
       ov.onpointermove = (m) => {
         const [x, y] = at(m);
