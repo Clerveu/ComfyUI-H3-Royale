@@ -1556,7 +1556,10 @@
     }
     if (c.kind === "video" && howOf(u) !== "frames") {
       const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0), sh = u.a[0] === "s" && P.uses.includes(u) ? shotOf(u.a) : null, f = len ? GRID.filter((g) => g <= Math.round(len * FPS) + 2).pop() || GRID[0] : 0;
-      if (sh && f && sh.frames !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(sh.frames)}.` }), el("button", { text: "Match the shot to it", onclick: () => edit(() => { sh.frames = f; }) })));
+      // a shot's length is what is on screen (12-17): setting its rendered length did nothing. One shot under the bar, or the whole video handed over
+      const one = sh && (u.a === u.b || howOf(u) === "whole"), can = one && f && onScreen(sh) !== f && fits(() => { sh.len = f; sh.trim = null; });
+      if (one && f && onScreen(sh) !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(onScreen(sh))}.` }),
+        el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its flows hold more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
       if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Set a from / to below.", true));
     }
     return out;
