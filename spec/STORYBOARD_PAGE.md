@@ -740,6 +740,9 @@ In this order:
 **Idea pile** (the owner's, not weighed yet)
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused. Built 12-19.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
+- More effects on a look card besides colour (the owner, 12-19): vignette, grain, and the like (colour fringing for a
+  VHS look, ghosting, lens distortion, curve presets). Each needs the same formula in the page's shader and the
+  engine's last stage; grain and other noise seeded per frame so the two match.
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.) The trim built 12-18; the rest of a video editor's tools not.
 
