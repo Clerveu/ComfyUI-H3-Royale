@@ -733,13 +733,7 @@ class _RawReader:
                 raise RuntimeError("ffmpeg failed while writing " + sink.tmp)
             self.raw = sink.path[:-4] + ".raw.mp4"
             os.replace(sink.tmp, self.raw)
-            src = self.raw
-            import folder_paths   # TEMPORARY test readout: the edit stage on a test pattern in place of the film
-            t = os.path.join(folder_paths.get_user_directory(), "h3_royale_test_raw.txt")
-            if os.path.isfile(t):
-                src = open(t, encoding="utf-8").read().strip()
-                print(f"[H3 Rolling Timeline] TEST: the edit stage reads {src}")
-            self.proc = subprocess.Popen([sink.exe, "-v", "error", "-i", src, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+            self.proc = subprocess.Popen([sink.exe, "-v", "error", "-i", self.raw, "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                                          stdout=subprocess.PIPE)
 
     def read(self, a, n):
@@ -2971,10 +2965,6 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return out.args
 
     def sample(cond, latent_samples, sig, noise_seed, mask=None):
-        import folder_paths   # TEMPORARY: during the test nothing renders: a piece is its own starting latent
-        if os.path.isfile(os.path.join(folder_paths.get_user_directory(), "h3_royale_test_raw.txt")):
-            print("[H3 Rolling Timeline] TEST: not sampled")
-            return latent_samples.to(comfy.model_management.intermediate_device())
         hd = own_holds(holds, pieces[cur["i"]]["own"] if cur["i"] is not None else None)
         if hd:  # one place: after Add Guide, Image to Video, a keyframe bridge and the RefMod encoder alike
             cond = node_helpers.conditioning_set_values(cond, hd)
@@ -3244,9 +3234,6 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return None if got is None else NT(got)
 
     def keep(fp, samples):
-        import folder_paths   # TEMPORARY: during the test nothing goes into the cache
-        if os.path.isfile(os.path.join(folder_paths.get_user_directory(), "h3_royale_test_raw.txt")):
-            return
         if fp is not None:
             v, a = samples.unbind()[:2]
             cache_put(fp, v, a)
