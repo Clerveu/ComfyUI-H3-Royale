@@ -663,7 +663,6 @@ without them, and such a sampler while one is set; a LoRA row's picture / sound 
 
 **Idea pile** (the owner's, not weighed yet)
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused. Built 12-19.
-- A camera card, alongside the look: a camera movement or framing in words ("a tracking shot following her from the front"), stretched over shots like any other bar. Where its words go matters: in the owner's prompts the framing opens the shot's line, ahead of the action.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Full controls on every picture, video and sound a card takes (the owner, 12-16): cropping, masking and the rest, as the H3 media node gives them.
@@ -679,10 +678,3 @@ without them, and such a sampler while one is set; a LoRA row's picture / sound 
   so it can live with the advanced controls without changing what the basic timeline shows.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
-
-**UI/UX pile** (the owner's, 12-18: how the page reads and handles, not what it can do; not weighed yet)
-- A place card's two sources read as an either/or and should be one (the owner, 12-18): a picture, or one H3 draws.
-  Today "What this place is" (sent with every shot) and "Or have H3 draw it" (sent only to the draw) are two boxes. The
-  owner's idea: one box, with Draw four drawing from what is in it, so the place's description is already filled in.
-  Dropped the same day (the owner): the description goes with every shot, so the drawing's words (where the camera
-  sits, what else is in the picture) would too. The two boxes stay.
