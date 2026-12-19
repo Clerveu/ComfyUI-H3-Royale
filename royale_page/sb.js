@@ -2673,6 +2673,7 @@
     // a change a run would refuse is taken back, with the run's own words; one made while the film is already
     // refused stands (it may be the way out)
     const set = async (k, v, redraw) => {
+      if (S !== P.settings) return;   // from a settings page drawn before an undo (its input fires as it goes)
       const was = filmBad, seq = ++checkSeq; snap(); S[k] = v; changed(); setNote = "";
       const now = await checkFilm(); if (seq !== checkSeq) return;
       if (now && !was) { undoOne(); setNote = "Not done: " + now; drawSettings(); return; }
