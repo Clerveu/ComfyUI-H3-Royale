@@ -163,9 +163,29 @@
   async function guarded(fn) {   // an edit a run would refuse (more pictures, videos or sounds on a block than H3 takes ...) is taken back
     await replanNow(); const had = plan.error, before = faults();
     edit(fn);
-    if ([...faults()].some((k) => !before.has(k))) { undoOne(); return; }
+    const fresh = [...faults()].filter((k) => !before.has(k));
+    if (fresh.length) { undoOne(); say("Not done: " + faultWords(fresh[0]), true); return; }
     await replanNow();
-    if (plan.error && !had) undoOne();
+    if (plan.error && !had) { const why = plan.error; undoOne(); say("Not done: " + why, true); }
+  }
+  function faultWords(k) {   // why a change was taken back, from the key faults() gives it
+    const t = k.split(":")[0];
+    return { short: "a shot would be shorter than what its flows hold of it.", snd: "a sound would run past the end of its recording.",
+             tail: "a shot would be shorter than the clip it carries on from.", trim: "a trimmed shot can't have a flow on either side.",
+             own: "a flow would have no frames of its own after what it redraws." }[t] || "a block would be a length H3 can't make.";
+  }
+  // a video or sound file dropped on a shot from the computer: a card of its own, put on that shot
+  async function fileOnShot(f, shotIds) {
+    const kind = f.type.startsWith("video/") ? "video" : "sound";
+    let got;
+    try { got = await upload(f); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); return; }
+    const info = await probe({ kind, file: got });
+    let base = f.name.replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, "").slice(0, 20);
+    if (base.length < 2 || RESERVED.has(base)) base = kind === "video" ? "clip" : "track";
+    let name = base, n = 1; while (P.cards.some((c) => c.name === name && !c.of)) name = base + ++n;
+    const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: null, voice: null, voiceNote: "", file: got, t0: 0, t1: 0, ...info };
+    edit(() => { P.cards.push(c); });
+    await addUse(c.id, shotIds);
   }
   async function upload(f) {
     const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
@@ -818,10 +838,13 @@
         b.ondragover = (e) => { if (dragCard || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
         b.ondragleave = () => b.classList.remove("over");
         b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over");
-          const file = [...(e.dataTransfer.files || [])].find((f) => f.type.startsWith("image/"));
+          const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
+          const shots = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
           if (file) return dropPic(e, file);
+          const media = files.find((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
+          if (media) return fileOnShot(media, shots);
           const id = e.dataTransfer.getData("text/h3card") || dragCard; if (!id) return;
-          addUse(id, sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id]); };
+          addUse(id, shots); };
       } else {
         const j = it.sh.join;
         b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A flow from one shot into the next. Click to change it" },
