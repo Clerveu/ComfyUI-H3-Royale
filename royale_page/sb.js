@@ -638,7 +638,7 @@
   }
   // a LoRA card's name from its file: one word, not taken
   function loraName(file, self) {
-    let base = file.split(/[\\/]/).pop().replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, "").slice(0, 20);
+    let base = file.split(/[\\/]/).pop().replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9][a-z0-9]*_(?=[a-z])/, "").replace(/^[0-9_]+/, "").slice(0, 20);
     if (base.length < 2 || RESERVED.has(base)) base = "lora";
     let name = base === "lora" ? "lora1" : base, n = 1; while (P.cards.some((c) => c !== self && c.name === name && !c.of)) name = base + ++n;
     return name;
@@ -2368,7 +2368,7 @@
             const up = (key, x) => { const next = now(); if (next[k]) { next[k][key] = x; set(f.key, next); } };
             const on = el("input", { type: "checkbox", title: "on" }); on.checked = !!l.on; on.onchange = () => up("on", on.checked);
             const blocks = el("input", { type: "text", placeholder: "blocks (all)", style: "width:120px" }); blocks.value = l.blocks || ""; blocks.onchange = () => up("blocks", blocks.value);
-            c.append(el("div", { class: "lora", style: "width:100%" },
+            c.append(el("div", { class: "lorarow", style: "width:100%" },
               el("div", { class: "row" }, on, el("div", { class: "grow" }, Object.assign(sel_(l.file, pn.loras, (x) => up("file", x)), { style: "width:100%" })), el("button", { text: "✕", onclick: () => set(f.key, now().filter((_, n) => n !== k), true) })),
               el("div", { class: "row sm dim" }, "strength", num(l.strength, { step: 0.05 }, (x) => up("strength", +x)), "picture", num(l.picture, { step: 0.05 }, (x) => up("picture", +x)),
                 "sound", num(l.sound, { step: 0.05 }, (x) => up("sound", +x)), "words", num(l.words, { step: 0.05 }, (x) => up("words", +x)), blocks)));
