@@ -818,5 +818,9 @@ In this order:
   Section 0's "a simple surface has to exist beside the full one" is this. One reading to start from (12-17, on holds):
   time on the timeline is whose words are on screen; a hold is a tie between a flow and a shot, not a stretch of time,
   so it can live with the advanced controls without changing what the basic timeline shows.
+  Every control sorted into three buckets on 12-19 (everyone; advanced, the page writes H3's prompting; expert, needs H3
+  or the engine), with a layout plan; the layout comes first, the tiers as their own step after. Built 12-19: panels that
+  resize, fold and are kept per browser; lanes in three heights with shy rows; anything set on a block shows on it, with
+  Put back.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.

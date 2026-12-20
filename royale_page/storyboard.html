@@ -28,7 +28,22 @@
   .row { display:flex; align-items:center; gap:6px; } .row > .grow { flex:1; min-width:0; }
   .lab { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin:12px 0 4px; }
 
-  #app { display:grid; height:100vh; grid-template-rows:44px 1fr auto; grid-template-columns:230px 1fr 330px; }
+  #app { display:grid; height:100vh; grid-template-rows:44px minmax(0, 1fr) auto; grid-template-columns:var(--binW, 230px) minmax(0, 1fr) var(--inspW, 330px); }
+  /* panels: each resized by its edge, folded to a strip with its name down it, and kept that way in this browser */
+  .pane { position:relative; min-height:0; min-width:0; display:flex; flex-direction:column; }
+  .phead { display:flex; align-items:center; gap:6px; height:26px; flex:none; padding:0 6px 0 10px; border-bottom:1px solid var(--line); }
+  #inspp .phead { padding:0 10px 0 6px; }
+  .phead b { flex:1; font-size:11px; font-weight:400; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+  button.fold { padding:0 6px; height:20px; line-height:18px; font-size:13px; border-color:transparent; background:transparent; color:var(--dim); }
+  button.fold:hover { border-color:var(--line); color:var(--text); }
+  .pane.folded > :not(.phead) { display:none; }
+  .pane.folded .phead { flex-direction:column; height:auto; padding:6px 0; border-bottom:0; cursor:pointer; }
+  .pane.folded .phead b { flex:none; writing-mode:vertical-rl; margin-top:6px; }
+  .split { position:absolute; z-index:8; touch-action:none; }
+  .split.v { top:0; bottom:0; width:7px; cursor:ew-resize; } #spBin { right:-4px; } #spInsp { left:-4px; }
+  .split.h { left:0; right:0; top:-4px; height:7px; cursor:ns-resize; }
+  .split:hover, .split.drag { background:var(--accent); opacity:.35; }
+  body.resizing { cursor:ew-resize; } body.resizing.h { cursor:ns-resize; } body.resizing * { user-select:none; }
   #top { grid-column:1 / 4; display:flex; align-items:center; gap:8px; padding:0 12px; border-bottom:1px solid var(--line); }
   #top b { font-size:15px; }
   #pname { background:transparent; border-color:transparent; font-weight:600; width:240px; }
@@ -36,7 +51,8 @@
   #status { flex:1; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; text-align:right; }
 
   /* ---------------- the bin */
-  #bin { border-right:1px solid var(--line); overflow-y:auto; padding:4px 10px 14px; min-height:0; }
+  #binp { border-right:1px solid var(--line); }
+  #bin { flex:1; overflow-y:auto; padding:0 10px 14px; min-height:0; }
   .binhead { display:flex; align-items:center; margin:12px 0 4px; }
   .binhead span { flex:1; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
   .binhead button { padding:0 7px; font-size:12px; }
@@ -85,7 +101,8 @@
   #ghost .pics img { height:110px; border-radius:4px; }
 
   /* ---------------- the panel for what is selected */
-  #insp { border-left:1px solid var(--line); overflow-y:auto; padding:4px 12px 16px; min-height:0; }
+  #inspp { border-left:1px solid var(--line); }
+  #insp { flex:1; overflow-y:auto; padding:0 12px 16px; min-height:0; }
   #insp h3 { margin:12px 0 2px; font-size:15px; }
   #insp textarea { min-height:110px; }
   /* a block's words: a plain text box, with what the page understood coloured in on a layer behind it */
@@ -123,10 +140,30 @@
   .seg button + button { border-left:none; }
 
   /* ---------------- the timeline */
-  #tl { grid-column:1 / 4; border-top:1px solid var(--line); background:var(--panel); min-height:0; }
-  #tlbar { display:flex; align-items:center; gap:8px; padding:6px 12px; }
-  #tlscroll { overflow-x:auto; overflow-y:auto; max-height:44vh; padding:0 12px 12px; }
-  #tlin { position:relative; min-width:100%; }
+  #tl { grid-column:1 / 4; border-top:1px solid var(--line); background:var(--panel); min-height:0; position:relative; display:flex; flex-direction:column; }
+  #tl.sized { height:var(--tlH); } #tl.sized #tlscroll { max-height:none; flex:1; min-height:0; }
+  #tl.folded #tlscroll, #tl.folded #tlhint, #tl.folded #bShy, #tl.folded #spTl { display:none; }
+  #tl.folded { height:auto; }
+  #tlbar { display:flex; align-items:center; gap:8px; padding:4px 12px 4px 6px; flex:none; }
+  #tlbar b { font-weight:400; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); font-size:11px; }
+  #tlscroll { overflow-x:auto; overflow-y:auto; max-height:44vh; padding:0 12px 12px 0; }
+  #tlrow { display:flex; width:max-content; min-width:100%; }
+  #tlin { position:relative; flex:none; }
+  /* the rows' heads: a column that stays at the left while the timeline scrolls sideways */
+  #tlhead { position:sticky; left:0; z-index:7; width:132px; flex:none; background:var(--panel); border-right:1px solid var(--line); margin-right:8px; }
+  #tlhead .top { position:sticky; top:0; z-index:1; height:88px; background:var(--panel); }
+  #tlhead .ln { display:flex; align-items:center; gap:2px; padding:0 4px 0 8px; }
+  #tlhead .ln .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #tlhead .rowl { display:flex; align-items:center; gap:4px; padding:0 4px 0 4px; font-size:11px; color:var(--text); }
+  #tlhead .rowl .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
+  #tlhead .rowl.shy .nm { color:var(--dim); }
+  .eye { width:18px; height:16px; padding:0; border:0; background:transparent; display:flex; align-items:center; justify-content:center; color:var(--dim); flex:none; }
+  .eye:hover { color:var(--text); } .eye svg { width:14px; height:14px; }
+  .hts { display:inline-flex; gap:1px; flex:none; }
+  .hts button { width:15px; height:14px; padding:0; border:0; background:transparent; display:flex; align-items:flex-end; justify-content:center; padding-bottom:2px; }
+  .hts button i { display:block; width:9px; background:var(--dim); border-radius:1px; }
+  .hts button.on i { background:var(--accent); } .hts button:hover i { background:var(--text); }
+  .lane .rowl.shy .bar { opacity:.4; }
   /* the shots stay in sight while the lanes under them scroll */
   #ruler { height:18px; position:sticky; top:0; z-index:4; background:var(--panel); border-bottom:1px solid var(--line); }
   #ruler i { position:absolute; top:0; bottom:0; border-left:1px solid var(--line); font-style:normal; font-size:10px; color:var(--dim); padding-left:3px; }
@@ -176,8 +213,11 @@
   #gridmarks i { position:absolute; top:24px; height:70px; border-left:1px dotted var(--dim); }
   #add, #addloop { position:absolute; top:0; height:64px; border-style:dashed; color:var(--dim); white-space:nowrap; }
   .lane { position:relative; margin-top:6px; }
-  .lane .ln { position:sticky; left:0; font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+  .lane .ln { position:relative; height:14px; line-height:14px; font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
   .lane .rowl { position:relative; height:22px; margin-top:2px; }
+  /* thin rows: one line a card, no strips; a folded lane is its title line, with every bar of it as a tick there */
+  .lane .rowl.thin { height:13px; } .lane .rowl.thin .bar { height:12px; line-height:12px; font-size:9.5px; padding:0 6px; } .lane .rowl.thin .bar .h { width:5px; }
+  .lane .ln .bar.tick { top:4px; height:6px; padding:0; border-radius:2px; }
   .bar { position:absolute; top:0; height:20px; border-radius:4px; font-size:11px; line-height:20px; padding:0 9px; color:#0b0d10; overflow:hidden; white-space:nowrap; cursor:pointer; }
   .bar.person { background:var(--person); } .bar.place { background:var(--place); } .bar.look { background:var(--look); }
   .bar.thing { background:var(--thing); } .bar.soundscape { background:var(--soundscape); } .bar.music { background:var(--music); }
@@ -240,18 +280,22 @@
     <button id="bAll" class="go">Render what needs it</button>
     <button id="bFinish" title="Upscale the picked take of every block not yet finished">Finish</button>
   </div>
-  <div id="bin"></div>
+  <div id="binp" class="pane"><div class="phead"><b>Cards</b><button class="fold" id="foldBin" title="Hide the cards (C)">&lsaquo;</button></div>
+    <div id="bin"></div><div class="split v" id="spBin" title="Drag to resize. Double-click: its own size"></div></div>
   <div id="view"></div>
-  <div id="insp"></div>
+  <div id="inspp" class="pane"><div class="phead"><button class="fold" id="foldInsp" title="Hide the details (D)">&rsaquo;</button><b>Details</b></div>
+    <div id="insp"></div><div class="split v" id="spInsp" title="Drag to resize. Double-click: its own size"></div></div>
   <div id="tl">
-    <div id="tlbar"><span class="dim sm" id="tlinfo"></span><span style="flex:1"></span>
-      <span class="dim sm">wheel zooms · drag moves · drag a shot's right edge for length · Delete · Ctrl+Z · Space plays</span></div>
-    <div id="tlscroll"><div id="tlin">
+    <div class="split h" id="spTl" title="Drag to resize. Double-click: as tall as it needs"></div>
+    <div id="tlbar"><button class="fold" id="foldTl" title="Hide the timeline (T)">&#9662;</button><b class="sm">Timeline</b><span class="dim sm" id="tlinfo"></span><span style="flex:1"></span>
+      <span class="dim sm" id="tlhint">wheel zooms · drag moves · drag a shot's right edge for length · Delete · Ctrl+Z · Space plays</span>
+      <button class="sm" id="bShy" title="Hide the rows marked shy with their eye">Hide shy rows</button></div>
+    <div id="tlscroll"><div id="tlrow"><div id="tlhead"></div><div id="tlin">
       <div id="ruler"></div>
       <div id="track"></div>
       <div id="gridmarks"></div>
       <div id="lanes"></div>
-    </div></div>
+    </div></div></div>
   </div>
 </div>
 <div id="setpage">

@@ -50,6 +50,11 @@
   const newSeed = () => Math.floor(Math.random() * 900000000) + 1000;
   const nearestLen = (f) => GRID[Math.max(0, Math.min(GRID.length - 1, Math.round((f - 5) / 17) - 1))];
   const secs = (f) => (f / FPS).toFixed(1) + " s";
+  // the page's layout, kept in this browser: the panels' sizes, which are folded, each lane's height, hide shy rows
+  const LAY0 = { binW: 230, inspW: 330, tlH: null, bin: false, insp: false, tl: false, lanes: {}, hideShy: false };
+  const lay = Object.assign({}, LAY0, (() => { try { return JSON.parse(localStorage.getItem("h3sb.layout")) || {}; } catch (e) { return {}; } })());
+  lay.lanes = Object.assign({}, lay.lanes);
+  const keepLay = () => localStorage.setItem("h3sb.layout", JSON.stringify(lay));
   const oneLine = (t) => (t || "").replace(/\s*\n\s*/g, " ").trim();
   const hash = (v) => { let h = 2166136261; const s = JSON.stringify(v); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
   // A picture, a person's video or a voice is its file and how the media loader is to set it up, in one string:
@@ -987,8 +992,8 @@
           isWords(c) || isLora(c) ? null : pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
-        d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; };
-        d.ondragend = () => { dragCard = null; };
+        d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; if (lay.lanes[c.kind] === "fold" || hideRow(c.id) || shy.has(c.id)) requestAnimationFrame(drawTimeline); };
+        d.ondragend = () => { const was = dragCard; dragCard = null; if (was) drawTimeline(); };
         bin.append(d);
       }
     }
@@ -1110,7 +1115,7 @@
       if (it.kind === "shot") {
         ruler.append(el("i", { style: `left:${it.x}px`, text: secs(it.at) }));
         b = el("div", { class: "blk" + (isSel ? " sel" : ""), "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px` },
-          el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${marksOf(it.ref)}`, title: hasOwn(it.sh) ? "Rendered with settings of its own: " + ownTokens(it.sh).join(", ") : "" }), el("div", { class: "w", text: it.sh.text || "" }),
+          el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${marksOf(it.ref)}`, title: setsTitle(it.ref) }), el("div", { class: "w", text: it.sh.text || "" }),
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
         shotPointer(b, it);
         shotEdits(b, it);
@@ -1125,11 +1130,12 @@
           const media = files.find((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
           if (media) return fileOnShot(media, shots);
           const id = e.dataTransfer.getData("text/h3card") || dragCard; if (!id) return;
+          if (shy.has(id)) setShy(id, false);
           addUse(id, shots); };
       } else {
         const j = it.sh.join;
         b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A flow from one shot into the next. Click to change it" },
-          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(onScreen(j))}${marksOf(it.ref)}` : "~" }),
+          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(onScreen(j))}${marksOf(it.ref)}` : setHere(it.ref).length ? "~ ●" : "~", title: j.kind === "cut" ? "" : setsTitle(it.ref) }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
@@ -1142,7 +1148,7 @@
           b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over");
             const file = [...(e.dataTransfer.files || [])].find((f) => f.type.startsWith("image/"));
             if (file) { dropPic(e, file); return; }
-            const id = e.dataTransfer.getData("text/h3card") || dragCard; if (id) addUseAt(id, it.ref); };
+            const id = e.dataTransfer.getData("text/h3card") || dragCard; if (id) { if (shy.has(id)) setShy(id, false); addUseAt(id, it.ref); } };
         }
       }
       track.append(b);
@@ -1170,48 +1176,93 @@
       const b = blockOf(it.ref), v = b && b.own && b.own.loras && b.own.loras[file];
       if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x + Math.max(0, it.w - 36)}px;width:${Math.min(32, it.w - 4)}px`, text: String(+v), title: "This block's own strength" }));
     } };
+    // each lane in one of three heights (full, thin, folded to its title line) and each row with a head at the left:
+    // its eye (shy: hidden while "Hide shy rows" is on) and its card's name. Heads and rows are built side by side
+    // with the same classes, so they stay level
+    const head = $("#tlhead"); head.textContent = "";
+    head.append(el("div", { class: "top" }, el("div", { class: "dim sm", style: "padding:42px 0 0 10px", text: "Shots" })));
+    if (shyFor !== P.id) loadShy();
     for (const [kind, title] of KINDS) {
       const cards = orderedCards().filter((c) => c.kind === kind), film = kind === "lora" && L.items.length ? filmLoras() : [];
       if (!cards.length && !film.length) continue;
-      const lane = el("div", { class: "lane" }, el("div", { class: "ln", text: title }));
-      for (const l of film) {   // the film's own LoRAs: on every block, set in the film's settings
-        const row = el("div", { class: "rowl" }), a = L.items[0], z = L.items[L.items.length - 1];
-        const bar = el("div", { class: "bar lora film", style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to open the film's settings" },
-          `${l.file.split(/[\\/]/).pop().replace(/\.safetensors$/, "")} ${+l.strength} · the film's`);
+      const mode = laneMode(kind), thin = mode === "thin", tick = mode === "fold";
+      const ln = el("div", { class: "ln" }), lane = el("div", { class: "lane" }, ln);
+      const hname = el("span", { class: "nm", text: title }), hlane = el("div", { class: "lane" }, el("div", { class: "ln" }, hname, heights(kind, lay.lanes[kind] || "full")));
+      let rows = 0, gone = 0;
+      const addRow = (id, name, onName, fill) => {   // one card's row: its head, then its bars (fill draws them into the row, or as ticks on the title line)
+        if (hideRow(id)) { gone++; return; }
+        rows++;
+        if (tick) { fill(ln, true); return; }
+        const row = el("div", { class: "rowl" + (thin ? " thin" : "") + (shy.has(id) ? " shy" : "") });
+        fill(row, false);
+        lane.append(row);
+        hlane.append(el("div", { class: row.className }, eyeBtn(id), el("span", { class: "nm", text: name, title: name, onclick: onName })));
+      };
+      for (const l of film) addRow("film:" + l.file, `${loraShort(l.file)} · the film's`, () => $("#bSettings").click(), (row, tk) => {   // the film's own LoRAs: on every block, set in the film's settings
+        const a = L.items[0], z = L.items[L.items.length - 1];
+        const bar = el("div", { class: "bar lora film" + (tk ? " tick" : ""), style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to open the film's settings" },
+          tk ? null : `${loraShort(l.file)} ${+l.strength} · the film's`);
         bar.onclick = () => $("#bSettings").click();
-        ovr(bar, l.file, a, z); row.append(bar); lane.append(row);
-      }
+        if (!tk) ovr(bar, l.file, a, z);
+        row.append(bar);
+      });
       for (const c of cards) {
         if (isLora(c) && c.follows) {   // its bars are where the card it goes with is seen: not dragged
-          const t = cardOf(c.follows), row = el("div", { class: "rowl" });
-          for (const [ra, rb] of followRuns(c)) {
-            const a = at.get(ra), z = at.get(rb); if (!a || !z) continue;
-            const bar = el("div", { class: `bar lora follow${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`,
-              title: `On wherever ${cardName(t)} is seen` }, `${cardName(c)} ${strengthOf(c)} · with ${cardName(t)}`);
-            bar.onclick = () => select("card", c.id);
-            ovr(bar, c.file, a, z); row.append(bar);
-          }
-          lane.append(row);
+          const t = cardOf(c.follows);
+          addRow(c.id, cardName(c), () => select("card", c.id), (row, tk) => {
+            for (const [ra, rb] of followRuns(c)) {
+              const a = at.get(ra), z = at.get(rb); if (!a || !z) continue;
+              const bar = el("div", { class: `bar lora follow${tk ? " tick" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`,
+                title: tk ? `${cardName(c)} · with ${cardName(t)}` : `On wherever ${cardName(t)} is seen` }, tk ? null : `${cardName(c)} ${strengthOf(c)} · with ${cardName(t)}`);
+              bar.onclick = () => select("card", c.id);
+              if (!tk) ovr(bar, c.file, a, z);
+              row.append(bar);
+            }
+          });
           continue;
         }
         const mine = P.uses.filter((u) => u.card === c.id);
         if (!mine.length) continue;
-        const row = el("div", { class: "rowl" });
-        for (const u of mine) {
-          const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
-          const bar = el("div", { class: `bar ${kind}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: "Drag an end to stretch it over more shots and joins" },
-            el("div", { class: "h l" }), cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u)), el("div", { class: "h r" }));
-          bar.onclick = () => select("use", u.id);
-          if (isLora(c)) ovr(bar, c.file, a, z);
-          barPointer(bar, u, L);
-          row.append(bar);
-          if (runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
-        }
-        lane.append(row);
+        addRow(c.id, cardName(c), () => select("card", c.id), (row, tk) => {
+          for (const u of mine) {
+            const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
+            const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
+            const bar = el("div", { class: `bar ${kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: tk ? label : "Drag an end to stretch it over more shots and joins" },
+              ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
+            bar.onclick = () => select("use", u.id);
+            row.append(bar);
+            if (tk) continue;
+            if (isLora(c)) ovr(bar, c.file, a, z);
+            barPointer(bar, u, L);
+            if (!thin && runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
+          }
+        });
       }
-      if (lane.children.length > 1) lanes.append(lane);
+      if (!rows && !gone) continue;
+      if (gone) hname.append(el("span", { style: "text-transform:none;letter-spacing:0", text: ` · ${gone} shy` }));
+      lanes.append(lane); head.append(hlane);
     }
+    const nShy = [...shy].filter((id) => id.startsWith("film:") ? filmLoras().some((l) => "film:" + l.file === id) : P.cards.some((c) => c.id === id)).length;
+    $("#bShy").textContent = lay.hideShy ? `Show shy rows (${nShy})` : "Hide shy rows";
+    $("#bShy").disabled = !nShy && !lay.hideShy;
     drawStates();
+  }
+  // ---- a lane's height (full, thin, folded) in this browser; shy rows per film in this browser. While a card is
+  // dragged from the list, its lane opens to thin rows and its row shows, so where it lands can be seen
+  const laneMode = (kind) => { const m = lay.lanes[kind] || "full"; return m === "fold" && dragCard && (cardOf(dragCard) || {}).kind === kind ? "thin" : m; };
+  let shy = new Set(), shyFor = null;
+  function loadShy() { shyFor = P.id; try { shy = new Set(JSON.parse(localStorage.getItem("h3sb.shy." + P.id)) || []); } catch (e) { shy = new Set(); } }
+  function setShy(id, on) { if (on) shy.add(id); else shy.delete(id); localStorage.setItem("h3sb.shy." + P.id, JSON.stringify([...shy])); drawTimeline(); }
+  const hideRow = (id) => lay.hideShy && shy.has(id) && dragCard !== id;
+  const EYE = '<svg viewBox="0 0 16 16"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/>';
+  function eyeBtn(id) {
+    const on = shy.has(id), b = el("button", { class: "eye", title: on ? "Shy: hidden while Hide shy rows is on. Click to keep it showing" : "Mark it shy, to hide it with Hide shy rows", onclick: () => setShy(id, !on) });
+    b.innerHTML = EYE + (on ? '<path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.4"/>' : "") + "</svg>";
+    return b;
+  }
+  function heights(kind, now) {
+    return el("span", { class: "hts" }, ...[["full", 9, "Full rows"], ["thin", 5, "Thin rows: one line a card"], ["fold", 2, "Fold the lane to one line"]].map(([m, h, t]) =>
+      el("button", { class: now === m ? "on" : "", title: t, onclick: () => { if (m === "full") delete lay.lanes[kind]; else lay.lanes[kind] = m; keepLay(); drawTimeline(); } }, el("i", { style: `height:${h}px` }))));
   }
   // ---- a video that runs along its bar: how much of it the bar uses, drawn on the bar. The used stretch is solid,
   // past the video's end the bar is hatched (each shot is handed its last frame there), and a selected stretch longer
@@ -1429,9 +1480,31 @@
       };
     };
   }
+  // what is set on a block in place of the film's, each with a way to put it back: shown on its block and at the top of
+  // its More, whatever is folded or hidden (anything set always shows)
+  function setHere(ref) {
+    const b = blockOf(ref), out = []; if (!b) return out;
+    const own = b.own || {}, put = (label, fn) => out.push({ label, fn });
+    for (const [k, lab] of OWN_SET) if (said(own[k])) put(`${lab} ${own[k]}`, () => { delete b.own[k]; });
+    for (const [f, v] of Object.entries(own.loras || {})) if (said(v)) put(`LoRA ${loraShort(f)} ${v}`, () => { delete b.own.loras[f]; });
+    for (const [f, v] of Object.entries(own.lfile || {})) if (v) put(`LoRA ${loraShort(f)} as ${loraShort(v)}`, () => { delete b.own.lfile[f]; });
+    for (const [f, m] of Object.entries(own.lside || {})) for (const [k, v] of Object.entries(m || {})) if (said(v))
+      put(`LoRA ${loraShort(f)} ${k} ${v}`, () => { delete b.own.lside[f][k]; if (!Object.keys(b.own.lside[f]).length) delete b.own.lside[f]; });
+    if (ref[0] === "s" && P.shots.indexOf(b) > 0 && b.keystone && b.keystone !== "film") put(`keystone ${b.keystone}`, () => { b.keystone = "film"; });
+    if (b.kind === "flow" && !KEYF()) {
+      const h = holdPatch(P.flowHold || 5), n = P.shots.findIndex((x) => x.join === b) + 1, next = n === P.shots.length ? 1 : n + 1;
+      if ((b.ends || "both") !== "both") put(b.ends === "start" ? "holds only the shot before" : "holds only the shot after", () => { b.ends = "both"; });
+      const hin = b.hin ?? 5, hout = b.hout ?? 5, drop = +b.drop || 0;
+      if (hin !== h.hin || hout !== h.hout || drop !== h.drop)
+        put([hin !== h.hin ? `holds ${hin} of shot ${n}` : "", hout !== h.hout ? `holds ${hout} of shot ${next}` : "", drop !== h.drop ? `redraws ${drop}` : ""].filter(Boolean).join(", "), () => { Object.assign(b, h); });
+    }
+    return out;
+  }
+  const setsTitle = (ref) => { const l = setHere(ref); return l.length ? "Set here in place of the film's: " + l.map((x) => x.label).join(", ") : ""; };
+  function putBack(fn) { if (!fits(fn)) { say("There isn't room to put that back: the shots on either side are too short for it.", true); return; } edit(fn); }
   function marksOf(ref) {   // what a block's label says of it besides its length
     const b = blockOf(ref), m = [];
-    if (hasOwn(b)) m.push("own settings");
+    if (setHere(ref).length) m.push("own settings");
     if (spd(b) !== 1) m.push(`${spd(b)}x`);
     if (!isFlow(b) && b.rev) m.push("reversed");
     if (b.mute) m.push("muted"); else if (+b.vol) m.push(`${+b.vol > 0 ? "+" : ""}${+b.vol} dB`);
@@ -1754,7 +1827,12 @@
       const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
       sent.ontoggle = () => { if (sent.open) fillSent(); };
       box.append(sent);
-      const more = el("details", {}, el("summary", { text: "More" }));
+      const more = el("details", {}, el("summary", { text: "More" })), set = setHere(ref);
+      if (set.length) {   // anything set always shows: More opens itself, with what is set first
+        more.open = true;
+        more.append(el("div", { class: "lab", text: isShot ? "Set on this shot in place of the film's" : "Set on this flow in place of the film's" }),
+          ...set.map((x) => el("div", { class: "row sm", style: "margin-top:3px" }, el("span", { class: "grow", text: x.label }), el("button", { text: "Put back", title: "Back to the film's", onclick: () => putBack(x.fn) }))));
+      }
       more.append(el("div", { class: "lab", text: "Seed (this block's roll of the dice)" }), field(b, "seed", "input", { type: "number", min: 0 }));
       if (isShot && n > 1) {
         const k = el("select", {}, ...[["film", "as the film's settings say"], ["on", "on"], ["off", "off"]].map(([v, t]) => el("option", { value: v, text: t })));
@@ -2366,6 +2444,7 @@
         if (c.hasAudio) out.push(tick("Its own sound is the shot's sound", u.sound, (v) => { u.sound = v; }));
       }
       const more = el("details", {}, el("summary", { text: "More" }), lab("Added to the summary"), field(u, "sum", "textarea", { style: "min-height:50px" }), lab("In place of the soundscape"), field(u, "amb", "input", { type: "text", style: "width:100%" }));
+      more.open = !!(oneLine(u.sum) || oneLine(u.amb));   // anything set always shows
       out.push(more);
     }
     if (c.kind === "video" && howOf(u) !== "frames" && howOf(u) !== "whole" && P.uses.includes(u) && u.b === sref(P.shots[P.shots.length - 1])) {
@@ -3608,6 +3687,40 @@ void main() {
     P.zoom = Math.max(6, Math.min(400, P.zoom * Math.pow(1.0015, -e.deltaY)));
     drawTimeline(); sc.scrollLeft += x * (P.zoom / was) - x; save();
   }, { passive: false });
+  // ---- the panels: resized by their edges, folded by their arrows (or C, D, T), kept that way in this browser
+  function applyLay() {
+    const app = $("#app"), tl = $("#tl");
+    app.style.setProperty("--binW", (lay.bin ? 30 : lay.binW) + "px");
+    app.style.setProperty("--inspW", (lay.insp ? 30 : lay.inspW) + "px");
+    $("#binp").classList.toggle("folded", lay.bin); $("#inspp").classList.toggle("folded", lay.insp);
+    tl.classList.toggle("folded", lay.tl); tl.classList.toggle("sized", !lay.tl && lay.tlH != null);
+    if (lay.tlH != null) tl.style.setProperty("--tlH", lay.tlH + "px");
+    const fb = $("#foldBin"), fi = $("#foldInsp"), ft = $("#foldTl");
+    fb.innerHTML = lay.bin ? "&rsaquo;" : "&lsaquo;"; fb.title = (lay.bin ? "Show" : "Hide") + " the cards (C)";
+    fi.innerHTML = lay.insp ? "&lsaquo;" : "&rsaquo;"; fi.title = (lay.insp ? "Show" : "Hide") + " the details (D)";
+    ft.innerHTML = lay.tl ? "&#9652;" : "&#9662;"; ft.title = (lay.tl ? "Show" : "Hide") + " the timeline (T)";
+    $("#binp .phead").title = lay.bin ? "Show the cards (C)" : ""; $("#inspp .phead").title = lay.insp ? "Show the details (D)" : "";
+  }
+  function foldPane(k) { lay[k] = !lay[k]; keepLay(); applyLay(); }
+  $("#binp .phead").onclick = (e) => { if (lay.bin || e.target.closest(".fold")) foldPane("bin"); };
+  $("#inspp .phead").onclick = (e) => { if (lay.insp || e.target.closest(".fold")) foldPane("insp"); };
+  $("#foldTl").onclick = () => foldPane("tl");
+  $("#bShy").onclick = () => { lay.hideShy = !lay.hideShy; keepLay(); drawTimeline(); };
+  function splitter(h, key, dir, lo, hi) {   // dir: 1 grows as the pointer moves right or down, -1 as it moves left or up
+    const vert = key === "tlH";
+    h.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault(); h.setPointerCapture(e.pointerId); h.classList.add("drag"); document.body.classList.add("resizing"); document.body.classList.toggle("h", vert);
+      const p0 = vert ? e.clientY : e.clientX, v0 = vert ? $("#tl").getBoundingClientRect().height : lay[key];
+      h.onpointermove = (m) => { lay[key] = Math.round(Math.max(lo(), Math.min(hi(), v0 + dir * ((vert ? m.clientY : m.clientX) - p0)))); applyLay(); };
+      h.onpointerup = () => { h.onpointermove = h.onpointerup = null; h.classList.remove("drag"); document.body.classList.remove("resizing", "h"); keepLay(); };
+    };
+    h.ondblclick = () => { lay[key] = LAY0[key]; keepLay(); applyLay(); };
+  }
+  splitter($("#spBin"), "binW", 1, () => 160, () => Math.max(160, Math.min(600, innerWidth - lay.inspW - 360)));
+  splitter($("#spInsp"), "inspW", -1, () => 240, () => Math.max(240, Math.min(760, innerWidth - lay.binW - 360)));
+  splitter($("#spTl"), "tlH", -1, () => 80, () => Math.max(80, innerHeight - 44 - 140));
+  applyLay();
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (e.key === "Escape") { if (askEnd) { askEnd(); return; } closeDialog(); if (typing) document.activeElement.blur(); return; }
@@ -3616,6 +3729,7 @@ void main() {
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
     else if (e.key === " ") { e.preventDefault(); player.toggle(); }
+    else if (!e.ctrlKey && !e.metaKey && !e.altKey && ({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]) { e.preventDefault(); foldPane(({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]); }
   });
   window.addEventListener("beforeunload", () => { saveNow(); });
 
