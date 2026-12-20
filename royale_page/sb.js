@@ -1071,7 +1071,7 @@
           pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : isWords(c) || isLora(c) ? null : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
-        d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; if (lay.lanes[c.kind] === "fold" || hideRow(c.id) || shy.has(c.id)) requestAnimationFrame(drawTimeline); };
+        d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; if (lay.lanes[(tlRows().rows.find((r) => r.id === c.id) || {}).lane] === "fold" || hideRow(c.id) || shy.has(c.id)) requestAnimationFrame(drawTimeline); };
         d.ondragend = () => { const was = dragCard; dragCard = null; if (was) drawTimeline(); };
         bin.append(d);
       }
@@ -1269,82 +1269,134 @@
         title: ok ? "A flow after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a flow to hold its frames",
         onclick: () => { edit(() => { P.loop = true; last.join.kind = "flow"; derive(); }); select("join", jref(last)); } }));
     }
-    // lanes: one per kind of card in use; a bar per stretch of shots a card is on
+    // lanes: the film's own (P.tl), named and ordered by the person, each with its rows in their order and rows grouped;
+    // a bar per stretch of blocks a card is on, a row's bars on as few lines as their overlaps need. Only how the
+    // timeline is drawn: nothing here is sent
     const at = new Map(L.items.map((i) => [i.ref, i]));
     // a LoRA's strength where a block has its own, on that block's stretch of the bar
     const ovr = (bar, file, a, z) => { for (const it of L.items) if (it.x >= a.x && it.x + it.w <= z.x + z.w) {
       const b = blockOf(it.ref), v = b && b.own && b.own.loras && b.own.loras[file];
       if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x + Math.max(0, it.w - 36)}px;width:${Math.min(32, it.w - 4)}px`, text: String(+v), title: "This block's own strength" }));
     } };
-    // each lane in one of three heights (full, thin, folded to its title line) and each row with a head at the left:
-    // its eye (shy: hidden while "Hide shy rows" is on) and its card's name. Heads and rows are built side by side
-    // with the same classes, so they stay level
+    // a row's name, what a click on it opens, and its bars (into a row, as ticks on a folded lane's title line, or
+    // packed with a collapsed group's); null for a card with no bars
+    const specOf = (id) => {
+      if (id.startsWith("film:")) {   // the film's own LoRAs: on every block, set in the film's settings
+        const l = L.items.length && filmLoras().find((x) => "film:" + x.file === id); if (!l) return null;
+        return { name: `${loraShort(l.file)} · the film's`, onName: () => openFilm("loras"), fill: (row, tk) => {
+          const a = L.items[0], z = L.items[L.items.length - 1];
+          const bar = el("div", { class: "bar lora film" + (tk ? " tick" : ""), style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to see it in the film's settings" },
+            tk ? null : `${loraShort(l.file)} ${+l.strength} · the film's`);
+          bar.onclick = () => openFilm("loras");
+          if (!tk) ovr(bar, l.file, a, z);
+          row.append(bar);
+        } };
+      }
+      const c = cardOf(id); if (!c) return null;
+      if (isLora(c) && c.follows) {   // its bars are where the card it goes with is seen: not dragged
+        const t = cardOf(c.follows);
+        return { name: cardName(c), onName: () => select("card", c.id), fill: (row, tk) => {
+          for (const [ra, rb] of followRuns(c)) {
+            const a = at.get(ra), z = at.get(rb); if (!a || !z) continue;
+            const bar = el("div", { class: `bar lora follow${tk ? " tick" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`,
+              title: tk ? `${cardName(c)} · with ${cardName(t)}` : `On wherever ${cardName(t)} is seen` }, tk ? null : `${cardName(c)} ${strengthOf(c)} · with ${cardName(t)}`);
+            bar.onclick = () => select("card", c.id);
+            if (!tk) ovr(bar, c.file, a, z);
+            row.append(bar);
+          }
+        } };
+      }
+      const mine = P.uses.filter((u) => u.card === c.id);
+      if (!mine.length) return null;
+      return { name: cardName(c), onName: () => select("card", c.id), fill: (row, tk, packed) => {
+        for (const u of mine) {
+          const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
+          const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
+          const bar = el("div", { class: `bar ${c.kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${shy.has(id) ? " shy" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and flows; drag the middle to move it; hold Alt and drag for a copy" },
+            ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
+          bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
+          row.append(bar);
+          if (tk) continue;
+          if (isLora(c)) ovr(bar, c.file, a, z);
+          barPointer(bar, u, L);
+          barMove(bar, u, L);
+          if (!packed && runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
+        }
+      } };
+    };
+    // a row's bars on as few lines as their overlaps need: the lines after the first go under it, a blank head beside each
+    const pack = (row, hrow) => {
+      row._head = hrow;
+      const bars = [...row.children].filter((b) => b.classList.contains("bar")).map((b) => [parseFloat(b.style.left) || 0, b]).sort((p, q) => p[0] - q[0]);
+      const ends = [], lines = [row];
+      for (const [x, b] of bars) {
+        let k = ends.findIndex((e) => e <= x + 1);
+        if (k < 0) {
+          k = ends.length; ends.push(0);
+          if (k) { const r = el("div", { class: "rowl", "data-unit": row.dataset.unit }), h = el("div", { class: "rowl", "data-key": hrow.dataset.key });
+            lines[k - 1].after(r); lines[k - 1]._head.after(h); r._head = h; lines.push(r); }
+        }
+        ends[k] = x + (parseFloat(b.style.width) || 0) + 2;
+        if (k) { lines[k].append(b); if (b.classList.contains("run")) { lines[k].classList.add("run"); lines[k]._head.classList.add("run"); } }
+      }
+    };
     const head = $("#tlhead"); head.textContent = "";
     head.append(el("div", { class: "top" }, el("div", { class: "dim sm", style: "padding:42px 0 0 10px", text: "Shots" })));
     if (shyFor !== P.id) loadShy();
-    for (const [kind, title] of KINDS) {
-      const cards = orderedCards().filter((c) => c.kind === kind), film = kind === "lora" && L.items.length ? filmLoras() : [];
-      if (!cards.length && !film.length) continue;
-      const tick = laneMode(kind) === "fold", thin = false, shut = lay.lanes[kind] === "fold";
-      const ln = el("div", { class: "ln" }), lane = el("div", { class: "lane" }, ln);
-      const hname = el("span", { class: "nm", text: (shut ? "▸ " : "▾ ") + title, title: shut ? "Click to open the lane" : "Click to fold the lane to one line",
-        onclick: () => { if (shut) delete lay.lanes[kind]; else lay.lanes[kind] = "fold"; keepLay(); drawTimeline(); } });
-      const hlane = el("div", { class: "lane" }, el("div", { class: "ln" }, hname));
-      let rows = 0, gone = 0;
-      const addRow = (id, name, onName, fill) => {   // one card's row: its head, then its bars (fill draws them into the row, or as ticks on the title line)
-        if (hideRow(id)) { gone++; return; }
-        rows++;
-        if (tick) { fill(ln, true); return; }
-        const row = el("div", { class: "rowl" + (thin ? " thin" : "") + (shy.has(id) ? " shy" : "") });
-        fill(row, false);
-        lane.append(row);
-        hlane.append(el("div", { class: row.className }, eyeBtn(id), el("span", { class: "nm", text: name, title: name, onclick: onName })));
-      };
-      for (const l of film) addRow("film:" + l.file, `${loraShort(l.file)} · the film's`, () => openFilm("loras"), (row, tk) => {   // the film's own LoRAs: on every block, set in the film's settings
-        const a = L.items[0], z = L.items[L.items.length - 1];
-        const bar = el("div", { class: "bar lora film" + (tk ? " tick" : ""), style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to see it in the film's settings" },
-          tk ? null : `${loraShort(l.file)} ${+l.strength} · the film's`);
-        bar.onclick = () => openFilm("loras");
-        if (!tk) ovr(bar, l.file, a, z);
-        row.append(bar);
-      });
-      for (const c of cards) {
-        if (isLora(c) && c.follows) {   // its bars are where the card it goes with is seen: not dragged
-          const t = cardOf(c.follows);
-          addRow(c.id, cardName(c), () => select("card", c.id), (row, tk) => {
-            for (const [ra, rb] of followRuns(c)) {
-              const a = at.get(ra), z = at.get(rb); if (!a || !z) continue;
-              const bar = el("div", { class: `bar lora follow${tk ? " tick" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`,
-                title: tk ? `${cardName(c)} · with ${cardName(t)}` : `On wherever ${cardName(t)} is seen` }, tk ? null : `${cardName(c)} ${strengthOf(c)} · with ${cardName(t)}`);
-              bar.onclick = () => select("card", c.id);
-              if (!tk) ovr(bar, c.file, a, z);
-              row.append(bar);
-            }
-          });
+    const T = tlRows(), specs = new Map(T.rows.map((r) => [r.id, specOf(r.id)])), headOf = new Map();
+    rowOrder = [];
+    const nameEl = (text, what, title) => { const n = el("span", { class: "nm", text, title: title || text }); rowHandle(n, what); return n; };
+    const btn = (text, title, fn) => el("button", { class: "hb", text, title, onclick: (e) => { e.stopPropagation(); fn(); } });
+    for (const ln of T.lanes) {
+      const rows = T.rows.filter((r) => r.lane === ln.id && specs.get(r.id));
+      const shown = rows.filter((r) => !hideRow(r.id)), gone = rows.length - shown.length;
+      if (!rows.length) continue;
+      const shut = lay.lanes[ln.id] === "fold", tick = shut && !(dragCard && rows.some((r) => r.id === dragCard));
+      const lnRow = el("div", { class: "ln" }), lane = el("div", { class: "lane" }, lnRow);
+      const hname = el("span", { class: "nm", text: (shut ? "▸ " : "▾ ") + ln.name, title: "Click to fold or open the lane; double-click to rename it; drag to move it" });
+      rowHandle(hname, { type: "lane", id: ln.id, shut });
+      if (gone) hname.append(el("span", { style: "text-transform:none;letter-spacing:0", text: ` · ${gone} shy` }));
+      const hlane = el("div", { class: "lane" }, el("div", { class: "ln", "data-lanehead": ln.id }, hname));
+      lanes.append(lane); head.append(hlane);
+      if (tick) { for (const r of shown) specs.get(r.id).fill(lnRow, true); continue; }
+      // units: a row alone, or a group's rows together
+      const units = [];
+      for (const r of shown) { const last = units[units.length - 1]; if (r.group && last && last.g === r.group) last.rows.push(r); else units.push({ g: r.group, rows: [r] }); }
+      const line = (key, cls, unit) => el("div", { class: "rowl" + cls, "data-unit": unit || key });
+      for (const un of units) {
+        if (!un.g) {
+          const r = un.rows[0], s = specs.get(r.id), row = line(r.id, shy.has(r.id) ? " shy" : "");
+          s.fill(row, false); lane.append(row);
+          const h = el("div", { class: row.className + (rowSel.has(r.id) ? " rsel" : ""), "data-key": r.id, "data-lane": ln.id }, eyeBtn(r.id), nameEl(s.name, { type: "row", id: r.id, onName: s.onName }));
+          hlane.append(h); pack(row, h); rowOrder.push(r.id); headOf.set(r.id, h);
           continue;
         }
-        const mine = P.uses.filter((u) => u.card === c.id);
-        if (!mine.length) continue;
-        addRow(c.id, cardName(c), () => select("card", c.id), (row, tk) => {
-          for (const u of mine) {
-            const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
-            const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
-            const bar = el("div", { class: `bar ${kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and joins; drag the middle to move it (hold Alt for a copy)" },
-              ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
-            bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
-            row.append(bar);
-            if (tk) continue;
-            if (isLora(c)) ovr(bar, c.file, a, z);
-            barPointer(bar, u, L);
-            barMove(bar, u, L);
-            if (!thin && runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
+        const G = T.groups[un.g], key = "g:" + un.g, ids = un.rows.map((r) => r.id), all = ids.every((id) => rowSel.has(id));
+        const gname = G.name || (specs.get(ids[0]).name + (ids.length > 1 ? ` +${ids.length - 1}` : ""));
+        const tw = el("span", { class: "tw", text: G.open ? "▾" : "▸", title: G.open ? "Collapse the group onto as few lines as it needs" : "Expand the group: a row for each card",
+          onclick: (e) => { e.stopPropagation(); G.open = !G.open; save(); drawTimeline(); } });
+        const gbits = [tw, nameEl(gname, { type: "group", gid: un.g, ids }, gname + ": double-click to rename the group"), btn("Ungroup", "Ungroup the whole group", () => ungroup(un.g))];
+        if (G.open) {
+          const gh = line(key, " gh"); lane.append(gh);
+          const h = el("div", { class: "rowl gh" + (all ? " rsel" : ""), "data-key": key, "data-lane": ln.id }, ...gbits); hlane.append(h); gh._head = h;
+          for (const r of un.rows) {
+            const s = specs.get(r.id), row = line(key, shy.has(r.id) ? " shy" : "", "m:" + r.id);
+            s.fill(row, false); lane.append(row);
+            const hm = el("div", { class: row.className + " gm" + (rowSel.has(r.id) ? " rsel" : ""), "data-key": key, "data-member": r.id, "data-lane": ln.id },
+              eyeBtn(r.id), nameEl(s.name, { type: "row", id: r.id, gid: un.g, onName: s.onName }), btn("Out", "Take this card out of the group", () => outOfGroup(r.id)));
+            hlane.append(hm); pack(row, hm); rowOrder.push(r.id); headOf.set(r.id, hm);
           }
-        });
+        } else {
+          const row = line(key, ""); for (const r of un.rows) specs.get(r.id).fill(row, false, true); lane.append(row);
+          const h = el("div", { class: "rowl" + (all ? " rsel" : ""), "data-key": key, "data-lane": ln.id }, ...gbits);
+          hlane.append(h); pack(row, h); for (const id of ids) { rowOrder.push(id); headOf.set(id, h); }
+        }
       }
-      if (!rows && !gone) continue;
-      if (gone) hname.append(el("span", { style: "text-transform:none;letter-spacing:0", text: ` · ${gone} shy` }));
-      lanes.append(lane); head.append(hlane);
     }
+    // two or more rows selected (and not just one whole group): a Group button at the first of them
+    const picked = rowOrder.filter((id) => rowSel.has(id)), gs = new Set(T.rows.filter((r) => rowSel.has(r.id)).map((r) => r.group));
+    const whole = gs.size === 1 && [...gs][0] && T.rows.filter((r) => r.group === [...gs][0]).every((r) => rowSel.has(r.id));
+    if (picked.length >= 2 && !whole) headOf.get(picked[0]).append(btn("Group", "Group the selected rows", () => groupRows(picked)));
     const nShy = [...shy].filter((id) => id.startsWith("film:") ? filmLoras().some((l) => "film:" + l.file === id) : P.cards.some((c) => c.id === id)).length;
     $("#bShy").textContent = lay.hideShy ? `Show shy rows (${nShy})` : "Hide shy rows";
     $("#bShy").disabled = !nShy && !lay.hideShy;
@@ -1397,7 +1449,147 @@
   }
   // ---- a lane open or folded to one line (a click on its name), in this browser; shy rows per film in this browser.
   // While a card is dragged from the list, its lane opens and its row shows, so where it lands can be seen
-  const laneMode = (kind) => (lay.lanes[kind] === "fold" && !(dragCard && (cardOf(dragCard) || {}).kind === kind) ? "fold" : "open");
+  // ---- the timeline's rows, kept with the film (P.tl): lanes in order with their names (each starts as a kind's,
+  // and a new card goes in the lane its kind started in), rows in order, each in a lane and maybe a group, and each
+  // group open or collapsed. A new variant joins its card's group, or starts one with it
+  let rowSel = new Set(), rowAnchor = null, rowOrder = [];
+  const rowKey = (r) => (r.group ? "g:" + r.group : r.id);
+  function tlRows() {
+    const T = P.tl = Object.assign({ lanes: [], rows: [], groups: {} }, P.tl || {});
+    for (const [k, t] of KINDS) if (!T.lanes.some((l) => l.home === k)) T.lanes.push({ id: k, home: k, name: t });
+    const ids = [...filmLoras().map((l) => "film:" + l.file), ...orderedCards().map((c) => c.id)], have = new Set(ids);
+    T.rows = T.rows.filter((r) => have.has(r.id) && T.lanes.some((l) => l.id === r.lane));
+    const known = new Set(T.rows.map((r) => r.id));
+    for (const id of ids) if (!known.has(id)) {
+      const c = cardOf(id), par = c && c.of && T.rows.find((r) => r.id === c.of), kind = c ? c.kind : "lora";
+      const row = { id, lane: par ? par.lane : T.lanes.find((l) => l.home === kind).id, group: null };
+      if (par) {
+        if (!par.group) { par.group = uid(); T.groups[par.group] = { open: true }; }
+        row.group = par.group; T.rows.splice(T.rows.map((r) => r.group).lastIndexOf(par.group) + 1, 0, row);
+      } else { const k = T.rows.map((r) => r.lane).lastIndexOf(row.lane); T.rows.splice(k < 0 ? T.rows.length : k + 1, 0, row); }
+      known.add(id);
+    }
+    // a group of fewer than two goes; a group's rows together, in its first row's lane
+    const n = {}; for (const r of T.rows) if (r.group) n[r.group] = (n[r.group] || 0) + 1;
+    for (const r of T.rows) if (r.group && (n[r.group] < 2 || !T.groups[r.group])) r.group = null;
+    for (const g of Object.keys(T.groups)) if (!(n[g] >= 2)) delete T.groups[g];
+    const out = [], done = new Set();
+    for (const r of T.rows) {
+      if (!r.group) out.push(r);
+      else if (!done.has(r.group)) { done.add(r.group); const ms = T.rows.filter((x) => x.group === r.group); for (const x of ms) x.lane = r.lane; out.push(...ms); }
+    }
+    T.rows = out;
+    return T;
+  }
+  function groupRows(ids) {   // in the order shown, where the first of them is
+    edit(() => {
+      const T = tlRows(), g = uid(), ms = ids.map((id) => T.rows.find((r) => r.id === id)).filter(Boolean); if (ms.length < 2) return;
+      let k = T.rows.indexOf(ms[0]);
+      T.rows = T.rows.filter((r, i) => { if (ms.includes(r) && i < T.rows.indexOf(ms[0])) k--; return !ms.includes(r); });
+      k = Math.max(0, k); for (const r of ms) { r.lane = ms[0].lane; r.group = g; }
+      T.groups[g] = { open: true }; T.rows.splice(k, 0, ...ms);
+      rowSel = new Set(ids);
+    });
+  }
+  function ungroup(g) { edit(() => { const T = tlRows(); for (const r of T.rows) if (r.group === g) r.group = null; delete T.groups[g]; }); }
+  function outOfGroup(id) {   // to just after the group
+    edit(() => {
+      const T = tlRows(), r = T.rows.find((x) => x.id === id); if (!r || !r.group) return;
+      const g = r.group; T.rows.splice(T.rows.indexOf(r), 1); r.group = null;
+      T.rows.splice(T.rows.map((x) => x.group).lastIndexOf(g) + 1, 0, r);
+    });
+  }
+  function moveRows(key, lane, before, member) {   // a row or a group before another (null: to the end of the lane, or of the group)
+    edit(() => {
+      const T = tlRows(), ms = T.rows.filter((r) => (member ? r.id === key : rowKey(r) === key)); if (!ms.length || before === key) return;
+      T.rows = T.rows.filter((r) => !ms.includes(r)); for (const r of ms) r.lane = lane;
+      let k = before ? T.rows.findIndex((r) => (member ? r.id === before : rowKey(r) === before)) : -1;
+      if (k < 0) k = member ? T.rows.map((r) => r.group).lastIndexOf(ms[0].group) + 1 : T.rows.map((r) => r.lane).lastIndexOf(lane) + 1 || T.rows.length;
+      T.rows.splice(k, 0, ...ms);
+    });
+  }
+  function moveLane(id, before) { edit(() => { const T = tlRows(), l = T.lanes.find((x) => x.id === id); if (!l || before === id) return; T.lanes = T.lanes.filter((x) => x !== l); const k = before ? T.lanes.findIndex((x) => x.id === before) : -1; T.lanes.splice(k < 0 ? T.lanes.length : k, 0, l); }); }
+  function renameIn(span, now, put) {   // a name typed in place: Enter or leaving keeps it, Escape doesn't
+    const box = el("input", { type: "text", class: "rename", value: now });
+    span.replaceWith(box); box.focus(); box.select();
+    let done = false; const end = (keep) => { if (done) return; done = true; const v = box.value.trim(); if (keep && v && v !== now) edit(() => put(v)); else drawTimeline(); };
+    box.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Enter") end(true); else if (e.key === "Escape") end(false); };
+    box.onblur = () => end(true); box.onpointerdown = (e) => e.stopPropagation();
+  }
+  // a row's, a group's or a lane's name: a click selects it (Shift a range, Ctrl one more, Ctrl+Shift another range;
+  // on a lane, folds it), a double-click on a group or a lane renames it, a drag up or down moves it
+  function rowHandle(n, what) {
+    let clickT = 0;
+    n.ondblclick = (e) => {
+      if (what.type === "row") return;
+      e.stopPropagation(); clearTimeout(clickT);
+      const T = tlRows();
+      if (what.type === "lane") { const l = T.lanes.find((x) => x.id === what.id); renameIn(n, l.name, (v) => { tlRows().lanes.find((x) => x.id === what.id).name = v; }); }
+      else { const G = T.groups[what.gid]; renameIn(n, G.name || n.textContent, (v) => { tlRows().groups[what.gid].name = v; }); }
+    };
+    n.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      const y0 = e.clientY; let on = false, gap = null, mark = null;
+      const unitEl = what.type === "lane" ? n.closest(".lane") : n.closest(".rowl");
+      n.setPointerCapture(e.pointerId);
+      n.onpointermove = (m) => {
+        if (!on && Math.abs(m.clientY - y0) < 4) return;
+        if (!on) { on = true; unitEl.classList.add("dragging"); mark = el("div", { id: "rowdrop" }); document.body.append(mark); }
+        const gs = rowGaps(what); gap = gs.map((g) => [Math.abs(g.y - m.clientY), g]).sort((p, q) => p[0] - q[0]).map((p) => p[1])[0] || null;
+        const r = $("#tlscroll").getBoundingClientRect();
+        if (gap) Object.assign(mark.style, { display: "", top: gap.y - 1 + "px", left: r.left + "px", width: r.width + "px" }); else mark.style.display = "none";
+      };
+      n.onpointerup = n.onpointercancel = (m) => {
+        n.onpointermove = n.onpointerup = n.onpointercancel = null;
+        if (mark) mark.remove(); unitEl.classList.remove("dragging");
+        if (on) {
+          if (!gap || m.type === "pointercancel") return;
+          if (what.type === "lane") moveLane(what.id, gap.before);
+          else if (what.gid && what.type === "row") moveRows(what.id, gap.lane, gap.before, true);
+          else moveRows(what.type === "group" ? "g:" + what.gid : what.id, gap.lane, gap.before, false);
+          return;
+        }
+        if (what.type === "lane") { clearTimeout(clickT); clickT = setTimeout(() => { if (what.shut) delete lay.lanes[what.id]; else lay.lanes[what.id] = "fold"; keepLay(); drawTimeline(); }, 230); return; }
+        if (what.type === "group") { const k = { shiftKey: m.shiftKey, ctrlKey: m.ctrlKey, metaKey: m.metaKey }; clearTimeout(clickT); clickT = setTimeout(() => pickRows(what.ids, k, null), 230); return; }
+        pickRows([what.id], m, what.onName);
+      };
+    };
+  }
+  function pickRows(ids, e, onName) {
+    const i0 = rowOrder.indexOf(rowAnchor), i1 = rowOrder.indexOf(ids[0]), add = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && i0 >= 0 && i1 >= 0) {
+      const lo = Math.min(i0, i1), hi = Math.max(i0, i1 + ids.length - 1), range = rowOrder.slice(lo, hi + 1);
+      if (!add) rowSel = new Set(); for (const id of range) rowSel.add(id);
+    } else if (add) { const on = ids.every((id) => rowSel.has(id)); for (const id of ids) on ? rowSel.delete(id) : rowSel.add(id); rowAnchor = ids[0]; }
+    else { rowSel = new Set(ids); rowAnchor = ids[0]; }
+    if (ids.length === 1 && rowSel.has(ids[0]) && onName) { if (ids[0].startsWith("film:")) onName(); else select("card", ids[0]); }
+    else drawTimeline();
+  }
+  // where a dragged row, group or lane can go: the gaps between the heads, each at its y on screen
+  function rowGaps(what) {
+    const out = [], H = $("#tlhead"), box = (x) => x.getBoundingClientRect();
+    const laneEls = [...H.children].filter((x) => x.classList.contains("lane"));
+    if (what.type === "lane") {
+      laneEls.forEach((l) => out.push({ y: box(l).top - 3, before: l.firstChild.dataset.lanehead }));
+      if (laneEls.length) out.push({ y: box(laneEls[laneEls.length - 1]).bottom, before: null });
+      return out;
+    }
+    if (what.type === "row" && what.gid) {   // a group's card: among the group's own
+      const ms = [...H.querySelectorAll(`[data-member]`)].filter((x) => x.dataset.key === "g:" + what.gid);
+      ms.forEach((x) => out.push({ y: box(x).top - 1, before: x.dataset.member, lane: x.dataset.lane }));
+      if (ms.length) out.push({ y: box(ms[ms.length - 1]).bottom + 1, before: null, lane: ms[0].dataset.lane });
+      return out;
+    }
+    for (const l of laneEls) {
+      const id = l.firstChild.dataset.lanehead, rows = [...l.children].slice(1), keys = [];
+      for (const r of rows) { const k = r.dataset.key; if (!k) continue; const last = keys[keys.length - 1]; if (last && last.k === k) last.b = box(r).bottom; else keys.push({ k, t: box(r).top, b: box(r).bottom }); }
+      if (!keys.length) { out.push({ y: box(l.firstChild).bottom, lane: id, before: null }); continue; }
+      keys.forEach((u) => out.push({ y: u.t - 1, lane: id, before: u.k }));
+      out.push({ y: keys[keys.length - 1].b + 1, lane: id, before: null });
+    }
+    return out;
+  }
   let shy = new Set(), shyFor = null;
   function loadShy() { shyFor = P.id; try { shy = new Set(JSON.parse(localStorage.getItem("h3sb.shy." + P.id)) || []); } catch (e) { shy = new Set(); } }
   function setShy(id, on) { if (on) shy.add(id); else shy.delete(id); localStorage.setItem("h3sb.shy." + P.id, JSON.stringify([...shy])); drawTimeline(); }
@@ -1722,58 +1914,86 @@
       };
     };
   }
-  // a bar's shape: whether it starts on a shot or a flow, how many shots it covers, and its end: on the flow after its
-  // last shot, on that shot with the flow there left off, or on the shot where a cut follows ("auto": a flow if there is one)
-  function barShape(u) {
-    const ia = P.shots.indexOf(shotOf(u.a)), ib = P.shots.indexOf(shotOf(u.b)), aFlow = u.a[0] !== "s", bFlow = u.b[0] !== "s";
-    const n = ib - (aFlow ? ia + 1 : ia) + 1, fl = hasJoin(ib) && P.shots[ib].join.kind === "flow";
-    return { aFlow, n, end: bFlow ? "flow" : fl ? "shot" : "auto", vid: (cardOf(u.card) || {}).kind === "video" };
-  }
-  function barAt(sh, t) {   // the same shape from the block t, or null past the film's end
-    if (!sh.n) return { a: t.ref, b: t.ref };
-    const last = (sh.aFlow ? t.i + 1 : t.i) + sh.n - 1; if (last >= P.shots.length) return null;
-    const s = P.shots[last], fl = hasJoin(last) && s.join.kind === "flow";
-    return { a: t.ref, b: fl && (sh.end === "flow" || (sh.end === "auto" && !sh.vid)) ? jref(s) : sref(s) };
-  }
   let barMoved = 0;
-  // a bar dragged by its middle: it follows the pointer, a faint copy shows where it lands (only where a run would take
-  // it), and it lands on the same number of shots; with Alt held, a copy lands there and the bar stays
+  // a bar dragged by its middle. It jumps from place to place under the pointer at the size it would land at, as many
+  // shots and flows as it covers, starting on either (a video's on a shot), only where a run would take it. With Alt
+  // held when the drag starts, the bar stays and a copy floats under the pointer: over a shot or flow it goes on that
+  // block as a card dropped there would, over the lanes it keeps its length from the block under the pointer, and a
+  // faint copy shows where. Where it would lie over another bar of its row, a line opens under the row to show it
   function barMove(bar, u, L) {
     bar.onpointerdown = (e) => {
       if (e.button || e.target.closest(".h, .vh")) return;
-      const x0 = e.clientX, row = bar.parentNode, sh = barShape(u), oa = u.a, ob = u.b, start = L.items.find((i) => i.ref === u.a);
-      if (!start) return;
-      const cands = L.items.filter((i) => (sh.aFlow ? i.kind === "join" && i.sh.join.kind === "flow" : i.kind === "shot"));
+      const copy = e.altKey, x0 = e.clientX, row = bar.parentNode, unit = row.dataset.unit;
+      const tb = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"), ix = (r) => tb.findIndex((i) => i.ref === r);
+      const ia = ix(u.a), ib = ix(u.b); if (ia < 0 || ib < ia) return;
+      e.preventDefault();
+      const span = ib - ia, oa = u.a, ob = u.b, isVid = (cardOf(u.card) || {}).kind === "video", vid = isVid && howOf(u) !== "whole";
       const before = faults(), tried = new Map(), pos = new Map(L.items.map((i) => [i.ref, i]));
-      const ok = (t) => {   // where it would land from t, if a run would take it there
-        if (tried.has(t.ref)) return tried.get(t.ref);
-        let pl = barAt(sh, t);
-        if (pl) { u.a = pl.a; u.b = pl.b; if ([...faults()].some((k) => !before.has(k))) pl = null; u.a = oa; u.b = ob; }
-        tried.set(t.ref, pl); return pl;
+      const fitsAt = (pl) => {   // would a run take it there
+        const k = pl.a + "|" + pl.b; if (tried.has(k)) return tried.get(k);
+        let ok;
+        if (copy) { P.uses.push(Object.assign({}, u, { id: "zz-try", a: pl.a, b: pl.b })); ok = ![...faults()].some((f) => !before.has(f)); P.uses.pop(); }
+        else { u.a = pl.a; u.b = pl.b; ok = ![...faults()].some((f) => !before.has(f)); u.a = oa; u.b = ob; }
+        tried.set(k, ok); return ok;
       };
-      let ghost = null, to = null, on = false;
+      const from = (s) => (s + span < tb.length && !(vid && tb[s].kind !== "shot") ? { a: tb[s].ref, b: tb[s + span].ref } : null);
+      const nearest = (x) => tb.map((t, s) => [Math.abs(t.x - x), s]).sort((p, q) => p[0] - q[0]).map(([, s]) => from(s)).find((pl) => pl && fitsAt(pl)) || null;
+      const onBlock = (t) => {   // as a card dropped on it: a shot and the flow after it (a video: the shot alone); a flow alone
+        if (t.kind === "shot") { const fl = !isVid && hasJoin(t.i) && P.shots[t.i].join.kind === "flow"; return { a: t.ref, b: fl ? jref(P.shots[t.i]) : t.ref }; }
+        return isVid ? null : { a: t.ref, b: t.ref };
+      };
+      const lines = () => [...row.parentNode.children].filter((r) => r.dataset.unit === unit && r.classList.contains("rowl"));
+      const spares = [];
+      const put = (elm, pl) => {   // at its place, on the first line of its row where nothing else lies
+        const a = pos.get(pl.a), z = pos.get(pl.b), l = a.x, r = z.x + z.w - 2;
+        Object.assign(elm.style, { display: "", left: l + "px", width: r - l + "px" });
+        const free = (ln) => ![...ln.children].some((b) => b !== elm && b !== bar && b.classList.contains("bar") && !b.classList.contains("ghost") && !b.classList.contains("tick") &&
+          parseFloat(b.style.left) < r && parseFloat(b.style.left) + parseFloat(b.style.width) > l);
+        let ln = lines().find(free) || null;
+        if (!ln) {
+          const ls = lines(), last = ls[ls.length - 1];
+          ln = el("div", { class: "rowl spare", "data-unit": unit }); const h = el("div", { class: "rowl spare" });
+          last.after(ln); if (last._head) last._head.after(h); ln._head = h; spares.push(ln, h);
+        }
+        if (elm.parentNode !== ln) ln.append(elm);
+      };
+      let on = false, to = null, ghost = null, float = null, lit = null, offX = 0, offY = 0;
+      const light = (b) => { if (lit && lit !== b) lit.classList.remove("over"); lit = b; if (b) b.classList.add("over"); };
+      const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the flow after shot ${pos.get(r).i + 1}`);
       bar.setPointerCapture(e.pointerId);
       bar.onpointermove = (m) => {
-        const dx = m.clientX - x0;
-        if (!on && Math.abs(dx) < 4) return;
-        if (!on) { on = true; bar.classList.add("moving"); ghost = el("div", { class: bar.className.replace(/ ?(sel|moving)\b/g, "") + " ghost" }); ghost.setAttribute("style", bar.getAttribute("style")); row.append(ghost); }
-        bar.style.transform = `translateX(${dx}px)`;
-        const x = start.x + dx, best = cands.map((t) => [Math.abs(t.x - x), t]).sort((p, q) => p[0] - q[0]).map((p) => p[1]).find(ok);
-        to = best ? ok(best) : null;
-        if (!to) { ghost.style.display = "none"; return; }
-        const a = pos.get(to.a), z = pos.get(to.b);
-        Object.assign(ghost.style, { display: "", left: a.x + "px", width: z.x + z.w - a.x - 2 + "px" });
-        const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the flow after shot ${pos.get(r).i + 1}`);
-        say(`${m.altKey ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}`);
+        if (!on && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - e.clientY) < 4) return;
+        if (!on) {
+          on = true;
+          if (copy) {
+            const r = bar.getBoundingClientRect(); offX = e.clientX - r.left; offY = e.clientY - r.top;
+            float = bar.cloneNode(true); float.classList.remove("sel"); float.classList.add("floating"); Object.assign(float.style, { width: r.width + "px", height: r.height + "px" }); document.body.append(float);
+            ghost = bar.cloneNode(true); ghost.classList.remove("sel"); ghost.classList.add("ghost");
+          } else bar.classList.add("moving");
+        }
+        if (copy) {
+          Object.assign(float.style, { left: m.clientX - offX + "px", top: m.clientY - offY + "px" });
+          const hit = document.elementFromPoint(m.clientX, m.clientY), blk = hit && hit.closest("#track .blk[data-ref]");
+          to = null; light(null);
+          if (blk) { const t = tb.find((i) => i.ref === blk.dataset.ref), pl = t && onBlock(t); if (pl && fitsAt(pl)) { to = pl; light(blk); } }
+          else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) { const t = blockAtX(L, x); to = t ? nearest(t.x) : null; } }
+          if (to) put(ghost, to); else ghost.remove();
+        } else {
+          to = nearest(pos.get(oa).x + m.clientX - x0);
+          if (to) put(bar, to);
+        }
+        say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : copy ? "Drop it on a shot, a flow or the lanes below them" : "");
       };
       bar.onpointerup = bar.onpointercancel = (m) => {
         bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
         if (!on) return;
-        barMoved = Date.now(); bar.classList.remove("moving"); bar.style.transform = ""; if (ghost) ghost.remove();
-        if (!to || m.type === "pointercancel" || (!m.altKey && to.a === oa && to.b === ob)) { say(""); return; }
-        const id = m.altKey ? uid() : u.id;
+        barMoved = Date.now(); bar.classList.remove("moving"); light(null);
+        if (float) float.remove(); if (ghost) ghost.remove();
+        const keep = to && m.type !== "pointercancel" && (copy || to.a !== oa || to.b !== ob);
+        if (!keep) { say(""); drawTimeline(); return; }
+        const id = copy ? uid() : u.id;
         guarded(() => {
-          if (m.altKey) P.uses.push({ ...JSON.parse(JSON.stringify(u)), id, a: to.a, b: to.b });
+          if (copy) P.uses.push(Object.assign(JSON.parse(JSON.stringify(u)), { id, a: to.a, b: to.b }));
           else Object.assign(P.uses.find((x) => x.id === u.id), { a: to.a, b: to.b });
           sel = { type: "use", ids: [id] };
         });
@@ -1795,6 +2015,7 @@
     const t = $("#insp textarea"); if (t) t.focus();
   }
   function select(type, id, add) {
+    if (!(type === "card" && rowSel.has(id))) rowSel = new Set();
     if (add && sel.type === type) sel.ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
     else sel = { type, ids: [id] };
     if (!sel.ids.length) sel.type = null;
@@ -3968,7 +4189,7 @@ void main() {
     const sc = $("#tlscroll");
     if (e.button || e.target.closest(".blk, .bar, button, input, select, #tlhead, #ruler")) return;
     if (e.target === sc) { const r = sc.getBoundingClientRect(); if (e.clientX - r.left >= sc.clientWidth || e.clientY - r.top >= sc.clientHeight) return; }
-    if (sel.type) { sel = { type: null, ids: [] }; draw(); }
+    if (sel.type || rowSel.size) { sel = { type: null, ids: [] }; rowSel = new Set(); draw(); }
     scrubDrag(sc, e);
   });
   // a card, a library card or files dropped anywhere on the timeline below a shot or flow go on that block, as if
@@ -4059,7 +4280,7 @@ void main() {
       if ($("#veil").classList.contains("open")) { closeDialog(); return; }
       if (typing) { document.activeElement.blur(); return; }
       if ($("#newmenu")) { $("#newmenu").remove(); return; }
-      if (sel.type) { sel = { type: null, ids: [] }; draw(); }
+      if (sel.type || rowSel.size) { sel = { type: null, ids: [] }; rowSel = new Set(); draw(); }
       return;
     }
     if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
