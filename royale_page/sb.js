@@ -1373,9 +1373,9 @@
         }
         const G = T.groups[un.g], key = "g:" + un.g, ids = un.rows.map((r) => r.id), all = ids.every((id) => rowSel.has(id));
         const gname = G.name || (specs.get(ids[0]).name + (ids.length > 1 ? ` +${ids.length - 1}` : ""));
-        const tw = el("span", { class: "tw", text: G.open ? "▾" : "▸", title: G.open ? "Collapse the group onto as few lines as it needs" : "Expand the group: a row for each card",
-          onclick: (e) => { e.stopPropagation(); G.open = !G.open; save(); drawTimeline(); } });
-        const gbits = [tw, nameEl(gname, { type: "group", gid: un.g, ids }, gname + ": double-click to rename the group"), btn("Ungroup", "Ungroup the whole group", () => ungroup(un.g))];
+        const gbits = [nameEl((G.open ? "▾ " : "▸ ") + gname, { type: "group", gid: un.g, ids },
+          (G.open ? "Click to collapse the group onto as few lines as it needs" : "Click to expand the group: a row for each card") + "; Ctrl or Shift+click to select it; double-click to rename it; drag to move it"),
+          btn("Ungroup", "Ungroup the whole group", () => ungroup(un.g))];
         if (G.open) {
           const gh = line(key, " gh"); lane.append(gh);
           const h = el("div", { class: "rowl gh" + (all ? " rsel" : ""), "data-key": key, "data-lane": ln.id }, ...gbits); hlane.append(h); gh._head = h;
@@ -1525,7 +1525,7 @@
       e.stopPropagation(); clearTimeout(clickT);
       const T = tlRows();
       if (what.type === "lane") { const l = T.lanes.find((x) => x.id === what.id); renameIn(n, l.name, (v) => { tlRows().lanes.find((x) => x.id === what.id).name = v; }); }
-      else { const G = T.groups[what.gid]; renameIn(n, G.name || n.textContent, (v) => { tlRows().groups[what.gid].name = v; }); }
+      else { const G = T.groups[what.gid]; renameIn(n, G.name || n.textContent.replace(/^[▾▸] /, ""), (v) => { tlRows().groups[what.gid].name = v; }); }
     };
     n.onpointerdown = (e) => {
       if (e.button) return;
@@ -1551,7 +1551,11 @@
           return;
         }
         if (what.type === "lane") { clearTimeout(clickT); clickT = setTimeout(() => { if (what.shut) delete lay.lanes[what.id]; else lay.lanes[what.id] = "fold"; keepLay(); drawTimeline(); }, 230); return; }
-        if (what.type === "group") { const k = { shiftKey: m.shiftKey, ctrlKey: m.ctrlKey, metaKey: m.metaKey }; clearTimeout(clickT); clickT = setTimeout(() => pickRows(what.ids, k, null), 230); return; }
+        if (what.type === "group") {   // a click collapses or expands it; with Ctrl or Shift it is selected
+          const k = { shiftKey: m.shiftKey, ctrlKey: m.ctrlKey, metaKey: m.metaKey }; clearTimeout(clickT);
+          clickT = setTimeout(() => { if (k.shiftKey || k.ctrlKey || k.metaKey) pickRows(what.ids, k, null); else { const G = tlRows().groups[what.gid]; if (G) { G.open = !G.open; save(); drawTimeline(); } } }, 230);
+          return;
+        }
         pickRows([what.id], m, what.onName);
       };
     };
@@ -1915,15 +1919,15 @@
     };
   }
   let barMoved = 0;
-  // a bar dragged by its middle. It jumps from place to place under the pointer at the size it would land at, as many
-  // shots and flows as it covers, starting on either (a video's on a shot), only where a run would take it. With Alt
-  // held when the drag starts, the bar stays and a copy floats under the pointer: over a shot or flow it goes on that
-  // block as a card dropped there would, over the lanes it keeps its length from the block under the pointer, and a
-  // faint copy shows where. Where it would lie over another bar of its row, a line opens under the row to show it
+  // a bar dragged by its middle is lifted: it floats under the pointer, and over a shot or flow it goes on that block
+  // as a card dropped there would, over the lanes it keeps its length (as many shots and flows, starting on either; a
+  // video's on a shot) from the block under the pointer, only where a run would take it; a faint copy shows where.
+  // Where that would lie over another bar of its row, a line opens under the row, and closes again when not needed.
+  // With Alt held as the drag starts, the bar stays where it is and a copy lands
   function barMove(bar, u, L) {
     bar.onpointerdown = (e) => {
       if (e.button || e.target.closest(".h, .vh")) return;
-      const copy = e.altKey, x0 = e.clientX, row = bar.parentNode, unit = row.dataset.unit;
+      const copy = e.altKey, x0 = e.clientX, y0 = e.clientY, row = bar.parentNode, unit = row.dataset.unit, lane = row.parentNode;
       const tb = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"), ix = (r) => tb.findIndex((i) => i.ref === r);
       const ia = ix(u.a), ib = ix(u.b); if (ia < 0 || ib < ia) return;
       e.preventDefault();
@@ -1942,52 +1946,47 @@
         if (t.kind === "shot") { const fl = !isVid && hasJoin(t.i) && P.shots[t.i].join.kind === "flow"; return { a: t.ref, b: fl ? jref(P.shots[t.i]) : t.ref }; }
         return isVid ? null : { a: t.ref, b: t.ref };
       };
-      const lines = () => [...row.parentNode.children].filter((r) => r.dataset.unit === unit && r.classList.contains("rowl"));
-      const spares = [];
+      const lines = () => [...lane.children].filter((r) => r.dataset.unit === unit && r.classList.contains("rowl"));
+      const isBar = (b) => b.classList.contains("bar") && !b.classList.contains("tick") && (copy || b !== bar);   // lifted, the bar itself is out of the way
+      const closeSpares = () => { for (const s of lines()) if (s.classList.contains("spare") && ![...s.children].some((b) => b.classList.contains("bar"))) { if (s._head) s._head.remove(); s.remove(); } };
       const put = (elm, pl) => {   // at its place, on the first line of its row where nothing else lies
         const a = pos.get(pl.a), z = pos.get(pl.b), l = a.x, r = z.x + z.w - 2;
-        Object.assign(elm.style, { display: "", left: l + "px", width: r - l + "px" });
-        const free = (ln) => ![...ln.children].some((b) => b !== elm && b.classList.contains("bar") && !b.classList.contains("ghost") && !b.classList.contains("tick") &&
-          parseFloat(b.style.left) < r && parseFloat(b.style.left) + parseFloat(b.style.width) > l);
+        Object.assign(elm.style, { left: l + "px", width: r - l + "px" });
+        const free = (ln) => ![...ln.children].some((b) => b !== elm && isBar(b) && parseFloat(b.style.left) < r && parseFloat(b.style.left) + parseFloat(b.style.width) > l);
         let ln = lines().find(free) || null;
         if (!ln) {
           const ls = lines(), last = ls[ls.length - 1];
           ln = el("div", { class: "rowl spare", "data-unit": unit }); const h = el("div", { class: "rowl spare" });
-          last.after(ln); if (last._head) last._head.after(h); ln._head = h; spares.push(ln, h);
+          last.after(ln); if (last._head) last._head.after(h); ln._head = h;
         }
         if (elm.parentNode !== ln) ln.append(elm);
+        closeSpares();
       };
       let on = false, to = null, ghost = null, float = null, lit = null, offX = 0, offY = 0;
       const light = (b) => { if (lit && lit !== b) lit.classList.remove("over"); lit = b; if (b) b.classList.add("over"); };
       const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the flow after shot ${pos.get(r).i + 1}`);
       bar.setPointerCapture(e.pointerId);
       bar.onpointermove = (m) => {
-        if (!on && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - e.clientY) < 4) return;
+        if (!on && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
         if (!on) {
           on = true;
-          if (copy) {
-            const r = bar.getBoundingClientRect(); offX = e.clientX - r.left; offY = e.clientY - r.top;
-            float = bar.cloneNode(true); float.classList.remove("sel"); float.classList.add("floating"); Object.assign(float.style, { width: r.width + "px", height: r.height + "px" }); document.body.append(float);
-            ghost = bar.cloneNode(true); ghost.classList.remove("sel"); ghost.classList.add("ghost");
-          } else bar.classList.add("moving");
+          const r = bar.getBoundingClientRect(); offX = e.clientX - r.left; offY = e.clientY - r.top;
+          float = bar.cloneNode(true); float.classList.remove("sel"); float.classList.add("floating"); Object.assign(float.style, { width: r.width + "px", height: r.height + "px" }); document.body.append(float);
+          ghost = bar.cloneNode(true); ghost.classList.remove("sel"); ghost.classList.add("ghost");
+          if (!copy) bar.style.visibility = "hidden";
         }
-        if (copy) {
-          Object.assign(float.style, { left: m.clientX - offX + "px", top: m.clientY - offY + "px" });
-          const hit = document.elementFromPoint(m.clientX, m.clientY), blk = hit && hit.closest("#track .blk[data-ref]");
-          to = null; light(null);
-          if (blk) { const t = tb.find((i) => i.ref === blk.dataset.ref), pl = t && onBlock(t); if (pl && fitsAt(pl)) { to = pl; light(blk); } }
-          else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) { const t = blockAtX(L, x); to = t ? nearest(t.x) : null; } }
-          if (to) put(ghost, to); else ghost.remove();
-        } else {
-          to = nearest(pos.get(oa).x + m.clientX - x0);
-          if (to) put(bar, to);
-        }
-        say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : copy ? "Drop it on a shot, a flow or the lanes below them" : "");
+        Object.assign(float.style, { left: m.clientX - offX + "px", top: m.clientY - offY + "px" });
+        const hit = document.elementFromPoint(m.clientX, m.clientY), blk = hit && hit.closest("#track .blk[data-ref]");
+        to = null; light(null);
+        if (blk) { const t = tb.find((i) => i.ref === blk.dataset.ref), pl = t && onBlock(t); if (pl && fitsAt(pl)) { to = pl; light(blk); } }
+        else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) { const t = blockAtX(L, x); to = t ? nearest(t.x) : null; } }
+        if (to) put(ghost, to); else { ghost.remove(); closeSpares(); }
+        say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : "Drop it on a shot, a flow or the lanes below them");
       };
       bar.onpointerup = bar.onpointercancel = (m) => {
         bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
         if (!on) return;
-        barMoved = Date.now(); bar.classList.remove("moving"); light(null);
+        barMoved = Date.now(); light(null);
         if (float) float.remove(); if (ghost) ghost.remove();
         const keep = to && m.type !== "pointercancel" && (copy || to.a !== oa || to.b !== ob);
         if (!keep) { say(""); drawTimeline(); return; }
