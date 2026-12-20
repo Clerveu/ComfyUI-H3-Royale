@@ -537,7 +537,7 @@
     if (!isFlow(b) && cutsOf(b).length) {   // the cuts typed in it, outside its spoken lines; one past its end isn't made
       let n = 1;
       out = out.split(/(<d>[\s\S]*?<\/d>)/).map((part, k) => (k % 2 ? part : part.replace(CUT_RX, (m0, sec, off, str) => {
-        const f = Math.round(+sec * FPS); if (!(f > 0 && f < onScreen(b))) return m0.replace(/^[ \t]*/, " ").replace(/\s*,?\s*(?:the\s+(?:shot|camera)\s+)?cuts?\s+to$/i, "");
+        const f = Math.round(+sec * FPS); if (!(f > 0 && f < onScreen(b))) return " ";   // the warning under the words says so; the words after it stay
         const before = str.slice(0, off).trim(), dot = before && !/[.!?>:]["”]?$/.test(before) ? "." : "";
         return dot + "\n" + M("fmt:cut", `[Shot ${++n}] At ${clockH3(((lead || 0) + shownToRaw(b, f)) / FPS)}, the shot cuts to`);
       }))).join("").replace(/^\n+/, "");
