@@ -446,8 +446,16 @@
   const voiceOf = (cards, p) => oneLine(((cards.find((c) => c.of === p.id && oneLine(c.voiceNote)) || p).voiceNote) || "").replace(/[.,;]+$/, "");
   // what someone is while their voice is heard and they aren't speaking on screen (the owner, 12-16)
   const narrator = (p) => ({ she: "Female narrator voice", he: "Male narrator voice" })[p.pron || "she"] || "Narrator voice";
-  // info, when given, is told which cards on the block its words never name: info.unnamed
-  function sendable(b, cards, info) {
+  // Where a part of what a block is sent came from, as the engine marks it (storyboard.mk): only in the words sent to be
+  // planned, for the window that shows what a block is sent; never in a run's
+  const mk = (pid, t) => (t ? "\ue000" + [...pid].map((c) => String.fromCharCode(0xE100 + c.charCodeAt(0))).join("") + "\ue001" + t + "\ue002" : t);
+  const unmark = (t) => (t || "").replace(/\ue000[\ue100-\ue17f]*\ue001/g, "").replace(/[\ue002\ue003]/g, "");
+  // the parts of what a block is sent changed by hand: the film's, then the block's own ({part: words}, "" leaves it out)
+  const partsOf = (b) => Object.assign({}, P.parts || {}, (b && b.parts) || {});
+  // info, when given, is told which cards on the block its words never name: info.unnamed. marks: the page's own
+  // sentences marked (mk), for the plan; a sentence changed by hand is put in as it was changed
+  function sendable(b, cards, info, marks) {
+    const own = partsOf(b), M = marks ? mk : (pid, t) => t, said = (pid, t) => M(pid, pid in own ? own[pid] : t);
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
     const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
@@ -497,7 +505,8 @@
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
       if (many && !q.vo) return;   // two or more speak in this block: no "stops talking"
-      const words = q.vo ? `{${q.who.name}}'s lips remain completely closed.` : q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking.", end = n + 1 < qs.length ? qs[n + 1].a : text.length;
+      const words = q.vo ? said("say:lips", `{${q.who.name}}'s lips remain completely closed.`) : said("say:stop", q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking."), end = n + 1 < qs.length ? qs[n + 1].a : text.length;
+      if (!words) return;
       const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
       const fresh = /^\s+[A-Z"“{]/.test(rest) || (rx && new RegExp(`^\\s+(?:${rx.source})`, "i").test(rest));   // a new sentence, or a card's name opening one
       if (!rest.trim() || fresh) { out += " " + words; at = q.z + dots; }
@@ -508,13 +517,15 @@
     // can only mean one thing, so the block is told it is set there; a person or a thing is flagged under the box
     const unnamed = [...new Set(cards.filter((c) => isSubject(c) && !heardOnly(cards, c)).map(baseOf))].filter((c) => !seen.has(c.name));
     const places = unnamed.filter((c) => c.kind === "place");
-    if (places.length) out = `The scene is set in ${listed(places.map((c) => `{${c.name}}`))}.` + (out ? " " + out : "");
+    const scene = places.length ? said("say:scene", `The scene is set in ${listed(places.map((c) => `{${c.name}}`))}.`) : "";
+    if (scene) out = scene + (out ? " " + out : "");
     if (info) info.unnamed = unnamed;
     // a copied recording is on and no one sings or speaks a line of it here: mouths stay closed (the owner's wording)
     if (cards.song && cards.song.quiet && !qs.some((q) => q.speech)) {
       const seenHere = people(cards).filter((p) => !heardOnly(cards, p));
-      const line = seenHere.length === 1 ? pron(seenHere[0])[1] + " mouth stays closed; no one speaks." : seenHere.length === 2 ? "Neither of them speaks."
+      let line = seenHere.length === 1 ? pron(seenHere[0])[1] + " mouth stays closed; no one speaks." : seenHere.length === 2 ? "Neither of them speaks."
         : seenHere.length ? `${listed(seenHere.map((p) => `{${p.name}}`))} keep their mouths closed; no one sings.` : "";
+      line = line && said("say:quiet", line);
       if (line) out = (out + (out && !/[.!?>]$/.test(out) ? "." : "") + " " + line).trim();
     }
     return out;
@@ -691,7 +702,7 @@
           if (!opt.raw) tok.push(...postTokens(j));
           if (opt.drafts && opt.drafts.has(jref(before))) tok.push("draft");
           const [jcards, jnames] = step(jref(before));
-          lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(j, jcards)}`.trim());
+          lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(j, jcards, null, opt.marks)}`.trim());
           refs.push(jref(before));
         }
       }
@@ -704,7 +715,7 @@
       if (opt.drafts && opt.drafts.has(sref(sh))) tok.push("draft");
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
-      lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards)}`.trim());
+      lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards, null, opt.marks)}`.trim());
       refs.push(sref(sh));
       prev = i;
       const lj = i === P.shots.length - 1 && flowAfter(sh);   // the flow back into shot 1: the film loops
@@ -716,10 +727,17 @@
         if (!opt.raw) tok.push(...postTokens(lj));
         if (opt.drafts && opt.drafts.has(jref(sh))) tok.push("draft");
         const [jcards, jnames] = step(jref(sh));
-        lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(lj, jcards)}`.trim());
+        lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(lj, jcards, null, opt.marks)}`.trim());
         refs.push(jref(sh));
       }
     });
+    // the parts of what a block is sent changed by hand, as the storyboard has them (its section 5); the page's own
+    // sentences are changed where it writes them (sendable)
+    const nm = namesOf(refs), engine = (id) => !id.startsWith("say:");
+    for (const [id, v] of Object.entries(P.parts || {})) if (engine(id)) head.push(`part: ${id} = ${JSON.stringify(v)}`);
+    refs.forEach((r, k) => { const b = blockOf(r); if (!b) return;
+      for (const [id, v] of Object.entries(b.parts || {})) if (engine(id)) head.push(`part ${nm[k]}: ${id} = ${JSON.stringify(v)}`);
+      if (b.prompt != null) head.push(`part ${nm[k]}: prompt = ${JSON.stringify(b.prompt)}`); });
     const media = pics.map((r) => refItem("picture", r))
       .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...v.set })))
       .concat(sounds.map((r, k) => (trims.has(k) ? { kind: "audio", file: r, name: r.split("/").pop(), enabled: true, ...(trimOf(trims.get(k)) ? { trim: trimOf(trims.get(k)) } : {}) } : refItem("audio", r))));
@@ -836,13 +854,14 @@
   function replan() { clearTimeout(planTimer); planTimer = setTimeout(replanNow, 250); }
   async function replanNow() {
     clearTimeout(planTimer);
-    const seq = ++planSeq, C = compile();
+    const seq = ++planSeq, C = compile({ marks: true });
     if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); drawStates(); return; }
     let r;
     try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks() }); }
     catch (e) { r = { error: "couldn't ask what each block is sent: " + e.message }; }
     if (seq !== planSeq) return;
-    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error || null, pics: C.pics, sounds: C.sounds, vids: C.vids };
+    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error || null, pics: C.pics, sounds: C.sounds, vids: C.vids,
+             names: new Map(C.entries.map((e) => [e.name, e.card])) };
     sigs = new Map();
     if (!plan.error) {
       const still = /\{still/.test(C.prompt + C.storyboard), first = C.refs[0];
@@ -1015,7 +1034,7 @@
     if (st && sel.ids.length === 1 && (sel.type === "shot" || sel.type === "join")) {
       const [w, c] = STATE[stateOf(sel.ids[0])]; st.textContent = w; st.className = "state " + c;
     }
-    const sent = $("#sent"); if (sent && sent.open) fillSent();
+    if ($("#sentpre")) fillSent();
     const need = plan.refs.filter((r) => stateOf(r) !== "ok").length;
     $("#bAll").disabled = !!job || !plan.refs.length || !need;
     $("#bAll").textContent = need && plan.refs.length ? `Render what needs it (${need})` : "Render what needs it";
@@ -1075,7 +1094,7 @@
       if (shut) continue;
       for (const c of cards) {
         const pic = thumbOf(c);
-        const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there", style: colOf(c) ? `border-left-color:${colOf(c)}` : null },
+        const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, "data-id": c.id, draggable: "true", title: "Drag onto a shot to put it there", style: colOf(c) ? `border-left-color:${colOf(c)}` : null },
           pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : isWords(c) || isLora(c) ? null : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
@@ -1878,6 +1897,8 @@
     for (const [f, m] of Object.entries(own.lside || {})) for (const [k, v] of Object.entries(m || {})) if (said(v))
       put(`LoRA ${loraShort(f)} ${k} ${v}`, () => { delete b.own.lside[f][k]; if (!Object.keys(b.own.lside[f]).length) delete b.own.lside[f]; });
     if (ref[0] === "s" && P.shots.indexOf(b) > 0 && b.keystone && b.keystone !== "film") put(`keystone ${b.keystone}`, () => { b.keystone = "film"; });
+    for (const [pid, v] of Object.entries(b.parts || {})) { put(`${partName(pid)}: ${v ? "changed" : "left out"} here`, () => { delete b.parts[pid]; }); out[out.length - 1].words = true; }
+    if (b.prompt != null) { put("its own prompt, sent as written", () => { b.prompt = null; }); out[out.length - 1].words = true; }
     if (b.kind === "flow" && !KEYF() && !basic()) {   // holds and carry-through: full only
       const h = holdPatch(P.flowHold || 5), n = P.shots.findIndex((x) => x.join === b) + 1, next = n === P.shots.length ? 1 : n + 1;
       if ((b.ends || "both") !== "both") put(b.ends === "start" ? "overlaps only the shot before" : "overlaps only the shot after", () => { b.ends = "both"; });
@@ -1890,8 +1911,9 @@
   const setsTitle = (ref) => { const l = setHere(ref); return l.length ? "Set here in place of the film's: " + l.map((x) => x.label).join(", ") : ""; };
   function putBack(fn) { if (!fits(fn)) { say("There isn't room to put that back: the shots on either side are too short for it.", true); return; } edit(fn); }
   function marksOf(ref) {   // what a block's label says of it besides its length
-    const b = blockOf(ref), m = [];
-    if (setHere(ref).length && !isFlow(b)) m.push("own settings");
+    const b = blockOf(ref), m = [], sh = setHere(ref);
+    if (sh.some((x) => !x.words) && !isFlow(b)) m.push("own settings");
+    if (b.prompt != null) m.push("own prompt"); else if (sh.some((x) => x.words)) m.push("words changed");
     if (spd(b) !== 1) m.push(`${spd(b)}x`);
     if (!isFlow(b) && b.rev) m.push("reversed");
     if (b.mute) m.push("muted"); else if (+b.vol) m.push(`${+b.vol > 0 ? "+" : ""}${+b.vol} dB`);
@@ -2208,11 +2230,89 @@
     post("/h3royale/sb/drop", { project: P.id, files: [t.file, ...(t.fin ? [t.fin.file] : [])] }).catch(() => {});
     save(); draw();
   }
+  // ---- what a block is sent, each part tinted by where it came from: its own words, a card's, the film's layout, or a
+  // sentence the page writes. A part the page writes can be changed in full, on this block or in the whole film, and
+  // the block can be sent as written. Hovering a part lights up where it came from; a click goes there
+  const PART_NAMES = { def: "definition line", keep: "keep line", voice: "voice sentence", voicedef: "voice definition", voicekeep: "voice keep line",
+                       heard: "name where they are only heard", media: "lines", mediakeep: "keep line", sum: "summary line", bed: "soundscape line" };
+  const SAY_NAMES = { "say:stop": "“stops talking”", "say:lips": "“lips remain completely closed”", "say:scene": "“The scene is set in”", "say:quiet": "“mouths stay closed”",
+                      task: "the task label", nomusic: "“N/A” for no music" };
+  const cardFromName = (n) => (plan.names && plan.names.get(n)) || P.cards.find((c) => cardName(c) === n) || null;
+  function partName(pid) {
+    if (SAY_NAMES[pid]) return SAY_NAMES[pid];
+    const i = pid.indexOf(":"), k = pid.slice(0, i), n = pid.slice(i + 1), c = cardFromName(n);
+    return `${c ? cardName(c) : n}'s ${PART_NAMES[k] || k}`;
+  }
+  // words written in a block's own numbers, in the film's: <Subject 2> as the card's {name}, <Picture 1> as the
+  // film's picture it is, so they mean the same wherever they go (the engine numbers them again for each block)
+  function toFilmTerms(t, ref) {
+    const p = plan.pieces[plan.refs.indexOf(ref)] || {}, pics = (p.media || []).filter((m) => /^picture_/.test(m)).map((m) => +m.slice(8)), subj = p.subjects || {};
+    return t.replace(/<Subject (\d+)>/g, (m, n) => (subj[n] ? `{${subj[n]}}` : m)).replace(/<Picture (\d+)>/g, (m, n) => (pics[n - 1] ? `<Picture ${pics[n - 1]}>` : m));
+  }
+  function lightPart(pid, c, on) {
+    for (const e of document.querySelectorAll(`#sentpre [data-pid="${pid}"]`)) e.classList.toggle("hi", on);
+    if (c) { const e = $(`#bin .card[data-id="${c.id}"]`) || $(`#bin .card[data-id="${c.of}"]`); if (e) e.classList.toggle("lit", on); }
+    if (pid === "words") { const t = $('#insp textarea[data-k="text"]'); if (t) t.classList.toggle("lit", on); }
+  }
+  function partSpan(pid, ref, changed) {
+    const i = pid.indexOf(":"), k = i < 0 ? pid : pid.slice(0, i), n = pid.slice(i + 1);
+    const c = k === "card" || k === "move" ? cardFromName(n) : null, kind = pid === "words" || pid === "prompt" ? "you" : c || k === "card" || k === "move" ? "card" : "page";
+    const what = pid === "words" ? `Your words in this ${ref[0] === "s" ? "shot" : "flow"}` : pid === "prompt" ? "Sent as written" : kind === "card" ? `From the card ${c ? cardName(c) : n}`
+      : `Written by the page: ${partName(pid)}${changed ? ", changed by hand" : ""}`;
+    const s = el("span", { class: `sv-${kind}${changed ? " sv-changed" : ""}`, "data-pid": pid, title: what + (kind === "page" && !basic() ? ". Click to change it" : pid === "prompt" && !basic() ? ". Click to change it" : ""),
+      style: c ? `background:${colOf(c) || kindHex(c.kind)}38` : null });
+    s.onmouseover = (e) => { e.stopPropagation(); lightPart(pid, c, true); };
+    s.onmouseout = (e) => { e.stopPropagation(); lightPart(pid, c, false); };
+    s.onclick = (e) => {
+      e.stopPropagation();
+      if (pid === "words") { const t = $('#insp textarea[data-k="text"]'); if (t) t.focus(); }
+      else if (c) select("card", c.id);
+      else if (basic()) return;
+      else if (pid === "prompt") asWritten(ref);
+      else if (kind === "page") partDialog(ref, pid, s.textContent);
+    };
+    return s;
+  }
+  function markedDOM(t, ref) {   // the engine's marks (storyboard.mk) as tinted spans; what isn't marked is the film's layout
+    const root = el("span", { class: "sv-layout", title: "The film's layout" + (basic() ? "" : ". Click to write it yourself") }), stack = [root], own = partsOf(blockOf(ref));
+    if (!basic()) root.onclick = (e) => { if (e.target === root) { lay.fsec = Object.assign({}, lay.fsec, { whole: true }); openFilm("whole"); setTimeout(() => { const d = $("#insp details[data-tier]"); if (d) d.open = true; }, 200); } };
+    let i = 0, buf = "";
+    const flush = () => { if (buf) { stack[stack.length - 1].append(buf); buf = ""; } };
+    while (i < t.length) {
+      const ch = t[i];
+      if (ch === "\ue000") {
+        flush(); const j = t.indexOf("\ue001", i), pid = [...t.slice(i + 1, j)].map((x) => String.fromCharCode(x.charCodeAt(0) - 0xE100)).join("");
+        const sp = partSpan(pid, ref, pid in own || (pid === "prompt")); stack[stack.length - 1].append(sp); stack.push(sp); i = j + 1; continue;
+      }
+      if (ch === "\ue002") { flush(); if (stack.length > 1) stack.pop(); i++; continue; }
+      if (ch !== "\ue003") buf += ch;
+      i++;
+    }
+    flush();
+    return root;
+  }
+  function partDialog(ref, pid, cur) {   // a part the page writes, changed on this block or in the whole film
+    const b = blockOf(ref), ta = el("textarea", { style: "min-height:110px" }); ta.value = cur;
+    const put = (film) => { const v = toFilmTerms(ta.value.trim(), ref); closeDialog();
+      edit(() => { if (film) { P.parts = Object.assign({}, P.parts, { [pid]: v }); if (b.parts) delete b.parts[pid]; } else b.parts = Object.assign({}, b.parts, { [pid]: v }); }); };
+    dialog(el("h2", { text: "Change " + partName(pid) }), el("div", { class: "dim sm", style: "margin-bottom:6px", text: "Change the words, or empty the box to leave it out." }), ta,
+      el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("button", { class: "go", text: ref[0] === "s" ? "Change it on this shot" : "Change it on this flow", onclick: () => put(false) }),
+        el("button", { text: "Change it in the whole film", onclick: () => put(true) }), el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog })));
+    ta.focus();
+  }
+  function asWritten(ref) {   // the whole block sent exactly as written
+    const b = blockOf(ref), p = plan.pieces[plan.refs.indexOf(ref)] || {}, ta = el("textarea", { style: "min-height:50vh;font:12px/1.4 ui-monospace,Consolas,monospace" }); ta.value = p.prompt || "";
+    dialog(el("h2", { text: "Send it as written" }), el("div", { class: "dim sm", style: "margin-bottom:6px", text: `Write what this ${ref[0] === "s" ? "shot" : "flow"} is sent, exactly as H3 will get it.` }), ta,
+      el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("button", { class: "go", text: "Save", onclick: () => { const v = toFilmTerms(ta.value.trim(), ref); closeDialog(); edit(() => { b.prompt = v; }); } }),
+        el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog })));
+    ta.focus();
+  }
   function fillSent() {
     const pre = $("#sentpre"); if (!pre || sel.ids.length !== 1) return;
-    const k = plan.refs.indexOf(sel.ids[0]), p = plan.pieces[k];
-    if (plan.error) pre.textContent = plan.error;
-    else if (!p) pre.textContent = sel.type === "join" ? "A cut sends nothing: the next shot simply starts." : "…";
+    const ref = sel.ids[0], k = plan.refs.indexOf(ref), p = plan.pieces[k];
+    pre.textContent = "";
+    if (plan.error) pre.append(el("div", { class: "sm warn", text: plan.error }));
+    else if (!p) pre.append(el("div", { class: "dim sm", text: sel.type === "join" ? "A cut sends nothing: the next shot simply starts." : "…" }));
     else {
       const pics = (p.media || []).filter((m) => /^picture_/.test(m)).map((m, n) => `<Picture ${n + 1}> = ${refFile(plan.pics[+m.slice(8) - 1] || m).split("/").pop()}`);
       const V = plan.vids || [], nT = V.filter((v) => v.snd).length, base = (f) => refFile(f).split("/").pop(), tk = (n) => V.slice(0, n).filter((v) => v.snd).length;
@@ -2221,7 +2321,11 @@
         .concat((p.media || []).filter((m) => /^sound_/.test(m)).map((m) => `<Audio ${nT + +m.slice(6)}> = ${base(plan.sounds[+m.slice(6) - 1] || m)}`))
         .concat(onAtRef(sel.ids[0]).uses.filter((u) => timed(u) && cardOf(u.card).file && (cardOf(u.card).kind === "sound" ? howOf(u) !== "roll" : keepsSound(u))).map((u) => (howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording: ${base(cardOf(u.card).file)}`)))
         .concat(sel.ids[0][0] === "s" && carriesOnAt(shotOf(sel.ids[0])) ? [`Starts on the last ${carryTail(shotOf(sel.ids[0]))} frames of ${base(carriesOnAt(shotOf(sel.ids[0])).c.file)}`] : []);
-      pre.textContent = (pics.length ? pics.join("\n") + "\n" : "No pictures.\n") + (snds.length ? snds.join("\n") + "\n" : "") + "\n" + (p.prompt || "(no words)");
+      pre.append(el("div", { class: "svkey sm" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
+        el("div", { class: "dim sm svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }),
+        el("div", { class: "sv" }, p.marked ? markedDOM(p.marked, ref) : p.prompt || "(no words)"));
+      const b = blockOf(ref);
+      if (!basic() && b && b.prompt == null) pre.append(el("div", { class: "row", style: "margin-top:5px" }, el("span", { class: "grow" }), el("button", { class: "sm", text: "Send it as written", onclick: () => asWritten(ref) })));
     }
   }
   // basic: a panel's advanced and expert controls (marked data-tier 2 or 3) moved, in order, into one Advanced fold at
@@ -2291,9 +2395,11 @@
         }
       }
       const cardsHere = onAtRef(ref);
-      box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
+      const svb = el("button", { class: "sm svbtn", text: lay.sentView ? "Hide what it is sent" : "Show what it is sent", onclick: () => { lay.sentView = !lay.sentView; keepLay(); drawInspector(); } });
+      box.append(el("div", { class: "row", style: "align-items:flex-end" }, el("div", { class: "lab grow", text: isShot ? "What happens" : "What happens across the join" }), svb),
         ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } }));
       box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line. If no one should talk, say so here: “sits quietly”, “in silence”." }));
+      if (lay.sentView) { box.append(el("div", { id: "sentpre", class: "svbox" })); setTimeout(fillSent, 0); }
       {
         const cards = cardsHere;
         box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
@@ -2332,9 +2438,6 @@
         box.append(...((b.pins || []).length ? [lab, list] : tier(3, lab, list)), ...tier(3, add));
       }
       box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
-      const sent = el("details", { id: "sent", "data-tier": 3 }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
-      sent.ontoggle = () => { if (sent.open) fillSent(); };
-      box.append(sent);
       // in basic, More's controls are in the Advanced fold and what is set is in sight above it
       const more = basic() ? el("div", { "data-tier": 3 }) : el("details", {}, el("summary", { text: "More" })), set = setHere(ref);
       if (set.length) {   // anything set always shows: More opens itself, with what is set first
@@ -2916,7 +3019,7 @@
       }
       u.use = v;
     };
-    out.push(lab("On these shots it is for"), pick(USES[c.kind].filter(([k]) => (c.kind !== "video" || u.a[0] === "s" || k === "own") && (!basic() || !USE_TIER[k] || k === u.use)).map(([k, t]) => [k, t]), u.use, change));
+    out.push(lab("On these shots it is for"), pick(USES[c.kind].filter(([k]) => (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k])))).map(([k, t]) => [k, t]), u.use, change));
     if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([lab("Size H3 is handed"), pick(VSIZES, vidSize(u), (v) => { u.size = v; })]));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "sm " + (warn ? "warn" : "dim"), style: "margin-top:6px", text });
@@ -3966,6 +4069,9 @@ void main() {
     if (want === 2) { own.removeAttribute("data-tier"); box.append(own); return; }
     if (want === 1 && own.open) box.append(el("div", { class: "row sm", style: "margin-top:8px" }, el("span", { class: "grow", text: "The prompt's layout is written by hand" }),
       el("button", { text: "Put back", title: "Back to the page's own layout", onclick: async () => { if (await ask("Empty the layout written by hand?", { yes: "Empty it" })) { snap(); P.scene = ""; changed(); drawInspector(); } } })));
+    const fp = Object.entries(P.parts || {});
+    if (fp.length) box.append(el("div", { class: "lab", text: "Changed in the whole film" }), ...fp.map(([pid, v]) => el("div", { class: "row sm", style: "margin-top:3px" },
+      el("span", { class: "grow", text: `${partName(pid)}${v ? "" : ": left out"}` }), el("button", { text: "Put back", onclick: () => { snap(); delete P.parts[pid]; changed(); draw(); } }))));
     box.append(el("div", { class: "lab", "data-tier": 1, text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night.", "data-tier": 1 }),
       el("div", { class: "lab", "data-tier": 1, text: "Spoken lines are in" }), one("language", { style: "width:160px", "data-tier": 1 }),
       el("p", { class: "dim sm", style: "margin-top:8px", text: "After a spoken line the page adds “She stops talking.”, in a shot where only one person speaks. If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
@@ -4066,6 +4172,11 @@ void main() {
           shots.push(sh);
         }
         const here = p.kind === "bridge" ? jref(shots[shots.length - 1]) : sref(shots[shots.length - 1]);
+        {   // the parts of what it is sent changed by hand, as the text has them for it (its section 5)
+          const nb = p.kind === "bridge" ? shots[shots.length - 1].join : shots[shots.length - 1], mine = Object.assign({}, (r.parts || {})[`${p.kind} ${pieces.filter((x, i) => i <= pieces.indexOf(p) && x.kind === p.kind).length}`]);
+          if ("prompt" in mine) { nb.prompt = mine.prompt; delete mine.prompt; } else nb.prompt = null;
+          nb.parts = Object.keys(mine).length ? mine : null;
+        }
         for (const [kind, n, put] of p.refs || []) { const nm = byNo.get(`${kind} ${n}`); if (nm) (put ? goF(nm, here, {}) : stopF(nm)); }
         if (p.copy != null && byNo.has("audio " + p.copy)) goF(byNo.get("audio " + p.copy), here, {});
         for (const n of p.vroll || []) if (byNo.has("video " + n)) goF(byNo.get("video " + n), here, ways.get(byNo.get("video " + n)).params.use === "own" ? { how: "roll" } : {});
@@ -4086,6 +4197,7 @@ void main() {
       shots.forEach((s) => delete s.flowed);
       for (const c of cards) if ("_follows" in c) { const t = c._follows && byName.get(c._follows); c.follows = t ? t.id : null; delete c._follows; }   // goes with
       P.cards = cards; P.shots = shots; P.uses = uses; P.loop = !!(pieces[pieces.length - 1] || {}).loop; sel = { type: null, ids: [] };
+      P.parts = Object.assign(Object.fromEntries(Object.entries(P.parts || {}).filter(([k]) => k.startsWith("say:"))), (r.parts || {})[""] || {});
     });
     closeDialog();
     if ((r.notes || []).length) say(r.notes[0]);

@@ -47,7 +47,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              it. On a later shot, mix audio 4 -4 changes its level, gliding across the bridge
                              before that shot; -audio 4 stops it the same way. Above the first piece, on a line
                              of its own: from the take's first frame
-   A pin holds one frame; whether the picture is also handed over as a reference is still "image 3" / "-image 3".
+   A pin holds one frame. A picture that is only pinned, on no card, is not handed over as a reference: "image 3"
+   on a line hands it over from there, as any picture.
    Done to the film after rendering (the shot renders the same; the film is put together again from the cache):
      trim 5 12       5 frames off its start and 12 off its end      )
      speed 1.5       played at 1.5x (0.25 to 4), its sound kept at  ) a shot with a hard cut
@@ -155,6 +156,14 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      start: image 1, image 2     which numbered pictures, videos and sounds the take starts with; left off = every
                                  loaded one that is on no card. "start:" with nothing after it = none of them
 
+5. Parts of what a piece is sent, changed by hand, above the first piece (the storyboard page writes them):
+     part: def:zara = "<Subject> ..."        in every piece: zara's subject_definitions line is these words
+     part shot 2: keep:zara = "..."          in shot 2 only (bridge 1, bridge 2 ... for bridges)
+     part shot 2: prompt = "..."             shot 2 is sent these words, as written
+   The words are a JSON string. {names} and <Picture N> in them are put in as everywhere else; "" leaves the part
+   out. A part is: def / keep / voice / voicedef / voicekeep / heard / move / media / mediakeep / sum / bed and a
+   card's name, task, nomusic.
+
 <Picture N> typed by hand always means picture_N; it is rewritten to the number H3 will know that picture by
 in each piece. A tag for a picture a piece doesn't have is reported in the plan and left alone.
 
@@ -162,6 +171,7 @@ in each piece. A tag for a picture a piece doesn't have is reported in the plan 
 does that part). {still 2} is the same thing with a stand-in: shot 1 is handed picture_2 where the still will
 be, and every later piece gets the still there and is never handed picture_2.
 """
+import json
 import os
 import re
 
@@ -231,6 +241,53 @@ MASK_LINE = re.compile(r"(?i)^\s*mask\s*:\s*(.*)$")     # under a video card: wh
 # hide blur 24 (blur | invert | blur_invert: who is made again, hidden in the video H3 is shown)
 MASK_SHAPE_LINE = re.compile(r"(?i)^\s*mask\s+shape\s*:\s*(.*)$")
 MASK_SHAPE0 = {"grow": 16, "feather": 0, "invert": False, "hide": "off", "blur": 24}
+
+
+# Where each part of a piece's prompt came from, for the storyboard page's view of what a piece is sent: a part is
+# M_OPEN, its id (each character moved into the private-use area, so no pattern here can match it), M_SEP, its text,
+# M_CLOSE. Only in the copy made for that view and in the words the page sends to be planned; never in what H3 is
+# sent, which is made exactly as without them and checked against the marked copy (build)
+M_OPEN, M_SEP, M_CLOSE, M_GONE = "\ue000", "\ue001", "\ue002", "\ue003"
+M_ANY = re.compile("[\ue000-\ue003]")
+M_HEAD = re.compile("\ue000[\ue100-\ue17f]*\ue001")
+PART_LINE = re.compile(r'^\s*part(?:\s+(shot|bridge)\s+(\d+))?\s*:\s*([a-z]+(?::[A-Za-z0-9_.]+)?)\s*=\s*(".*")\s*$')
+
+
+def mk(pid, text):
+    """text marked as the part pid ("def:zara"); nothing for nothing."""
+    return f"{M_OPEN}{''.join(chr(0xE100 + ord(c)) for c in pid)}{M_SEP}{text}{M_CLOSE}" if text else text
+
+
+def strip_marks(text):
+    return M_HEAD.sub("", text or "").replace(M_CLOSE, "").replace(M_GONE, "")
+
+
+def _put_parts(text, new):
+    """Each marked part whose id is in new, in place of its words (itself still marked); "" takes it out, with the
+    line it leaves empty or one space beside it."""
+    def walk(t):
+        out, i = [], 0
+        while i < len(t):
+            if t[i] != M_OPEN:
+                out.append(t[i]); i += 1; continue
+            j = t.index(M_SEP, i)
+            pid = "".join(chr(ord(c) - 0xE100) for c in t[i + 1:j])
+            d, k = 1, j + 1
+            while d:
+                d += (t[k] == M_OPEN) - (t[k] == M_CLOSE); k += 1
+            inner = t[j + 1:k - 1]
+            if pid in new:
+                out.append(mk(pid, new[pid]) if new[pid] else M_GONE)
+            else:
+                out.append(t[i:j + 1] + walk(inner) + M_CLOSE)
+            i = k
+        return "".join(out)
+    t, lines = walk(text), []
+    for line in t.split("\n"):
+        if M_GONE in line and not strip_marks(line).strip():
+            continue
+        lines.append(re.sub(" ?\ue003 ?", lambda m: " " if m.group(0) == " \ue003 " else "", line))
+    return _no_blank_headings("\n".join(lines)).strip()
 
 
 COLOUR_KEYS = {"brightness": (-100, 100), "contrast": (-100, 100), "saturation": (0, 200), "gamma": (0.2, 5), "warmth": (-100, 100)}
@@ -442,8 +499,20 @@ def parse(text):
     mix_take = []      # "mix audio N [dB]" above the first piece: laid under the take's sound from its start
 
     cur, last = None, None  # the entries being written, and which of their fields the last line went to
+    parts = {}         # "" (every piece) or "shot 2": {part: its words} (see the docstring, 5)
     for line in header.split("\n"):
         if not line.strip():
+            continue
+        pm = PART_LINE.match(line)
+        if pm:
+            try:
+                said = json.loads(pm.group(4))
+            except ValueError:
+                said = None
+            if not isinstance(said, str):
+                raise ValueError(f"storyboard: {line.strip()[:60]}: a part's words go in double quotes, as JSON")
+            parts.setdefault(f"{pm.group(1)} {pm.group(2)}" if pm.group(1) else "", {})[pm.group(3)] = said
+            cur = None
             continue
         m = CARD_LINE.match(line)
         if m:
@@ -733,7 +802,8 @@ def parse(text):
             if c[word] is not None and (c["desc"] or c["keep"] or c["job"] or c["sum"] or c["amb"] or c["sung"] is not None):
                 described[word][c[word]] = {k: c[k] for k in ("desc", "keep", "job", "sum", "amb", "sung")}
     return {"images": images, "videos": described["video"], "audios": described["audio"], "start": start, "cards": cards,
-            "start_refs": start_refs if start is not None else None, "copy": copy_take, "roll": roll_take, "mix": mix_take, "pieces": pieces, "notes": notes}
+            "start_refs": start_refs if start is not None else None, "copy": copy_take, "roll": roll_take, "mix": mix_take, "pieces": pieces, "notes": notes,
+            "parts": parts}
 
 
 # ---------------------------------------------------------------- pins: a picture locked onto a frame of a shot
@@ -945,8 +1015,9 @@ def _under_summary(text, line):
         nxt = re.search(r"(?mi)^[ \t]*(?:" + "|".join(HEADINGS) + r")", text[m.end():])
         end = m.end() + (nxt.start() if nxt else len(text) - m.end())
         body = text[m.end():end].rstrip()
-        gap = "" if not body.strip() else " " if body[-1] in ".!?]" else ". "
-        return text[:m.end()] + (body + gap + line if body.strip() else "\n" + line) + ("\n\n" + text[end:] if nxt else "")
+        bare = strip_marks(body).rstrip()
+        gap = "" if not bare.strip() else " " if bare[-1] in ".!?]" else ". "
+        return text[:m.end()] + (body + gap + line if bare.strip() else "\n" + line) + ("\n\n" + text[end:] if nxt else "")
     b = re.search(r"(?mi)^[ \t]*(?:retention_analysis|detailed_description):", text)
     return text[:b.start()] + f"summary:\n{line}\n\n" + text[b.start():] if b else text
 
@@ -963,16 +1034,23 @@ def _level(kept, unsaid, shown):
     return f"{level} - {kept}" + (f" from {shown}" if shown else "")
 
 
-def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None):
+def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None):
     """The words one piece is sent. have = the picture slots this piece is handed, in order. refs: the media
     loader's videos and sounds this piece is handed, {"video": [n], "audio": [n], "all": (videos, sounds),
     "videos": described, "audios": described}; their tags stay as the loader numbers them, and the engine rewrites
     them to what H3 calls each in the piece (rolling_timeline.all_sound_words, video_words). copied: the number of
     the loader sound that is this piece's own sound (copy), or None. A card marked "offscreen" is a person who is
-    heard and not seen: no subject, no pictures, their description ahead of the speaker label instead."""
+    heard and not seen: no subject, no pictures, their description ahead of the speaker label instead.
+    marks: each part marked with where it came from (mk); parts: {part: words} put in place of those parts (marks
+    only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}."""
+    W = mk if marks else (lambda pid, t: t)
+    B = strip_marks if marks else (lambda t: t)
+    endp = lambda t: B(t)[-1:] in (".", "!", "?")
+    if marks and (beat or "").strip():
+        beat = mk("words", beat.strip())
     pos = {slot: k + 1 for k, slot in enumerate(have)}
     text = (prompt or "").replace("\r\n", "\n").strip()
-    said = {k: "\n".join(c["desc"] for c in cards if c["kind"] == k and c["desc"]) for k in WORDS}
+    said = {k: "\n".join(W("card:" + c["name"], c["desc"]) for c in cards if c["kind"] == k and c["desc"]) for k in WORDS}
     unseen = {c["name"].split(".")[0]: c for c in cards if c.get("offscreen")}
     # each person, place and thing that is on and in the picture: its subject number in this piece
     subjects = {}
@@ -980,6 +1058,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         if c["kind"] in SUBJECTS and not c.get("offscreen"):
             k = len(set(subjects.values())) + 1
             subjects[c["name"]] = subjects[c["name"].split(".")[0]] = k
+    if info is not None:
+        info["subjects"] = {str(k): n for n, k in subjects.items() if "." not in n}
     files = {}   # a file card that is on -> its tag here; "main.copy" answers to "main" as well
     for c in cards:
         if c["kind"] == "picture" and c["images"] and c["images"][0] in pos:
@@ -990,7 +1070,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         for n in mine + ([copied] if kind == "audio" and copied is not None and copied not in mine else []):
             tag = f"<{word} {n}>" if n in mine else COPIED
             if refs[kind + "s"].get(n):
-                active.append((kind, n, refs[kind + "s"][n], tag))
+                nm = next((x for x, c in (all_cards or {}).items() if c["kind"] in FILES and c[kind] == n), f"{kind}{n}")
+                active.append((kind, n, dict(refs[kind + "s"][n], _name=nm), tag))
             for name, c in (all_cards or {}).items():
                 if c["kind"] in FILES and c[kind] == n:
                     files[name] = files[name.split(".")[0]] = tag
@@ -1031,18 +1112,18 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             sung[n] = line
     beds = [d.get("amb") or (f"{tag} only, copied exactly as the complete final audio track." if n in sung else "")
             for kind, n, d, tag in active]
-    beds = [put_names(b, True).replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, tag) if kind == "video" else tag)
+    beds = [W("bed:" + d["_name"], put_names(b, True).replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, tag) if kind == "video" else tag))
             for b, (kind, n, d, tag) in zip(beds, active) if b]
     if beds:   # the copied recording is all the sound there is: its line stands in for a described soundscape
         said["soundscape"] = " ".join(dict.fromkeys(beds))
     # a camera's first box goes where looks go, after them; its second opens the piece's own words
     look = "\n".join(x for x in (said["look"], said["camera"]) if x)
-    moves = [c["move"] if c["move"][-1] in ".!?" else c["move"] + "." for c in cards if c["kind"] == "camera" and c["move"]]
+    moves = [W("move:" + c["name"], c["move"] if c["move"][-1] in ".!?" else c["move"] + ".") for c in cards if c["kind"] == "camera" and c["move"]]
     if moves:
         beat = (" ".join(put_names(m, True) for m in moves) + " " + (beat or "").strip()).strip()
     spoken = [c for c in cards if c.get("speaks") and refs and c["voice"] in refs["audio"]]   # their voices go along
     # what the files' cards add to the summary follows the label; a summary card comes after what the prompt has
-    sums = [put_names(d["sum"], True).replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, tag) if kind == "video" else tag)
+    sums = [W("sum:" + d["_name"], put_names(d["sum"], True).replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, tag) if kind == "video" else tag))
             for kind, n, d, tag in active if d.get("sum")]
     if "{summary}" in text:
         text = _fill_beat(text, said["summary"], "{summary}")
@@ -1055,7 +1136,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         task = [j for j in JOBS if j in jobs] + sorted(jobs - set(JOBS))
         # the label alone says nothing (the owner, 12-14: a dead heading): it is written only ahead of other words
         alone = re.search(r"(?m)^[ \t]*\{task\}[ \t]*$", text)
-        text = _fill_beat(text, " ".join(([f"[{' + '.join(task)}]"] if task and (sums or not alone) else []) + sums), "{task}")
+        text = _fill_beat(text, " ".join(([W("task", f"[{' + '.join(task)}]")] if task and (sums or not alone) else []) + sums), "{task}")
         sums = []
     for line in sums + ([said["summary"]] if said["summary"] else []):
         text = _under_summary(text, line)
@@ -1063,7 +1144,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         text = _fill_beat(text, said["soundscape"], "{soundscape}")
         said["soundscape"] = ""
     if "{music}" in text:      # "N/A" is H3's own word for no music
-        text = text.replace("{music}", said["music"] or "N/A")
+        text = text.replace("{music}", said["music"] or W("nomusic", "N/A"))
         said["music"] = ""
     if "{look}" in text or "{look}" in (beat or ""):
         text = _fill_beat(_fill_beat(text, (beat or "").strip()), look, "{look}")
@@ -1093,18 +1174,19 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         if shown and "<Subject" not in desc:
             # something in a picture is "the woman in <Picture 1>", not "a woman": it points at the one shown there
             desc = re.sub(r"^(?:an?|the)\s+", "the ", desc, flags=re.I)
+        dn = "def:" + c["name"]
         if "<Subject" in desc:
-            card_defs += [x if x[-1] in ".!?" else x + "." for x in whole(desc)[:-1]]
+            card_defs += [W(dn, x if x[-1] in ".!?" else x + ".") for x in whole(desc)[:-1]]
             line = whole(desc)[-1]
         elif "<Picture>" in desc:   # the sentence says where the picture comes in
             line = f"<Subject {k}> is " + desc.replace("<Picture>", shown or "the picture")
         else:
-            line = f"<Subject {k}> is " + (desc or f"the {c['kind']}") + (f" in {shown}" if shown else "")
+            line = f"<Subject {k}> is " + (W("card:" + c["name"], desc) if desc else f"the {c['kind']}") + (f" in {shown}" if shown else "")
         def_at[k] = len(card_defs)
-        card_defs.append(line if line[-1] in ".!?" else line + ".")
+        card_defs.append(W(dn, line if endp(line) else line + "."))
         kept = (c["keep"] or "").strip()
         if kept.startswith("<"):
-            card_keeps += [x if x[-1] in ".!?" else x + "." for x in whole(kept)[:-1]]
+            card_keeps += [W("keep:" + c["name"], x if x[-1] in ".!?" else x + ".") for x in whole(kept)[:-1]]
             line = whole(kept)[-1]
         elif shown or kept:
             # nothing typed: a person keeps their appearance and clothing and a thing its appearance, not everything
@@ -1114,7 +1196,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         else:
             line = ""
         if line:
-            card_keeps.append(line if line[-1] in ".!?" else line + ".")
+            card_keeps.append(W("keep:" + c["name"], line if line[-1] in ".!?" else line + "."))
         if c in spoken:
             voiced.append((k, c))
 
@@ -1131,8 +1213,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
 
         def heard(m):
             done.append(1)
-            before = text[:m.start()].rstrip(" \t")
-            return phrase(c, len(done) == 1, not before or before[-1] in ".!?\n]>") + m.group(1)
+            before = B(text[:m.start()]).rstrip(" \t")
+            return W("heard:" + c["name"], phrase(c, len(done) == 1, not before or before[-1] in ".!?\n]>")) + m.group(1)
         text = re.sub(rf"(?i)\{{{re.escape(name)}(?:\.[A-Za-z0-9_]+)?\}}(\s*\(S\d+\))", heard, text)
     text = put_names(text)
     # a voice: its sample is tied to its person just ahead of the sentence they first speak in
@@ -1146,16 +1228,18 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         if not m:
             continue
         tag = f"<Audio {c['voice']}>"
-        at = max(text.rfind(d, 0, m.start()) + len(d) if text.rfind(d, 0, m.start()) >= 0 else 0 for d in (". ", "? ", "! ", "</d> ", "\n", "] "))
+        # the end of the sentence before: a mark's end may sit between its stop and the space after it
+        at = max([0] + [x.end() for x in re.finditer(r"(?:[.?!]|</d>|\])\ue002* |\n", text[:m.start()])])
         note = f", {c['voice_note'].rstrip('.')}" if c["voice_note"] else ""
+        vn = c["name"]
         if heard_as:
-            card_defs.append(f"{tag} is the voice-timbre reference for the {heard_as} (S{m.group(1)}){note}.")
+            card_defs.append(W("voicedef:" + vn, f"{tag} is the voice-timbre reference for the {heard_as} (S{m.group(1)}){note}."))
         elif k:
-            text = text[:at] + f"{me}'s voice is the voice in {tag}{note}. " + text[at:]
-            card_defs.append(f"{tag} is the voice-timbre reference for {me} (S{m.group(1)}).")
+            text = text[:at] + W("voice:" + vn, f"{me}'s voice is the voice in {tag}{note}.") + " " + text[at:]
+            card_defs.append(W("voicedef:" + vn, f"{tag} is the voice-timbre reference for {me} (S{m.group(1)})."))
         else:   # someone unseen: no sentence of their own in the shot, or they would be introduced twice
-            card_defs.append(f"{tag} is the voice-timbre reference for {phrase(c, False, False)} (S{m.group(1)}){note}.")
-        card_keeps.append(f"{tag}: reference - its timbre guides the delivery without copying the signal.")
+            card_defs.append(W("voicedef:" + vn, f"{tag} is the voice-timbre reference for {phrase(c, False, False)} (S{m.group(1)}){note}."))
+        card_keeps.append(W("voicekeep:" + vn, f"{tag}: reference - its timbre guides the delivery without copying the signal."))
 
     def renumber(m):
         n = int(m.group(1))
@@ -1196,32 +1280,32 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
                 notes.append(f"{where}: the words mention <{word} {n}> and this piece isn't handed {kind} {n}; the tag "
                              "was left as typed")
 
-    def own_lines(d, tag, fill):   # a file card's lines, its tag and the names in them put in
+    def own_lines(d, tag, fill, nm):   # a file card's lines, its tag and the names in them put in
         for line in (d["desc"] or "").split("\n"):
             plus = re.match(r"\+([A-Za-z][\w.]*)\s+(.+)$", line.strip())
             if plus:   # "+zara Her movement ..." goes on the end of zara's own definition
                 k = subjects.get(plus.group(1).lower())
                 if k in def_at:
-                    defs[def_at[k]] += " " + fill(plus.group(2))
+                    defs[def_at[k]] += " " + W("media:" + nm, fill(plus.group(2)))
             elif line.strip():
-                defs.append(fill(line.strip()))
+                defs.append(W("media:" + nm, fill(line.strip())))
         for line in (d["keep"] or "").split("\n"):   # only when typed: copy or reference are opposite instructions
             line = fill(line.strip())
             if line:
                 line = line if line.startswith("<") else tag + (" " if line.startswith("(") else ": ") + line
-                keeps.append(line if line[-1] in ".!?" else line + ".")
+                keeps.append(W("mediakeep:" + nm, line if line[-1] in ".!?" else line + "."))
 
     for c in cards:
         if c["kind"] == "picture" and c["name"] in files:
             tag = files[c["name"]].replace("\x00", " ")
-            own_lines(c, tag, lambda t: put_names(t, True).replace("\x00", " ").replace("<Picture>", tag))
+            own_lines(c, tag, lambda t: put_names(t, True).replace("\x00", " ").replace("<Picture>", tag), c["name"])
     for kind, n, d, tag in active:
         def fill(t, kind=kind, n=n, tag=tag):
             t = put_names(t, True).replace("\x00", " ")
             return t.replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, "its soundtrack")) if kind == "video" else t.replace("<Audio>", tag)
-        own_lines(d, tag, fill)
+        own_lines(d, tag, fill, d["_name"])
         if n in sung and kind == "audio":
-            keeps.append(f"{tag}: {sung[n]}")
+            keeps.append(W("mediakeep:" + d["_name"], f"{tag}: {sung[n]}"))
     if defs:
         text = _insert_under(text, "subject_definitions:", defs)
     if keeps:
@@ -1238,7 +1322,15 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
                 text = _insert_under(text, header, [said[kind]])
             else:
                 text = text.rstrip() + f"\n\n{header}\n{said[kind]}"
-    return _no_blank_headings(text).strip()
+    text = _no_blank_headings(text).strip()
+    if marks and parts:   # what was changed by hand, in this piece's own numbers: {zara} and <Picture N> put in
+        def here(t):
+            t = put_names(t.replace("\r\n", "\n"), True)
+            return re.sub(r"<Picture (\d+)>", renumber, t).replace("<Picture\x00", "<Picture ")
+        if "prompt" in parts:
+            return mk("prompt", here(parts["prompt"]).strip())
+        text = _put_parts(text, {k: here(v) for k, v in parts.items()})
+    return text
 
 
 MAX_LEN = 362  # the longest piece asked of H3 here: 15 seconds on its 17k+5 grid
@@ -1280,15 +1372,27 @@ def fill_shots(n, shot, bridge, hold=5, drop=0):
     return pieces, total
 
 
-def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), beat="", pins=None, fill=None, refs=None):
+def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), beat="", pins=None, fill=None, refs=None, view=False):
     """Everything the node was given -> {"pieces": timeline pieces, "solo": piece index or None, "notes": [...]}.
     loaded = the picture slot numbers (1, 2 ...) that have a picture plugged in.
     audios = the media names of the sounds every piece is handed as references (rolling_timeline.sound_media).
     pins = the run's own pins (see read_pins). Each lands on its shot, beside any that shot's line names; a pin
     that says "ref": false takes its picture out of what that shot is handed as references.
     refs = the media loader's videos and sounds, {"videos": n, "tracks": [bool], "sounds": n}: which of them each
-    piece is handed goes into its media as clip_N, track_N (video N's paired soundtrack) and sound_N."""
+    piece is handed goes into its media as clip_N, track_N (video N's paired soundtrack) and sound_N.
+    view: each piece also says where each part of what it is sent came from ("marked", see mk) and its subjects'
+    names ("subjects"). The page may mark its own sentences in a piece's words; they are read only for that."""
+    storyboard = storyboard or ""
+    page_marked = None
+    if M_ANY.search(storyboard):
+        try:
+            page_marked = [p["text"] for p in parse(storyboard)["pieces"]]
+        except ValueError:
+            page_marked = None
+        storyboard = strip_marks(storyboard)
     sb = parse(storyboard)
+    if page_marked is not None and len(page_marked) != len(sb["pieces"]):
+        page_marked = None
     refs = refs if refs and (refs["videos"] or refs["sounds"]) else None
     ref_items = ref_sounds(refs) if refs else []
     notes, images, cards = sb["notes"], sb["images"], sb["cards"]
@@ -1342,8 +1446,10 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     card_pics = {n for c in cards.values() for n in c["images"]}
     card_pics |= {n for c in cards.values() if c["kind"] == "picture" for n in c["images"]}
     card_auds = {n for c in cards.values() for n in (c["voice"], c["audio"]) if n is not None}
+    # a picture that is only pinned is the frame it is pinned on, not a reference: handed over where a line says image N
+    pin_pics = {g["what"] for p in raw for g in p.get("pins") or () if isinstance(g["what"], int)} - card_pics
     if sb["start"] is None:
-        have -= card_pics
+        have -= card_pics | pin_pics
     for c in cards.values():
         gone = [n for n in c["images"] if n not in loaded]
         if gone:
@@ -1582,13 +1688,33 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                              "takes 9 at a time. Say in the storyboard which pictures the take starts with "
                              "(start: image 1, image 2), then image 5 or -image 2 on a shot's line to hand one over "
                              "or stop handing it over from there on")
+        c_refs = ({"video": my_videos, "audio": my_audio, "all": (there["video"], there["audio"]),
+                   "videos": sb["videos"], "audios": sb["audios"],
+                   "tracks": {v: f"<Audio {a}>" for v, a in track_no.items() if a in my_audio}} if refs else None)
+        c_args = (still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine, images, where)
+        c_kw = dict(refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None)
+        said_plain = compose(*c_args, notes, **c_kw)
+        # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
+        # words, it must come to the same thing once its marks are taken out, or nothing marked is used
+        my_parts = dict(sb["parts"].get("", {}), **sb["parts"].get(where, {}))
+        marked, info = None, {}
+        if view or my_parts:
+            beats = ([still_words(page_marked[i] or beat, i == 0)] if page_marked and page_marked[i] != p["text"] else []) + [c_args[1]]
+            for b_ in beats:
+                m0 = compose(c_args[0], b_, *c_args[2:], [], marks=True, info=info, **c_kw)
+                if strip_marks(m0) == said_plain:
+                    marked = m0
+                    break
+            if my_parts:
+                if marked is None and "prompt" not in my_parts:
+                    raise ValueError(f"{where}: the parts of what it is sent that were changed by hand can't be found in it. "
+                                     "Put them back, or send it as written")
+                more = []
+                marked = compose(c_args[0], b_ if marked is not None else c_args[1], *c_args[2:], more, marks=True, parts=my_parts, **c_kw)
+                notes.extend(x for x in more if x not in notes)
+                said_plain = strip_marks(marked)
         out = {"kind": p["kind"], "final": True,
-               "prompt": compose(still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine,
-                                 images, where, notes,
-                                 {"video": my_videos, "audio": my_audio, "all": (there["video"], there["audio"]),
-                                  "videos": sb["videos"], "audios": sb["audios"],
-                                  "tracks": {v: f"<Audio {a}>" for v, a in track_no.items() if a in my_audio}} if refs else None,
-                                 mine_cards, cards, copying[0] if copying is not None else None),
+               "prompt": said_plain,
                "media": [f"picture_{loaded.index(n) + 1}" for n in mine]
                         + ["video"] * bool(has_video) + list(audios)
                         + [f"clip_{n}" for n in my_videos]
@@ -1706,5 +1832,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 solo = i
             else:
                 notes.append(f"{where}: a second \"solo\"; only the first one counts")
+        if view:
+            out["marked"], out["subjects"] = marked, info.get("subjects") or {}
         pieces.append(out)
     return {"pieces": pieces, "solo": solo, "notes": notes}

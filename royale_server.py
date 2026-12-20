@@ -586,7 +586,7 @@ def register(routes):
             refs = {"videos": len(trk), "tracks": trk, "sounds": n_s} if n_s or trk else None
             loaded = list(range(1, int(b.get("pictures") or 0) + 1))
             built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
-                                     loaded, refs=refs)
+                                     loaded, refs=refs, view=True)
             ck = b.get("checks")
             if isinstance(ck, dict):   # what a run checks before it renders anything, with the film's settings
                 _sb_checks(built, str(b.get("prompt") or ""), ck, loaded, refs)
@@ -595,8 +595,12 @@ def register(routes):
         except (TypeError, AttributeError, OverflowError):
             return _fail("the request isn't in the shape expected")
         for p in built["pieces"]:   # a copied sound's tag, numbered as the engine will
-            p["prompt"] = p["prompt"].replace(storyboard.COPIED, f"<Audio {sum(m[:5] in ('track', 'sound') for m in p['media']) + 1}>")
-        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends", "own")} for p in built["pieces"]],
+            tag = f"<Audio {sum(m[:5] in ('track', 'sound') for m in p['media']) + 1}>"
+            p["prompt"] = p["prompt"].replace(storyboard.COPIED, tag)
+            if p.get("marked"):
+                p["marked"] = p["marked"].replace(storyboard.COPIED, tag)
+        # marked: what it is sent with where each part came from (storyboard.mk); subjects: {"1": "zara"}
+        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends", "own", "marked", "subjects")} for p in built["pieces"]],
                       "notes": built["notes"]})
 
     @routes.post("/h3royale/sb/read")
