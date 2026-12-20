@@ -452,9 +452,15 @@
   const unmark = (t) => (t || "").replace(/\ue000[\ue100-\ue17f]*\ue001/g, "").replace(/[\ue002\ue003]/g, "");
   // the parts of what a block is sent changed by hand: the film's, then the block's own ({part: words}, "" leaves it out)
   const partsOf = (b) => Object.assign({}, P.parts || {}, (b && b.parts) || {});
+  // A cut inside a shot, typed in its words: "at 3s cut to ...", "3.5s, cuts to ...". Sent in H3's own form, a line of
+  // its own: "[Shot 2] At 00:03.708, the shot cuts to ...". The time is how far into the shot it is as the film shows
+  // it; H3's clock counts the frames the shot renders, from the 17 a shot after the first renders first, unseen
+  const CUT_RX = /[ \t]*(?:\bat[ \t]+)?(?<![\w.])(\d+(?:\.\d+)?)[ \t]?(?:s|secs?|seconds?)\b[ \t]*,?[ \t]+(?:the[ \t]+(?:shot|camera)[ \t]+)?cuts?[ \t]+to\b/gi;
+  const cutsOf = (b) => (isFlow(b) ? [] : [...(b.text || "").matchAll(CUT_RX)].map((m) => { const t = +m[1], f = Math.round(t * FPS); return { t, f, ok: f > 0 && f < onScreen(b) }; }));
+  const clockH3 = (s) => { const m = Math.floor(s / 60), r = s - 60 * m; return `${String(m).padStart(2, "0")}:${r.toFixed(3).padStart(6, "0")}`; };
   // info, when given, is told which cards on the block its words never name: info.unnamed. marks: the page's own
   // sentences marked (mk), for the plan; a sentence changed by hand is put in as it was changed
-  function sendable(b, cards, info, marks) {
+  function sendable(b, cards, info, marks, lead) {
     const own = partsOf(b), M = marks ? mk : (pid, t) => t, said = (pid, t) => M(pid, pid in own ? own[pid] : t);
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
@@ -527,6 +533,14 @@
         : seenHere.length ? `${listed(seenHere.map((p) => `{${p.name}}`))} keep their mouths closed; no one sings.` : "";
       line = line && said("say:quiet", line);
       if (line) out = (out + (out && !/[.!?>]$/.test(out) ? "." : "") + " " + line).trim();
+    }
+    if (!isFlow(b) && cutsOf(b).length) {   // the cuts typed in it, outside its spoken lines; one past its end isn't made
+      let n = 1;
+      out = out.split(/(<d>[\s\S]*?<\/d>)/).map((part, k) => (k % 2 ? part : part.replace(CUT_RX, (m0, sec, off, str) => {
+        const f = Math.round(+sec * FPS); if (!(f > 0 && f < onScreen(b))) return m0.replace(/^[ \t]*/, " ").replace(/\s*,?\s*(?:the\s+(?:shot|camera)\s+)?cuts?\s+to$/i, "");
+        const before = str.slice(0, off).trim(), dot = before && !/[.!?>:]["”]?$/.test(before) ? "." : "";
+        return dot + "\n" + M("fmt:cut", `[Shot ${++n}] At ${clockH3(((lead || 0) + shownToRaw(b, f)) / FPS)}, the shot cuts to`);
+      }))).join("").replace(/^\n+/, "");
     }
     return out;
   }
@@ -715,7 +729,7 @@
       if (opt.drafts && opt.drafts.has(sref(sh))) tok.push("draft");
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
-      lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards, null, opt.marks)}`.trim());
+      lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards, null, opt.marks, refs.length && P.settings.lead_in !== false ? 17 : 0)}`.trim());
       refs.push(sref(sh));
       prev = i;
       const lj = i === P.shots.length - 1 && flowAfter(sh);   // the flow back into shot 1: the film loops
@@ -1257,6 +1271,7 @@
         shotPointer(b, it);
         shotEdits(b, it);
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
+        cutsOf(it.sh).filter((c) => c.ok).forEach((c, k) => b.append(el("div", { class: "cutmark", style: `left:${Math.round(c.f / Math.max(1, onScreen(it.sh)) * (it.w - 2))}px`, title: `Cuts to shot ${k + 2} here, ${c.t} s in` })));
         const dropPic = pinDrop(it, b);
         b.ondragover = (e) => { if (dragCard || dragLib || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
         b.ondragleave = () => b.classList.remove("over");
@@ -2160,6 +2175,7 @@
       const lost = info.unnamed.filter((c) => c.kind !== "place"), set = info.unnamed.filter((c) => c.kind === "place");
       if (lost.length) list.append(el("div", { class: "sm warn", text: `${listed(lost.map((c) => c.name))} ${lost.length > 1 ? "are" : "is"} on this ${b.kind ? "join" : "shot"} but your words don't say ${lost.length > 1 ? "their names" : "the name"}, so H3 isn't told which part ${lost.length > 1 ? "they play" : "it plays"}. Write ${lost.map((c) => "“" + c.name + "”").join(", ")} where you mean ${lost.length > 1 ? "them" : "it"}.` }));
       if (set.length) list.append(el("div", { class: "sm dim", text: `${listed(set.map((c) => c.name))} isn't named in your words, so H3 is told the scene is set there.` }));
+      for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "sm warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
       for (const q of quotes(b, cards)) {
         if (!q.speech) { list.append(el("div", { class: "row sm" }, el("span", { class: "grow dim", text: `“${short(q.inner)}” is not spoken` }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
         const who = el("select", { title: "Who says it" }, ...ppl.map((p) => el("option", { value: p.id, text: p.name })), el("option", { value: "none", text: ppl.length ? "no one on this shot" : "no one named" }));
@@ -2257,9 +2273,10 @@
   function partSpan(pid, ref, changed) {
     const i = pid.indexOf(":"), k = i < 0 ? pid : pid.slice(0, i), n = pid.slice(i + 1);
     const c = k === "card" || k === "move" ? cardFromName(n) : null, kind = pid === "words" || pid === "prompt" ? "you" : c || k === "card" || k === "move" ? "card" : "page";
+    const fixed = k === "fmt";   // H3's own form for something typed in the words: changed there
     const what = pid === "words" ? `Your words in this ${ref[0] === "s" ? "shot" : "flow"}` : pid === "prompt" ? "Sent as written" : kind === "card" ? `From the card ${c ? cardName(c) : n}`
-      : `Written by the page: ${partName(pid)}${changed ? ", changed by hand" : ""}`;
-    const s = el("span", { class: `sv-${kind}${changed ? " sv-changed" : ""}`, "data-pid": pid, title: what + (kind === "page" || pid === "prompt" ? ". Click to change it" : ""),
+      : fixed ? "Written by the page from your words: a cut, in H3's form" : `Written by the page: ${partName(pid)}${changed ? ", changed by hand" : ""}`;
+    const s = el("span", { class: `sv-${kind}${changed ? " sv-changed" : ""}`, "data-pid": pid, title: what + ((kind === "page" && !fixed) || pid === "prompt" ? ". Click to change it" : ""),
       style: c ? `background-color:${colOf(c) || kindHex(c.kind)}38` : null });
     s._card = c;
     s.onclick = (e) => {
@@ -2267,6 +2284,7 @@
       if (pid === "words") { const t = $('#insp textarea[data-k="text"]'); if (t) t.focus(); }
       else if (c) select("card", c.id);
       else if (pid === "prompt") asWritten(ref);
+      else if (fixed) { const t = $('#insp textarea[data-k="text"]'); if (t) t.focus(); }
       else if (kind === "page") partDialog(ref, pid, s.textContent);
     };
     return s;

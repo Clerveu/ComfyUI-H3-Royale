@@ -140,6 +140,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    names a loader video the same way: walk / -walk. What a sound, song or video card says under is: and keep:
    are its own lines for H3, written as typed with its tag put in for <Audio> or <Video>; a keep line is only
    written when one is typed.
+   A cut inside a piece is a line of its own in its words, "[Shot 2] At 00:03.000, the shot cuts to ..." (the
+   storyboard page writes it from "at 3s cut to ..."): each keep line then says which shots its subject appears in.
    A person, place or thing can come from a loader video, beside pictures or instead: person data: video 1. A keep
    line may open with another of H3's levels: keep: partially_preserved - only his boots.
    voice zara on a line: she is heard from there on and not seen. No subject and no pictures; {zara} (S1) in the
@@ -1218,6 +1220,20 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             return W("heard:" + c["name"], phrase(c, len(done) == 1, not before or before[-1] in ".!?\n]>")) + m.group(1)
         text = re.sub(rf"(?i)\{{{re.escape(name)}(?:\.[A-Za-z0-9_]+)?\}}(\s*\(S\d+\))", heard, text)
     text = put_names(text)
+    # cuts inside the piece ([Shot 2] At 00:03.000, the shot cuts to ...): each subject's keep line says which of the
+    # piece's shots it appears in, as H3's guide has it ("<Subject 1> (appears in [Shot 1], [Shot 3])"): the shots
+    # whose words name it, or all of them for a place, or for someone named in none
+    shot_at = list(re.finditer(r"\[Shot (\d+)\]", text))
+    if len({x.group(1) for x in shot_at}) > 1:
+        segs = [(x.group(1), text[x.end():shot_at[j + 1].start() if j + 1 < len(shot_at) else len(text)]) for j, x in enumerate(shot_at)]
+        every = list(dict.fromkeys(n for n, _ in segs))
+        for c in cards:
+            if c["kind"] not in SUBJECTS or c.get("offscreen"):
+                continue
+            k = subjects[c["name"]]
+            ins = every if c["kind"] == "place" else list(dict.fromkeys(n for n, t in segs if f"<Subject {k}>" in t)) or every
+            was, now = f"<Subject {k}> (appears in [Shot 1])", f"<Subject {k}> (appears in {', '.join(f'[Shot {n}]' for n in ins)})"
+            card_keeps = [x.replace(was, now) for x in card_keeps]
     # a voice: its sample is tied to its person just ahead of the sentence they first speak in
     for k, c in voiced:
         me = f"<Subject {k}>" if k else phrase(c, True, False)
