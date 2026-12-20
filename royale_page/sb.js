@@ -1682,8 +1682,8 @@
       const tabs = keyf ? {} : { hin: j.ends !== "end" ? tab("in") : null, hout: j.ends !== "start" ? tab("out") : null };
       const tail = keyf || j.ends === "end" ? null : el("div", { class: "rl hid ts" }), nub = tail ? el("div", { class: "ctl ts" }) : null;
       if (tail) track.append(tail, nub);
-      const put = () => {
-        const a = armIn(j), r = redraw(j), o = armOut(j), la = onScreen(A.sh);
+      const put = (rr) => {   // rr: a carry-through being dragged, drawn without changing anything else
+        const a = armIn(j), r = rr == null ? redraw(j) : rr, o = armOut(j), la = onScreen(A.sh);
         Object.assign(parts.held.style, { left: sa.px(la - a) + "px", width: sa.px(a) + "px" });
         Object.assign(parts.out.style, { left: "0px", width: sz.px(o) + "px" });
         if (tabs.hin) { Object.assign(tabs.hin.style, { left: A.x + sa.px(la - a) + "px", width: Math.max(10, sa.px(a)) + "px" }); tabs.hin.textContent = sa.px(a) > 20 ? a : "";
@@ -1709,7 +1709,7 @@
             const steps = Math.round((toLeft ? x0 - m.clientX : m.clientX - x0) / Math.max(0.5, sc.per) / 17);
             let c = Math.max(lo, v0 + 17 * steps);
             while (c !== v0 && !fits(() => { j[key] = c; })) c += c > v0 ? -17 : 17;
-            v = c; j[key] = c; put(); j[key] = v0; say(words[key](c));
+            v = c; if (key === "drop") put(c); else { j[key] = c; put(); j[key] = v0; } say(words[key](c));
           };
           g.onpointerup = () => { g.onpointermove = g.onpointerup = null; lit(false); say(""); if (v !== v0) edit(() => { j[key] = v; }); else put(); };
         };
@@ -1871,7 +1871,7 @@
   function putBack(fn) { if (!fits(fn)) { say("There isn't room to put that back: the shots on either side are too short for it.", true); return; } edit(fn); }
   function marksOf(ref) {   // what a block's label says of it besides its length
     const b = blockOf(ref), m = [];
-    if (setHere(ref).length) m.push("own settings");
+    if (setHere(ref).length && !isFlow(b)) m.push("own settings");
     if (spd(b) !== 1) m.push(`${spd(b)}x`);
     if (!isFlow(b) && b.rev) m.push("reversed");
     if (b.mute) m.push("muted"); else if (+b.vol) m.push(`${+b.vol > 0 ? "+" : ""}${+b.vol} dB`);
@@ -3506,12 +3506,14 @@ void main() {
   window.__sbPlayer = player;   // for checking by numbers what the viewer shows
   function playhead(F) {   // where the film is, on the timeline
     let h = $("#playhead");
-    if (F == null || !lastL) { if (h) h.style.display = "none"; return; }
+    if (F == null || !lastL) { for (const g of [h, $("#phR"), $("#phT")]) if (g) g.style.display = "none"; return; }
     if (!h) { h = el("div", { id: "playhead" }); $("#tlin").append(h); }
+    const segs = [h, ...[["#ruler", "phR"], ["#track", "phT"]].map(([w, id]) => $("#" + id) || $(w).appendChild(el("div", { id, class: "phseg" })))];
+    if (F == null) return;
     const it = lastL.items.filter((i) => i.kind === "shot" || (i.sh.join.kind === "flow")).find((i) => { const b = i.kind === "shot" ? i.sh : i.sh.join; return F >= i.at && F < i.at + onScreen(b); });
-    if (!it) { h.style.display = "none"; return; }
+    if (!it) { for (const g of segs) g.style.display = "none"; return; }
     const b = it.kind === "shot" ? it.sh : it.sh.join;
-    Object.assign(h.style, { display: "", left: it.x + (F - it.at) / Math.max(1, onScreen(b)) * (it.w - 2) + "px" });
+    for (const g of segs) Object.assign(g.style, { display: "", left: it.x + (F - it.at) / Math.max(1, onScreen(b)) * (it.w - 2) + "px" });
   }
 
   // ---- the viewer: always the film, where the marker is
@@ -4256,9 +4258,9 @@ void main() {
   $("#tlscroll").addEventListener("wheel", (e) => {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
     e.preventDefault();
-    const sc = $("#tlscroll"), x = tlX(e), was = P.zoom;
+    const sc = $("#tlscroll"), x = tlX(e), was = P.zoom, left = sc.scrollLeft;
     P.zoom = Math.max(6, Math.min(400, P.zoom * Math.pow(1.0015, -e.deltaY)));
-    drawTimeline(); sc.scrollLeft += x * (P.zoom / was) - x; save();
+    drawTimeline(); sc.scrollLeft = Math.max(0, left + x * (P.zoom / was) - x); save();
   }, { passive: false });
   // ---- the panels: resized by their edges, folded by their arrows (or C, D, T), kept that way in this browser
   function applyLay() {
