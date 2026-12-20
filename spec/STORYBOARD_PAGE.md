@@ -836,5 +836,20 @@ In this order:
   card, the film's layout, the page's sentence); a click on a part the page or engine writes changes it or leaves it
   out, on the clip or in the whole film, in basic too; in full a clip can be sent as written. It teaches H3 prompting.
   Built 12-20: the engine marks parts and checks the marked copy against what is sent; changes are part: lines.
+  Ordered and formatted (the owner's brief, 12-20: what a thing needs first, then what adds to the film, last what only
+  the page shows; text on a panel at a minimum, explanations on hover, an instruction inside its control until used;
+  Basic and Full the same things in the same order; a control shows its own effect; clean and dark). Built 12-20: one
+  kit every panel is made from (`sb.js`, "the panels' kit"): a heading; a text box with its name set into its top edge
+  and what to type as its placeholder; rows of a name and a control; folding sections kept per browser; cards as
+  coloured chips; one add-a-file control with Comfy's folders beside it; sliders filled from where they rest. A shot or
+  bridge: its state in the heading, the words (What it is sent on the box's edge), the cards on it as chips (one the
+  words don't name is outlined), Takes with the render button, Length, After rendering, then in Full pictures on frames
+  and its own settings. A card: thumbnail, name and colour in the heading; its words; its pictures (one tile takes
+  pictures and videos; a place's Have H3 draw it under them); Keep only once it has a picture; a voice; actions last.
+  A bar: On these shots, then The card. The film: what it is and its language, then its settings on the same rows,
+  sections by how often they are needed, the box's own routes (pins list, places, long videos) in one section last.
+  The top bar in the order a film is made (Render what needs it the page's one filled button, Finish, Export), Play
+  film as a button in the viewer, the timeline's keys under "?", every window with one heading and one last row.
+  Nothing a control does, sends or is tiered as changed.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
