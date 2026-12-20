@@ -1890,6 +1890,7 @@
     if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
     box.textContent = "";
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
+    $("#toFilm").classList.toggle("on", !sel.type);
     if (!sel.type) { filmPanel(box); return; }
     if (sel.type === "shot" && !one) {
       box.append(el("h3", { text: `${sel.ids.length} shots` }), el("p", { class: "dim", text: "Drag a card onto one of them to put it on all of them. Delete removes them." }));
@@ -3900,8 +3901,15 @@ void main() {
   watchQueue();
   $("#pname").onfocus = () => snap();
   $("#pname").oninput = (e) => { P.name = e.target.value; save(); };
-  $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); scrubDrag($("#track"), e); } };
-  $("#lanes").onpointerdown = (e) => { if (!e.target.closest(".bar")) scrubDrag($("#lanes"), e); };
+  // a press anywhere on the timeline that isn't a block, a bar, a button, the ruler or the rows' heads: nothing selected
+  // (the panel shows the film) and the marker there, following the pointer while it is held. Not on its scrollbars
+  $("#tlscroll").addEventListener("pointerdown", (e) => {
+    const sc = $("#tlscroll");
+    if (e.button || e.target.closest(".blk, .bar, button, input, select, #tlhead, #ruler")) return;
+    if (e.target === sc) { const r = sc.getBoundingClientRect(); if (e.clientX - r.left >= sc.clientWidth || e.clientY - r.top >= sc.clientHeight) return; }
+    if (sel.type) { sel = { type: null, ids: [] }; draw(); }
+    scrubDrag(sc, e);
+  });
   $("#tlscroll").addEventListener("wheel", (e) => {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
     e.preventDefault();
@@ -3935,6 +3943,7 @@ void main() {
     if (files.length) { filesToCards(files); return; }
     if (e.dataTransfer.getData("text/h3lib") || dragLib) libDropped(e);
   });
+  $("#toFilm").onclick = (e) => { e.stopPropagation(); openFilm(); };
   function foldPane(k) { lay[k] = !lay[k]; keepLay(); applyLay(); }
   $("#binp .phead").onclick = (e) => { if (lay.bin || e.target.closest(".fold")) foldPane("bin"); };
   $("#inspp .phead").onclick = (e) => { if (lay.insp || e.target.closest(".fold")) foldPane("insp"); };
@@ -3957,7 +3966,14 @@ void main() {
   applyLay();
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
-    if (e.key === "Escape") { if (askEnd) { askEnd(); return; } closeDialog(); if (typing) document.activeElement.blur(); return; }
+    if (e.key === "Escape") {   // a question, a window, a box being typed in, the + New list, else what is selected: one at a time
+      if (askEnd) { askEnd(); return; }
+      if ($("#veil").classList.contains("open")) { closeDialog(); return; }
+      if (typing) { document.activeElement.blur(); return; }
+      if ($("#newmenu")) { $("#newmenu").remove(); return; }
+      if (sel.type) { sel = { type: null, ids: [] }; draw(); }
+      return;
+    }
     if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
     if (typing || askEnd || $("#veil").classList.contains("open")) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }

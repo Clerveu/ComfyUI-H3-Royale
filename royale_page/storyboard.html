@@ -37,6 +37,7 @@
   button.fold { padding:0 6px; height:20px; line-height:18px; font-size:13px; border-color:transparent; background:transparent; color:var(--dim); }
   button.fold:hover { border-color:var(--line); color:var(--text); }
   .pane.folded > :not(.phead) { display:none; }
+  .phead .tofilm { padding:0 8px; height:20px; font-size:12px; } .pane.folded .tofilm { display:none; }
   .pane.folded .phead { flex-direction:column; height:auto; padding:6px 0; border-bottom:0; cursor:pointer; }
   .pane.folded .phead b { flex:none; writing-mode:vertical-rl; margin-top:6px; }
   #binp:not(.folded) .phead b { display:none; } #binp.folded .tabs { display:none; }
@@ -299,7 +300,7 @@
   <div id="binp" class="pane"><div class="phead"><b>Cards</b><span class="tabs"><button data-tab="film">In this film</button><button data-tab="lib">Library</button></span><span style="flex:1"></span><button class="fold" id="foldBin" title="Hide the cards (C)">&lsaquo;</button></div>
     <div id="bin"></div><div class="split v" id="spBin" title="Drag to resize. Double-click: its own size"></div></div>
   <div id="view"></div>
-  <div id="inspp" class="pane"><div class="phead"><button class="fold" id="foldInsp" title="Hide the details (D)">&rsaquo;</button><b>Details</b></div>
+  <div id="inspp" class="pane"><div class="phead"><button class="fold" id="foldInsp" title="Hide the details (D)">&rsaquo;</button><b>Details</b><button class="tofilm" id="toFilm" title="Show the film's own settings here (Esc)">Film</button></div>
     <div id="insp"></div><div class="split v" id="spInsp" title="Drag to resize. Double-click: its own size"></div></div>
   <div id="tl">
     <div class="split h" id="spTl" title="Drag to resize. Double-click: as tall as it needs"></div>
