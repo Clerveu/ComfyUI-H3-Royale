@@ -833,8 +833,8 @@ In this order:
   pictures on frames off the timeline; what is set still shows, with Put back.
   After use (12-20): holds and carry-throughs are full only (not shown in basic at all); a character's keep level is
   basic. What a block is sent (the owner, 12-20): a window beside its words, each part tinted by source (its words, a
-  card, the film's layout, the page's sentence); in full a part the page or engine writes is changed or left out on the
-  block or in the whole film, and a block can be sent as written; read-only in basic, to learn H3 prompting from.
+  card, the film's layout, the page's sentence); a click on a part the page or engine writes changes it or leaves it
+  out, on the block or in the whole film, in basic too; in full a block can be sent as written. It teaches H3 prompting.
   Built 12-20: the engine marks parts and checks the marked copy against what is sent; changes are part: lines.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
