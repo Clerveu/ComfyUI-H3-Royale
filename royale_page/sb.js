@@ -156,7 +156,7 @@
   const fadeOf = (b) => (!isFlow(b) && b.fade ? [+b.fade[0] || 0, +b.fade[1] || 0] : [0, 0]);
   const disOf = (b) => (!isFlow(b) ? +b.dis || 0 : 0);   // a dissolve from the shot before, over this one's first frames
   const coreLen = (b) => { const k = rawOn(b) - cutA(b) - cutB(b), sp = spd(b); return sp !== 1 ? Math.max(1, Math.round(k / sp)) : k; };
-  const onScreen = (b) => (isFlow(b) ? rawOn(b) : coreLen(b) + frz(b)[0] + frz(b)[1]);
+  const onScreen = (b) => (isFlow(b) ? rawOn(b) : coreLen(b));   // a freeze holds a frame over the shot's own, its length the same
   const edited = (b) => !isFlow(b) && (cutA(b) || cutB(b) || spd(b) !== 1 || !!b.rev || frz(b)[0] || frz(b)[1]);   // needs a cut on both sides
   const gainOf = (b) => (b.mute ? 0 : Math.pow(10, (+b.vol || 0) / 20));
   const blockLen = (ref) => { const b = blockOf(ref); return !b ? 0 : !isFlow(b) ? rawOn(b) : b.kind === "flow" ? rawOn(b) : 0; };   // as rendered
@@ -1722,28 +1722,32 @@
   }
   // below the shots, a line under each: what it renders. Solid under what is seen; faint for what is rendered and never
   // seen: a carry-through (drawn with its flow, above) and frames trimmed off a finished shot
-  function renderLines(L) {
-    const track = $("#track");
-    for (const it of L.items) {
-      if (it.kind !== "shot") continue;
+  function renderLines(L) {   // where a dissolve overlaps two shots, the line forks in two: the shot going out above, the one coming in below
+    const track = $("#track"), shots = L.items.filter((i) => i.kind === "shot");
+    for (const it of shots) {
       const sh = it.sh, W = it.w - 2, px = (f) => Math.min(16, Math.round(f / Math.max(1, onScreen(sh)) * W));
       const line = (cls, x, w) => { if (w > 0) track.append(el("div", { class: "rl ts" + cls, style: `left:${x}px;width:${w}px` })); };
-      line("", it.x, W);
+      const nx = shots.find((x) => x.i === it.i + 1), inW = disOf(sh) ? it.dW || 0 : 0, outW = nx && sh.join.kind === "cut" && disOf(nx.sh) ? nx.dW || 0 : 0;
+      if (inW) line(" dn", it.x, inW);
+      line("", it.x + inW, W - inW - outW);
+      if (outW) line(" up", it.x + W - outW, outW);
       if (cutA(sh)) line(" hid", it.x - px(cutA(sh)) - 1, px(cutA(sh)));
       if (cutB(sh)) line(" hid", it.x + W + 1, px(cutB(sh)));
     }
   }
+
   // a rendered frame of a shot and where the film shows it (trim, reverse, speed, freeze); null: not shown
   function rawToShown(b, r) {
     if (isFlow(b) || !edited(b)) return r;
     const a = cutA(b), k = rawOn(b) - a - cutB(b); let e = r - a;
     if (e < 0 || e >= k) return null;
     if (b.rev) e = k - 1 - e;
-    return frz(b)[0] + Math.min(coreLen(b) - 1, Math.round(e / spd(b)));
+    const j = Math.min(coreLen(b) - 1, Math.round(e / spd(b))), [f1, f2] = frz(b);
+    return (j < f1 || j > coreLen(b) - 1 - f2) && j !== f1 && j !== coreLen(b) - 1 - f2 ? null : j;
   }
   function shownToRaw(b, j) {
     if (isFlow(b) || !edited(b)) return j;
-    const a = cutA(b), k = rawOn(b) - a - cutB(b), e0 = Math.max(0, Math.min(coreLen(b) - 1, Math.round(j) - frz(b)[0]));
+    const a = cutA(b), k = rawOn(b) - a - cutB(b), [f1, f2] = frz(b), e0 = Math.max(f1, Math.min(coreLen(b) - 1 - f2, Math.round(j)));
     let e = Math.min(k - 1, Math.floor(e0 * spd(b) + 1e-6)); if (b.rev) e = k - 1 - e;
     return a + e;
   }
@@ -1900,7 +1904,6 @@
     const px = (f) => Math.round(f / Math.max(1, onScreen(sh)) * W());
     const [fi, fo] = fadeOf(sh), [z1, z2] = frz(sh);
     const shade = (cls, left, width) => { const d = el("div", { class: "edit " + cls }); Object.assign(d.style, { left: left + "px", width: width + "px" }); box.append(d); return d; };
-    if (z1) shade("frz", 0, px(z1)); if (z2) shade("frz", W() - px(z2), px(z2));
     if (fi) shade("fin", 0, px(fi)); if (fo) shade("fout", W() - px(fo), px(fo));
     const canIn = !flowBefore(sh) && !disOf(sh), canOut = !flowAfter(sh) && !(nx && sh.join.kind === "cut" && disOf(nx)), both = !flowBefore(sh) && !flowAfter(sh);
     const grip = (cls, title, left, o) => {   // a fade's above the shot, in the strip over the shots; a freeze's on its bottom corner
@@ -1910,11 +1913,13 @@
     const setFade = (a, b) => { sh.fade = a || b ? [a, b] : null; };
     if (canIn) grip("fi", "Drag right to fade in from black", Math.max(0, px(fi) - 6), { get: () => fadeOf(sh)[0], set: (v) => setFade(v, fadeOf(sh)[1]), say: (v) => v ? `fades in over ${v} frames · ${secs(v)}` : "no fade in" });
     if (canOut) grip("fo", "Drag left to fade out to black", Math.max(0, W() - px(fo) - 6), { k: -1, get: () => fadeOf(sh)[1], set: (v) => setFade(fadeOf(sh)[0], v), say: (v) => v ? `fades out over ${v} frames · ${secs(v)}` : "no fade out" });
-    if (both) {   // a freeze: the first or last frame held, the block longer by as much
-      const grow = (v, side) => { const n = onScreen(sh) - frz(sh)[side] + v; box.style.width = Math.max(46, n / FPS * P.zoom) - 2 + "px"; };
+    if (both) {   // a held frame dragged into the shot from either end: the frame there held to that end, its length the same
       const setFrz = (a, b) => { sh.frz = a || b ? [a, b] : null; };
-      grip("z1", "Drag right to hold the first frame", Math.max(0, px(z1) - 5), { get: () => frz(sh)[0], set: (v) => setFrz(v, frz(sh)[1]), say: (v) => { grow(v, 0); return v ? `holds its first frame ${v} frames · ${secs(v)}` : "no freeze"; } });
-      grip("z2", "Drag right to hold the last frame", W() - 9, { get: () => frz(sh)[1], set: (v) => setFrz(frz(sh)[0], v), say: (v) => { grow(v, 1); return v ? `holds its last frame ${v} frames · ${secs(v)}` : "no freeze"; } });
+      const s1 = shade("frz", 0, px(z1)), s2 = shade("frz", W() - px(z2), px(z2)), top = () => coreLen(sh) - 1;
+      const g1 = grip("z1", "Drag right to open on a held frame up to there", Math.max(0, px(z1) - 5), { max: top() - z2, get: () => frz(sh)[0], set: (v) => setFrz(v, frz(sh)[1]),
+        say: (v) => { s1.style.width = px(v) + "px"; g1.style.left = Math.max(0, px(v) - 5) + "px"; return v ? `holds a frame over its first ${v} frames · ${secs(v)}` : "no held frame"; } });
+      const g2 = grip("z2", "Drag left to hold a frame from there to the end", Math.max(0, W() - px(z2) - 5), { k: -1, max: top() - z1, get: () => frz(sh)[1], set: (v) => setFrz(frz(sh)[0], v),
+        say: (v) => { Object.assign(s2.style, { left: W() - px(v) + "px", width: px(v) + "px" }); g2.style.left = Math.max(0, W() - px(v) - 5) + "px"; return v ? `holds a frame over its last ${v} frames · ${secs(v)}` : "no held frame"; } });
     }
     void was;
   }
@@ -3314,7 +3319,7 @@ void main() {
   // the clip frame a block shows on its frame j (the engine's post_frames, in the clip as kept or as written backwards)
   function clipFrame(g, j) {
     if (!g.shot) return Math.max(0, Math.min(g.N - 1, j));
-    const e = j < g.f1 ? 0 : j >= g.f1 + g.core ? g.core - 1 : j - g.f1, idx = Math.min(g.k - 1, Math.floor(e * g.sp + 1e-6));
+    const e = Math.max(g.f1, Math.min(g.core - 1 - g.f2, j)), idx = Math.min(g.k - 1, Math.floor(e * g.sp + 1e-6));
     return Math.max(0, Math.min(g.N - 1, g.base + idx));
   }
   const fadeAt = (g, j) => { const [fi, fo] = g.fade; return Math.min(1, fi && j < fi ? j / fi : 1, fo && j >= g.out - fo ? (g.out - 1 - j) / fo : 1); };
@@ -3372,9 +3377,9 @@ void main() {
     function seekTo(p, t) { const v = p.v, d = v.duration || 1e9; t = Math.max(0, Math.min(d - 0.001, t)); if (Math.abs(v.currentTime - t) > 0.5 / FPS && !v.seeking) v.currentTime = t; }
     function sync(p, g, f) {   // its clip where the film is: playing at the block's speed, or held on its frame
       const j = f - g.at, J = Math.floor(j), v = p.v;
-      const moving = playing && (!g.shot || (J >= g.f1 && J < g.f1 + g.core));
+      const moving = playing && (!g.shot || (J >= g.f1 && J < g.core - g.f2));
       if (moving) {
-        const want = ((g.shot ? g.base + (j - g.f1) * g.sp : j) + 0.5) / FPS;
+        const want = ((g.shot ? g.base + j * g.sp : j) + 0.5) / FPS;
         if (v.playbackRate !== g.sp) v.playbackRate = g.sp;
         if (Math.abs(v.currentTime - want) > 0.15 && !v.seeking) v.currentTime = want;
         if (v.paused) v.play().catch(() => {});

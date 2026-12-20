@@ -196,10 +196,11 @@
   #track .otab { position:absolute; top:4px; height:12px; border-radius:3px 3px 0 0; background:var(--bridge); color:var(--text); font-size:9px; line-height:12px;
     text-align:center; overflow:hidden; cursor:ew-resize; z-index:4; } #track .otab.in { border-left:3px solid var(--grip); } #track .otab.out { border-right:3px solid var(--grip); }
   #track .otab:hover, #track .otab.lit { background:#6e7584; }
-  #track .egrip.ts { top:4px; width:12px; height:12px; z-index:4; cursor:ew-resize; opacity:.75; background:var(--text); clip-path:polygon(0 0, 100% 0, 50% 100%); }
+  #track .egrip.ts { position:absolute; top:4px; width:12px; height:12px; z-index:4; cursor:ew-resize; opacity:.75; background:var(--text); clip-path:polygon(0 0, 100% 0, 50% 100%); }
   #track .egrip.ts:hover { opacity:1; }
   #track .rl { position:absolute; top:85px; height:4px; border-radius:2px; background:#8b92a0; pointer-events:none; }
   #track .rl.hid { background:repeating-linear-gradient(90deg, #8b92a0 0 4px, transparent 4px 7px); }
+  #track .rl.up { top:82px; height:3px; } #track .rl.dn { top:89px; height:3px; }
   #track .ctl { position:absolute; top:82px; width:8px; height:10px; border-radius:2px; background:var(--grip); cursor:ew-resize; z-index:4; opacity:.8; } #track .ctl:hover { opacity:1; }
   .blk { position:absolute; top:0; height:64px; border-radius:6px; border:1px solid var(--line); background:var(--shot); overflow:hidden; cursor:grab; padding:4px 7px; font-size:12px; }
   .blk.sel { outline:2px solid var(--sel); outline-offset:-1px; }
@@ -228,7 +229,7 @@
   .blk .egrip:hover { opacity:1; }
   .blk .egrip.fi, .blk .egrip.fo { top:0; background:var(--text); clip-path:polygon(0 0, 100% 0, 50% 100%); }
   .blk .egrip.z1, .blk .egrip.z2 { bottom:0; background:repeating-linear-gradient(45deg, var(--text) 0 2px, transparent 2px 4px); border:1px solid var(--text); border-radius:2px; }
-  .blk.join.cut.dis { z-index:2; border-style:solid; background:linear-gradient(to top right, transparent 47%, var(--grip) 48% 52%, transparent 53%), linear-gradient(to bottom right, transparent 47%, var(--grip) 48% 52%, transparent 53%), rgba(0,0,0,.25); }
+  .blk.join.cut.dis { z-index:1; border-style:solid; background:linear-gradient(to top right, transparent 47%, var(--grip) 48% 52%, transparent 53%), linear-gradient(to bottom right, transparent 47%, var(--grip) 48% 52%, transparent 53%), rgba(0,0,0,.25); }
   .blk.join.cut { cursor:ew-resize; }
   .blk .pin { position:absolute; bottom:3px; width:24px; height:24px; border:2px solid var(--grip); border-radius:4px; overflow:hidden; cursor:ew-resize; z-index:2; background:#000; }
   .blk .pin.off { opacity:.35; }

@@ -580,8 +580,9 @@ def post_frames(p, n):
     if sp != 1:
         k = len(src)
         src = [src[min(k - 1, int(j * sp + 1e-6))] for j in range(max(1, _half(k / sp)))]
-    f1, f2 = q.get("freeze") or (0, 0)
-    return [src[0]] * f1 + src + [src[-1]] * f2
+    f1, f2 = q.get("freeze") or (0, 0)   # a held frame over its first f1 and last f2 frames: the frame there, the length the same
+    k = len(src); f1 = min(f1, k - 1); f2 = min(f2, k - 1 - f1)
+    return [src[f1]] * f1 + src[f1:k - f2] + [src[k - 1 - f2]] * f2
 
 
 def post_len(p, n):
@@ -589,8 +590,7 @@ def post_len(p, n):
     q = p.get("post") or {}
     k = n - a - b
     sp = q.get("speed", 1)
-    f1, f2 = q.get("freeze") or (0, 0)
-    return (max(1, _half(k / sp)) if sp != 1 else k) + f1 + f2
+    return max(1, _half(k / sp)) if sp != 1 else k
 
 
 def _half(x):
@@ -821,9 +821,13 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
                 if q.get("speed", 1) != 1:
                     core = max(1, _half((b["n"] - ta - tb) / q["speed"]))
                     wf = stretch_sound(wf, sr, q["speed"], round(core * spf))
-                f1, f2 = q.get("freeze") or (0, 0)
+                f1, f2 = q.get("freeze") or (0, 0)   # silent while a frame is held
                 if f1 or f2:
-                    wf = torch.nn.functional.pad(wf, (round(f1 * spf), round(f2 * spf)))
+                    wf = wf.clone()
+                if f1:
+                    wf[:, :round(f1 * spf)] = 0
+                if f2:
+                    wf[:, max(0, wf.shape[1] - round(f2 * spf)):] = 0
             wf = wf[:, :L] if wf.shape[1] >= L else torch.nn.functional.pad(wf, (0, L - wf.shape[1]))
             gain = 0.0 if q.get("mute") else 10 ** (q.get("volume", 0) / 20)
             if gain != 1:

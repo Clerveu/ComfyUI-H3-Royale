@@ -53,8 +53,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      speed 1.5       played at 1.5x (0.25 to 4), its sound kept at  ) a shot with a hard cut
                      its own pitch                                  ) on both sides
      reverse         played backwards, silent                       )
-     freeze 12 0     its first frame held 12 frames before it, its  )
-                     last held 0 after, silent                      )
+     freeze 12 0     its first 12 frames show its 12th, held, its   )
+                     last 0 its last frame but 0; silent there      )
      fade 12 0       in from black over its first 12 frames, out to black over its last 0, the sound with it
                      (in: at a hard cut or the film's start; out: at a hard cut or its end)
      dissolve 12     the shot before overlaps this one's first 12 frames, fading across, the sound crossfading
