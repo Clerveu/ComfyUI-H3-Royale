@@ -132,7 +132,7 @@ Pictures stay in play from piece to piece until you say otherwise. By number, as
 - `pin source first` on a shot: the source video, starting on that shot's first frame
 - `pin audio 4 frame 48` on a shot: the media loader's sound 4, from its start, anchored from that frame on. H3 is steered to it there
 - `copy audio 4` on a shot: sound 4 is the sound from that shot on, the recording itself, running on through the pieces after it until it ends or `-audio 4` stops it. Above the first piece, on a line of its own: from the take's first frame
-- `roll audio 4` on a shot: sound 4 runs along the take from that shot on, and every piece is handed its own stretch of it as `<Audio 4>`, a plain reference. Above the first piece, on a line of its own: from the take's first frame. `-audio 4` stops it
+- `roll audio 4` on a shot: sound 4 runs along the take from that shot on (counted from this shot's first frame), and every piece is handed its own stretch of it as `<Audio 4>`, a plain reference. Above the first piece, on a line of its own: from the take's first frame. `-audio 4` stops it
 - `mix audio 4 -8` on a shot: sound 4 is laid under the finished take's own sound from that shot on, 8 dB below it (-8 when the number is left out). H3 never hears it. `mix audio 4 -4` on a later shot changes the level, gliding across the bridge before it; `-audio 4` stops it the same way. Above the first piece, on a line of its own: from the take's first frame
 
 ## Cards: a person, a place, a thing, a look or a sound, described once

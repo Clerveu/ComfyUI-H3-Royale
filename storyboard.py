@@ -37,7 +37,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              picture drawn to fit it. It runs on through the pieces after it, bridges included,
                              until it ends (H3 makes the rest) or -audio 4 stops it; trim it in the loader to fit
                              one shot. Above the first piece, on a line of its own: from the take's first frame
-     roll audio 4            the media loader's sound 4 runs along the take from this shot on: every piece from
+     roll audio 4            the media loader's sound 4 runs along the take from this shot's first frame on: every piece from
                              here is handed its own stretch of it as <Audio 4>, a plain reference (the prompt says
                              what it is for), the stretch going with the frames the piece renders. Above the first
                              piece, on a line of its own: from the take's first frame. -audio 4 on a later line
