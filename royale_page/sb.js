@@ -253,17 +253,18 @@
     let name = base, n = 1; while (P.cards.some((c) => c.name === name && !c.of)) name = base + ++n;
     return name;
   }
-  // files dropped anywhere but on a block: a card each for videos and sounds; pictures go on one card, of the kind asked
-  async function filesToCards(files) {
+  // files dropped anywhere but on a block: a card each for videos and sounds; pictures go on one card, of the kind asked.
+  // Dropped below a block, put(id) puts each card made onto it
+  async function filesToCards(files, put) {
     const pics = files.filter((f) => f.type.startsWith("image/")), media = files.filter((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
     const rest = files.filter((f) => !pics.includes(f) && !media.includes(f));
     if (rest.length) say(`Not a picture, video or sound: ${rest.map((f) => f.name).join(", ")}`, true);
-    let last = null;
+    let last = null; const made = [];
     for (const f of media) {
       const kind = f.type.startsWith("video/") ? "video" : "sound";
       let got; try { got = await upload(f); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); continue; }
       const c = { id: uid(), kind, name: nameFrom(f, kind), pics: [], is: "", keep: "", of: null, voice: null, voiceNote: "", file: got, t0: 0, t1: 0, ...(await probe({ kind, file: got })) };
-      edit(() => { P.cards.push(c); }); last = c.id;
+      edit(() => { P.cards.push(c); }); last = c.id; made.push(c.id);
     }
     if (pics.length) {
       const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(pics.length === 1 ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
@@ -279,11 +280,12 @@
         for (const f of pics) { try { got.push(await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }
         if (got.length) {
           const c = { id: uid(), kind, name: nameFrom(pics[0], kind), pics: kind === "picture" ? [got[0]] : got, is: "", keep: "", of: null, voice: null, voiceNote: "", ...(kind === "picture" ? { level: "weak_reference" } : {}) };
-          edit(() => { P.cards.push(c); }); last = c.id;
+          edit(() => { P.cards.push(c); }); last = c.id; made.push(c.id);
         }
       }
     }
-    if (last) { if (binTab() !== "film") { lay.binTab = "film"; keepLay(); } edit(() => { sel = { type: "card", ids: [last] }; }); }
+    if (put) for (const id of made) await put(id);
+    if (last && !put) { if (binTab() !== "film") { lay.binTab = "film"; keepLay(); } edit(() => { sel = { type: "card", ids: [last] }; }); }
   }
   async function fileOnShot(f, shotIds) {
     const kind = f.type.startsWith("video/") ? "video" : "sound";
@@ -1327,13 +1329,14 @@
           for (const u of mine) {
             const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
             const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
-            const bar = el("div", { class: `bar ${kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and joins" },
+            const bar = el("div", { class: `bar ${kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and joins; drag the middle to move it (hold Alt for a copy)" },
               ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
-            bar.onclick = () => select("use", u.id);
+            bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
             row.append(bar);
             if (tk) continue;
             if (isLora(c)) ovr(bar, c.file, a, z);
             barPointer(bar, u, L);
+            barMove(bar, u, L);
             if (!thin && runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
           }
         });
@@ -1716,6 +1719,64 @@
         h.onpointermove = h.onpointerup = null;
         if (!did || JSON.stringify(P.uses) === was) return;
         const now = JSON.stringify(P.uses); P.uses = JSON.parse(was); guarded(() => { P.uses = JSON.parse(now); });
+      };
+    };
+  }
+  // a bar's shape: whether it starts on a shot or a flow, how many shots it covers, and its end: on the flow after its
+  // last shot, on that shot with the flow there left off, or on the shot where a cut follows ("auto": a flow if there is one)
+  function barShape(u) {
+    const ia = P.shots.indexOf(shotOf(u.a)), ib = P.shots.indexOf(shotOf(u.b)), aFlow = u.a[0] !== "s", bFlow = u.b[0] !== "s";
+    const n = ib - (aFlow ? ia + 1 : ia) + 1, fl = hasJoin(ib) && P.shots[ib].join.kind === "flow";
+    return { aFlow, n, end: bFlow ? "flow" : fl ? "shot" : "auto", vid: (cardOf(u.card) || {}).kind === "video" };
+  }
+  function barAt(sh, t) {   // the same shape from the block t, or null past the film's end
+    if (!sh.n) return { a: t.ref, b: t.ref };
+    const last = (sh.aFlow ? t.i + 1 : t.i) + sh.n - 1; if (last >= P.shots.length) return null;
+    const s = P.shots[last], fl = hasJoin(last) && s.join.kind === "flow";
+    return { a: t.ref, b: fl && (sh.end === "flow" || (sh.end === "auto" && !sh.vid)) ? jref(s) : sref(s) };
+  }
+  let barMoved = 0;
+  // a bar dragged by its middle: it follows the pointer, a faint copy shows where it lands (only where a run would take
+  // it), and it lands on the same number of shots; with Alt held, a copy lands there and the bar stays
+  function barMove(bar, u, L) {
+    bar.onpointerdown = (e) => {
+      if (e.button || e.target.closest(".h, .vh")) return;
+      const x0 = e.clientX, row = bar.parentNode, sh = barShape(u), oa = u.a, ob = u.b, start = L.items.find((i) => i.ref === u.a);
+      if (!start) return;
+      const cands = L.items.filter((i) => (sh.aFlow ? i.kind === "join" && i.sh.join.kind === "flow" : i.kind === "shot"));
+      const before = faults(), tried = new Map(), pos = new Map(L.items.map((i) => [i.ref, i]));
+      const ok = (t) => {   // where it would land from t, if a run would take it there
+        if (tried.has(t.ref)) return tried.get(t.ref);
+        let pl = barAt(sh, t);
+        if (pl) { u.a = pl.a; u.b = pl.b; if ([...faults()].some((k) => !before.has(k))) pl = null; u.a = oa; u.b = ob; }
+        tried.set(t.ref, pl); return pl;
+      };
+      let ghost = null, to = null, on = false;
+      bar.setPointerCapture(e.pointerId);
+      bar.onpointermove = (m) => {
+        const dx = m.clientX - x0;
+        if (!on && Math.abs(dx) < 4) return;
+        if (!on) { on = true; bar.classList.add("moving"); ghost = el("div", { class: bar.className.replace(/ ?(sel|moving)\b/g, "") + " ghost" }); ghost.setAttribute("style", bar.getAttribute("style")); row.append(ghost); }
+        bar.style.transform = `translateX(${dx}px)`;
+        const x = start.x + dx, best = cands.map((t) => [Math.abs(t.x - x), t]).sort((p, q) => p[0] - q[0]).map((p) => p[1]).find(ok);
+        to = best ? ok(best) : null;
+        if (!to) { ghost.style.display = "none"; return; }
+        const a = pos.get(to.a), z = pos.get(to.b);
+        Object.assign(ghost.style, { display: "", left: a.x + "px", width: z.x + z.w - a.x - 2 + "px" });
+        const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the flow after shot ${pos.get(r).i + 1}`);
+        say(`${m.altKey ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}`);
+      };
+      bar.onpointerup = bar.onpointercancel = (m) => {
+        bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+        if (!on) return;
+        barMoved = Date.now(); bar.classList.remove("moving"); bar.style.transform = ""; if (ghost) ghost.remove();
+        if (!to || m.type === "pointercancel" || (!m.altKey && to.a === oa && to.b === ob)) { say(""); return; }
+        const id = m.altKey ? uid() : u.id;
+        guarded(() => {
+          if (m.altKey) P.uses.push({ ...JSON.parse(JSON.stringify(u)), id, a: to.a, b: to.b });
+          else Object.assign(P.uses.find((x) => x.id === u.id), { a: to.a, b: to.b });
+          sel = { type: "use", ids: [id] };
+        });
       };
     };
   }
@@ -3909,6 +3970,33 @@ void main() {
     if (e.target === sc) { const r = sc.getBoundingClientRect(); if (e.clientX - r.left >= sc.clientWidth || e.clientY - r.top >= sc.clientHeight) return; }
     if (sel.type) { sel = { type: null, ids: [] }; draw(); }
     scrubDrag(sc, e);
+  });
+  // a card, a library card or files dropped anywhere on the timeline below a shot or flow go on that block, as if
+  // dropped on it (a selected shot takes the shots selected with it); the block lights up while something is over it
+  let laneOver = null;
+  const laneLight = (b) => { if (laneOver && laneOver !== b) laneOver.classList.remove("over"); laneOver = b; if (b) b.classList.add("over"); };
+  const blockUnder = (e) => {
+    const L = lastL; if (!L || !L.items.length || e.target.closest("#tlhead")) return null;
+    const x = tlX(e); return x < 0 || x > L.width + 4 ? null : blockAtX(L, x);
+  };
+  $("#tlscroll").addEventListener("dragover", (e) => {
+    if (e.defaultPrevented) { laneLight(null); return; }   // over a block: the block's own
+    if (!(dragCard || dragLib || [...e.dataTransfer.types].includes("Files"))) return;
+    const it = blockUnder(e); if (!it) { laneLight(null); return; }
+    e.preventDefault(); laneLight($(`#track .blk[data-ref="${it.ref}"]`));
+  });
+  $("#tlscroll").addEventListener("dragleave", (e) => { if (!e.relatedTarget || !$("#tlscroll").contains(e.relatedTarget)) laneLight(null); });
+  document.addEventListener("dragend", () => laneLight(null));
+  $("#tlscroll").addEventListener("drop", (e) => {
+    laneLight(null);
+    if (e.defaultPrevented || $("#veil").classList.contains("open")) return;
+    const it = blockUnder(e); if (!it) return;   // past the film's end: as anywhere else on the page
+    e.preventDefault();
+    const shots = it.kind !== "shot" ? null : sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
+    const put = (id) => { if (shy.has(id)) setShy(id, false); return shots ? addUse(id, shots) : addUseAt(id, it.ref); };
+    const files = [...(e.dataTransfer.files || [])];
+    if (files.length) { filesToCards(files, put); return; }
+    const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) put(id);
   });
   $("#tlscroll").addEventListener("wheel", (e) => {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
