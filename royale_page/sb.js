@@ -511,8 +511,8 @@
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
     const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
-    const kind = new Map(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => [baseOf(c).name, c.kind]));
-    const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t));
+    const kind = new Map(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => [baseOf(c).name, c.kind])), hue = new Map(cards.filter((c) => colOf(c)).map((c) => [baseOf(c).name, colOf(c)]));
+    const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}"${hue.has(x.toLowerCase()) ? ` style="background:${hue.get(x.toLowerCase())}55"` : ""}>${esc(x)}</mark>` : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
       out += plain(text.slice(at, q.a)) + (q.speech ? `<mark class="sp" data-who="${q.who ? esc(q.who.name) : q.unsure ? "who?" : "spoken"}">` : '<mark class="q">') + esc(text.slice(q.a, q.z)) + "</mark>";
@@ -906,7 +906,16 @@
   }
   const snap = () => { undo.push(JSON.stringify({ ...P, takes: null, picks: null, film: null })); if (undo.length > 100) undo.shift(); };
   function edit(fn) { snap(); fn(); tidy(); changed(); draw(); }
-  function changed() { save(); replan(); }
+  function changed() { save(); replan(); if (sel.type === "lib") libSoon(); }
+  let libTimer = 0, libKey = null;
+  function libSoon() { clearTimeout(libTimer); libKey = sel.ids[0]; libTimer = setTimeout(libNow, 600); }
+  async function libNow() {
+    clearTimeout(libTimer); libTimer = 0;
+    const k = libKey, e = lib[k];   // its key follows its name
+    if (e) { const r = e.cards[0], nk = `${r.kind}:${r.name}`; e.name = r.name; e.saved = Date.now(); if (nk !== k && !lib[nk]) { lib[nk] = e; delete lib[k]; if (sel.type === "lib" && sel.ids[0] === k) sel.ids = [nk]; } }
+    try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); }
+    drawBin();
+  }
   function undoOne() {
     if (!undo.length) return;
     const was = JSON.parse(undo.pop());
@@ -1017,6 +1026,12 @@
   // ---- the bin
   // ---- the left panel: two tabs. In this film: + New, a search, the film's cards by kind (each kind folds). Library:
   // the saved cards by kind, with a search; click one, or drag it onto a shot, to load it into the film
+  // a card's own colour (a variant without one has its card's), else its kind's; the ink that reads on it
+  const colOf = (c) => (c && (c.color || (c.of && (cardOf(c.of) || {}).color))) || null;
+  const kindHex = (k) => getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim() || "#888888";
+  const inkOn = (h) => { const n = parseInt(h.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 140 ? "#0b0d10" : "#f4f5f7"; };
+  const tintStyle = (c) => { const h = colOf(c); return h ? `background:${h};color:${inkOn(h)};` : ""; };
+  const thumbOf = (c) => c.thumb || (c.pics || [])[0] || (c.of && ((cardOf(c.of) || {}).pics || [])[0]) || null;
   const KIND1 = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music (described)", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" };
   let binFind = "", libFind = "", dragLib = null;
   const binTab = () => (lay.binTab === "lib" ? "lib" : "film");
@@ -1049,9 +1064,9 @@
       bin.append(h);
       if (shut) continue;
       for (const c of cards) {
-        const pic = (c.pics || [])[0] || (c.of && (cardOf(c.of).pics || [])[0]);
-        const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there" },
-          isWords(c) || isLora(c) ? null : pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
+        const pic = thumbOf(c);
+        const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, draggable: "true", title: "Drag onto a shot to put it there", style: colOf(c) ? `border-left-color:${colOf(c)}` : null },
+          pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : isWords(c) || isLora(c) ? null : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
         d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; if (lay.lanes[c.kind] === "fold" || hideRow(c.id) || shy.has(c.id)) requestAnimationFrame(drawTimeline); };
@@ -1071,23 +1086,25 @@
   }
   function drawLib(bin) {
     const q = libFind.trim().toLowerCase(), names = new Set(P.cards.filter((c) => !c.of).map((c) => c.kind + ":" + c.name));
+    if (sel.type === "lib" && !lib[sel.ids[0]]) sel = { type: null, ids: [] };
     bin.append(el("div", { class: "bintop" }, findBox(() => libFind, (v) => { libFind = v; }, "Type a name to find")));
     const all = Object.entries(lib);
     if (!all.length) { bin.append(el("div", { class: "dim sm", style: "margin-top:12px", text: "Cards saved with Save to library, on a card's panel, are kept here for any film." })); return; }
     let shown = 0;
     for (const [kind, title] of KINDS) {
-      const items = all.filter(([, e]) => e.kind === kind).sort((a, b) => a[1].name.localeCompare(b[1].name)), hits = items.filter(([, e]) => !q || e.name.toLowerCase().includes(q) || (e.cards[0].is || "").toLowerCase().includes(q));
+      const items = all.filter(([, e]) => e.kind === kind).sort((a, b) => a[1].cards[0].name.localeCompare(b[1].cards[0].name)), hits = items.filter(([, e]) => !q || e.cards[0].name.toLowerCase().includes(q) || (e.cards[0].is || "").toLowerCase().includes(q));
       if (!hits.length) continue;
       shown += hits.length;
       const [h, shut] = kindHead("lib", kind, title, items.length);
       bin.append(h);
       if (shut) continue;
       for (const [key, e] of hits) {
-        const r = e.cards[0], pic = (r.pics || [])[0], vs = e.cards.filter((x) => x.of).length, ls = e.cards.slice(1).filter(isLora).map((x) => x.name);
+        const r = e.cards[0], pic = r.thumb || (r.pics || [])[0], vs = e.cards.filter((x) => x.of).length, ls = e.cards.slice(1).filter(isLora).map((x) => x.name);
         const with_ = [vs ? `${vs} variant${vs > 1 ? "s" : ""}` : "", ...ls.map((n) => `LoRA ${n}`)].filter(Boolean).join(", ");
-        const d = el("div", { class: `card ${kind}`, draggable: "true", title: "Click to load it into this film, or drag it onto a shot" },
-          isWords(r) || isLora(r) ? null : pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : el("div", { class: "noimg", text: isFile(r) ? (r.kind === "sound" ? "♪" : "▶") : "no pic" }),
-          el("div", { class: "nm" }, el("div", { text: e.name }), with_ || names.has(key) ? el("div", { class: "dim sm", text: [with_ ? "with " + with_ : "", names.has(key) ? "in this film" : ""].filter(Boolean).join(" · ") }) : null),
+        const d = el("div", { class: `card ${kind}${sel.type === "lib" && sel.ids[0] === key ? " sel" : ""}`, draggable: "true", title: "Click to see or change it; drag it onto a shot to put it in this film there", style: r.color ? `border-left-color:${r.color}` : null },
+          pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : isWords(r) || isLora(r) ? null : el("div", { class: "noimg", text: isFile(r) ? (r.kind === "sound" ? "♪" : "▶") : "no pic" }),
+          el("div", { class: "nm" }, el("div", { text: r.name }), with_ || names.has(key) ? el("div", { class: "dim sm", text: [with_ ? "with " + with_ : "", names.has(key) ? "in this film" : ""].filter(Boolean).join(" · ") }) : null),
+          el("button", { class: "x", text: "+", title: "Add it to this film", onclick: (ev) => { ev.stopPropagation(); loadFromLib(e); } }),
           el("button", { class: "x", text: "✕", title: "Remove it from the library", onclick: async (ev) => {
             ev.stopPropagation();
             if (!await ask(`Remove “${e.name}” from the library?`, { yes: "Remove" })) return;
@@ -1095,7 +1112,7 @@
             try { await writeLib(all2); lib = all2; } catch (er) { say("Couldn't change the library: " + er.message, true); }
             drawBin();
           } }));
-        d.onclick = () => loadFromLib(e);
+        d.onclick = () => select("lib", key);
         d.ondragstart = (ev) => { ev.dataTransfer.setData("text/h3lib", key); ev.dataTransfer.effectAllowed = "copy"; dragLib = key; };
         d.ondragend = () => { dragLib = null; };
         bin.append(d);
@@ -1121,6 +1138,7 @@
   const LIB_FILE = "h3_royale_cards.json";
   let lib = {};   // "kind:name" -> { kind, name, saved, cards: [the card first, then its variants and LoRA cards] }
   async function readLib() {
+    if (libTimer) return lib;   // a change on its way to the library: what is here is newer
     try { const r = await fetch(`/api/userdata/${LIB_FILE}`, { cache: "no-store" }); lib = r.ok ? (await r.json()).cards || {} : {}; } catch (e) { lib = {}; }
     return lib;
   }
@@ -1199,7 +1217,6 @@
       const st = stateOf(it.ref), isSel = (sel.type === it.kind) && sel.ids.includes(it.ref);
       let b;
       if (it.kind === "shot") {
-        ruler.append(el("i", { style: `left:${it.x}px`, text: secs(it.at) }));
         b = el("div", { class: "blk" + (isSel ? " sel" : ""), "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px` },
           el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${marksOf(it.ref)}`, title: setsTitle(it.ref) }), el("div", { class: "w", text: it.sh.text || "" }),
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
@@ -1240,12 +1257,7 @@
       track.append(b);
     }
     arms(L);
-    ruler.title = "Click to show the film from here";
-    ruler.onclick = (e) => {   // the film, from the frame clicked
-      const x = tlX(e), it = L.items.find((i) => (i.kind === "shot" || i.sh.join.kind === "flow") && x >= i.x && x < i.x + i.w); if (!it) return;
-      const b = it.kind === "shot" ? it.sh : it.sh.join;
-      player.seek(it.at + Math.round((x - it.x) / Math.max(1, it.w - 2) * (onScreen(b) - 1)));
-    };
+    drawRuler(L, ruler);
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
     if (P.shots.length && !P.loop) {
@@ -1271,9 +1283,11 @@
     for (const [kind, title] of KINDS) {
       const cards = orderedCards().filter((c) => c.kind === kind), film = kind === "lora" && L.items.length ? filmLoras() : [];
       if (!cards.length && !film.length) continue;
-      const mode = laneMode(kind), thin = mode === "thin", tick = mode === "fold";
+      const tick = laneMode(kind) === "fold", thin = false, shut = lay.lanes[kind] === "fold";
       const ln = el("div", { class: "ln" }), lane = el("div", { class: "lane" }, ln);
-      const hname = el("span", { class: "nm", text: title }), hlane = el("div", { class: "lane" }, el("div", { class: "ln" }, hname, heights(kind, lay.lanes[kind] || "full")));
+      const hname = el("span", { class: "nm", text: (shut ? "▸ " : "▾ ") + title, title: shut ? "Click to open the lane" : "Click to fold the lane to one line",
+        onclick: () => { if (shut) delete lay.lanes[kind]; else lay.lanes[kind] = "fold"; keepLay(); drawTimeline(); } });
+      const hlane = el("div", { class: "lane" }, el("div", { class: "ln" }, hname));
       let rows = 0, gone = 0;
       const addRow = (id, name, onName, fill) => {   // one card's row: its head, then its bars (fill draws them into the row, or as ticks on the title line)
         if (hideRow(id)) { gone++; return; }
@@ -1298,7 +1312,7 @@
           addRow(c.id, cardName(c), () => select("card", c.id), (row, tk) => {
             for (const [ra, rb] of followRuns(c)) {
               const a = at.get(ra), z = at.get(rb); if (!a || !z) continue;
-              const bar = el("div", { class: `bar lora follow${tk ? " tick" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`,
+              const bar = el("div", { class: `bar lora follow${tk ? " tick" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`,
                 title: tk ? `${cardName(c)} · with ${cardName(t)}` : `On wherever ${cardName(t)} is seen` }, tk ? null : `${cardName(c)} ${strengthOf(c)} · with ${cardName(t)}`);
               bar.onclick = () => select("card", c.id);
               if (!tk) ovr(bar, c.file, a, z);
@@ -1313,7 +1327,7 @@
           for (const u of mine) {
             const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
             const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
-            const bar = el("div", { class: `bar ${kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px`, title: tk ? label : "Drag an end to stretch it over more shots and joins" },
+            const bar = el("div", { class: `bar ${kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and joins" },
               ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
             bar.onclick = () => select("use", u.id);
             row.append(bar);
@@ -1333,9 +1347,52 @@
     $("#bShy").disabled = !nShy && !lay.hideShy;
     drawStates();
   }
-  // ---- a lane's height (full, thin, folded) in this browser; shy rows per film in this browser. While a card is
-  // dragged from the list, its lane opens to thin rows and its row shows, so where it lands can be seen
-  const laneMode = (kind) => { const m = lay.lanes[kind] || "full"; return m === "fold" && dragCard && (cardOf(dragCard) || {}).kind === kind ? "thin" : m; };
+  // ---- the ruler: film time across each shot and flow at its own scale (a short block is drawn wider than its time),
+  // labelled as often as there is room; a cut takes no time, so over its gap the ruler shows a break. A click or a drag
+  // anywhere on it, or on the timeline's empty space, puts the marker there
+  const onTime = (i) => i.kind === "shot" || i.sh.join.kind === "flow";
+  const lenOf = (i) => onScreen(i.kind === "shot" ? i.sh : i.sh.join);
+  const clockOf = (t, tenth) => {   // 12s, 2.5s, 1:05; a shot's start to a tenth of a second
+    const r = tenth ? Math.round(t * 10) / 10 : Math.round(t * 100) / 100, m = Math.floor(r / 60), sec = Math.round((r - 60 * m) * 100) / 100;
+    const ss = Number.isInteger(sec) ? String(sec) : String(sec);
+    return m ? `${m}:${sec < 10 ? "0" : ""}${ss}` : `${ss}s`; };
+  function drawRuler(L, ruler) {
+    const STEPS = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
+    const items = L.items.filter(onTime);
+    for (const it of items) {
+      const n = lenOf(it), w = Math.max(1, it.w - 2), pps = w / Math.max(1 / FPS, n / FPS), t0 = it.at / FPS, t1 = (it.at + n) / FPS;
+      const step = STEPS.find((v) => v * pps >= 56) || 600, sub = step * pps / 5 >= 7 ? step / 5 : step * pps / 2 >= 7 ? step / 2 : step;
+      const xOf = (t) => it.x + (t - t0) * pps, skipA = it.kind === "shot" ? (it.dW || 0) + 34 : 26;
+      if (it.kind === "shot") ruler.append(el("i", { class: "maj", style: `left:${it.x}px`, text: clockOf(t0, true) }));
+      for (let k = Math.ceil((t0 + 1e-6) / sub); k * sub < t1 - 1e-6; k++) {
+        const t = k * sub, x = xOf(t), major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
+        const room = x - it.x >= skipA && it.x + w - x >= 26;
+        ruler.append(el("i", { class: major ? "mid" : "min", style: `left:${x}px` }, major && room ? clockOf(t) : null));
+      }
+    }
+    for (const it of L.items) if (it.kind === "join" && it.sh.join.kind === "cut" && it.w > 8) ruler.append(el("b", { class: "brk", style: `left:${it.x + it.w / 2 - 5}px`, title: "A cut: no time passes here" }));
+    ruler.title = "Click or drag to move the marker";
+    ruler.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault(); ruler.setPointerCapture(e.pointerId); player.pause(); seekX(L, tlX(e));
+      ruler.onpointermove = (m) => seekX(L, tlX(m));
+      ruler.onpointerup = () => { ruler.onpointermove = ruler.onpointerup = null; };
+    };
+  }
+  function seekX(L, x) {   // the film's frame at x on the timeline: inside a shot or flow, its own frame; in a gap, the next block's first
+    const items = (L || lastL).items.filter(onTime);
+    if (!items.length) return;
+    let F = null;
+    for (const it of items) {
+      if (x < it.x) { F = it.at; break; }
+      if (x < it.x + it.w - 2) { F = it.at + Math.round((x - it.x) / Math.max(1, it.w - 2) * (lenOf(it) - 1)); break; }
+    }
+    if (F == null) { const z = items[items.length - 1]; F = z.at + lenOf(z) - 1; }
+    player.seek(F);
+  }
+  // ---- a lane open or folded to one line (a click on its name), in this browser; shy rows per film in this browser.
+  // While a card is dragged from the list, its lane opens and its row shows, so where it lands can be seen
+  const laneMode = (kind) => (lay.lanes[kind] === "fold" && !(dragCard && (cardOf(dragCard) || {}).kind === kind) ? "fold" : "open");
   let shy = new Set(), shyFor = null;
   function loadShy() { shyFor = P.id; try { shy = new Set(JSON.parse(localStorage.getItem("h3sb.shy." + P.id)) || []); } catch (e) { shy = new Set(); } }
   function setShy(id, on) { if (on) shy.add(id); else shy.delete(id); localStorage.setItem("h3sb.shy." + P.id, JSON.stringify([...shy])); drawTimeline(); }
@@ -1346,10 +1403,7 @@
     b.innerHTML = EYE + (on ? '<path d="M2.5 13.5l11-11" stroke="currentColor" stroke-width="1.4"/>' : "") + "</svg>";
     return b;
   }
-  function heights(kind, now) {
-    return el("span", { class: "hts" }, ...[["full", 9, "Full rows"], ["thin", 5, "Thin rows: one line a card"], ["fold", 2, "Fold the lane to one line"]].map(([m, h, t]) =>
-      el("button", { class: now === m ? "on" : "", title: t, onclick: () => { if (m === "full") delete lay.lanes[kind]; else lay.lanes[kind] = m; keepLay(); drawTimeline(); } }, el("i", { style: `height:${h}px` }))));
-  }
+
   // ---- a video that runs along its bar: how much of it the bar uses, drawn on the bar. The used stretch is solid,
   // past the video's end the bar is hatched (each shot is handed its last frame there), and a selected stretch longer
   // than the bar goes on past its end, faint. The part of the video the card uses is the strip's two handles
@@ -1942,10 +1996,12 @@
       box.append(more);
       return;
     }
-    const c = sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
+    const inLib = sel.type === "lib";
+    const c = inLib ? (lib[one] || { cards: [] }).cards[0] : sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
     if (!c) return;
     const kindName = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" }[c.kind];
-    box.append(el("h3", { text: c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
+    box.append(el("h3", { text: inLib ? `${kindName}, in the library` : c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
+    if (inLib) box.append(el("div", { class: "dim sm", text: "Changes here are kept in the library, not in this film." }));
     if (sel.type === "use") {
       const u = P.uses.find((x) => x.id === one);
       box.append(el("div", { class: "row", style: "margin:6px 0" }, el("button", { text: "Take it off these shots", onclick: removeSelected })));
@@ -1956,12 +2012,28 @@
     }
     const nm = field(c, "name", "input", { type: "text", live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
     nm.onblur = () => {
-      const taken = (n) => !n || n.length < 2 || RESERVED.has(n) || P.cards.some((x) => x !== c && x.name === n && (x.of || null) === (c.of || null));
+      const taken = (n) => !n || n.length < 2 || RESERVED.has(n) || (inLib ? Object.values(lib).some((e) => e.cards[0] !== c && e.kind === c.kind && e.cards[0].name === n) : P.cards.some((x) => x !== c && x.name === n && (x.of || null) === (c.of || null)));
       if (!taken(c.name)) return;
       let k = 2, base = c.name.length < 2 ? c.kind : c.name; while (taken(base + k)) k++;   // "look" becomes "look2"
       c.name = base + k; changed(); draw();
     };
     box.append(el("div", { class: "lab", text: "Name (one word" + (isWords(c) || isLora(c) ? ")" : "; write it in a shot's words to mean this " + (c.kind === "person" ? "character" : c.kind === "sound" ? "sound" : c.kind) + ")") }), nm);
+    {   // its colour on this page: the list, its bars, its name in the words
+      const own = c.color || null, pick = el("input", { type: "color", class: "colpick", value: colOf(c) || kindHex(c.kind), title: "Pick its colour on this page" });
+      let live = false;
+      pick.oninput = () => { if (!live) { snap(); live = true; } c.color = pick.value; drawBin(); drawTimeline(); };
+      pick.onchange = () => { live = false; changed(); draw(); };
+      box.append(el("div", { class: "row sm", style: "margin-top:6px;gap:6px" }, el("span", { class: "dim", text: "Colour" }), pick,
+        own ? el("button", { text: "Its kind's colour", onclick: () => edit(() => { delete c.color; }) }) : c.of && colOf(c) ? el("span", { class: "dim", text: "(its card's)" }) : null));
+    }
+    if (isWords(c) || isLora(c) || isFile(c)) {   // a picture for the list only
+      box.append(el("div", { class: "lab", text: "Thumbnail" }));
+      if (c.thumb) box.append(el("div", { class: "pics" }, el("div", { class: "p" }, el("img", { src: picURL(c.thumb, 240), title: "Another picture", onclick: () => pickFiles(c, "thumb") }),
+        el("button", { text: "✕", title: "Take the thumbnail off", onclick: () => edit(() => { delete c.thumb; }) }))));
+      else box.append(el("div", { class: "row", style: "gap:6px" }, el("button", { text: "+ thumbnail", onclick: () => pickFiles(c, "thumb") }),
+        el("button", { text: "From Comfy's folders", onclick: () => fromComfy("picture", false, (got) => applyFiles(c, "thumb", got)) })));
+      box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Pick a picture to show for this card in the list. H3 is never sent it." }));
+    }
     if (isLora(c)) box.append(loraPanel(c));
     else if (isWords(c)) {
       const [lab, ph] = { look: ["The words it adds to every shot it is on", "cold blue light, wet boards, handheld"],
@@ -2010,7 +2082,7 @@
       if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
       if (c.kind === "place") {
         box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
-        box.append(...drawRow(c));
+        if (!inLib) box.append(...drawRow(c));
       }
       if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
@@ -2027,9 +2099,11 @@
         box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Provide a clear 4-6 second voice sample starting and ending on a pause." }));
         box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "Describe their voice: a hoarse voice with a Scottish accent" }));
       }
-      if (!c.of) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
+      if (!c.of && !inLib) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
     }
-    box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } }),
+    if (inLib) box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { class: "go", text: "Add to this film", onclick: () => loadFromLib(lib[sel.ids[0]]) }),
+      el("button", { text: "Remove from the library", onclick: async () => { if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } })));
+    else box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } }),
       el("button", { text: "Save to library", title: c.of ? `Saves ${cardOf(c.of).name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) })));
   }
   // a block's own settings: empty = the film's. Filled in once the box's own lists are in
@@ -2357,7 +2431,7 @@
         el("div", { class: "lab", text: "Set how much of it reaches the picture, the sound and the words: 1 leaves it as it is, 0 keeps it off" }),
         el("div", { class: "row sm" }, ...sides.flatMap(([k, i]) => [k, i])),
         el("div", { class: "lab", text: "Type which of H3's blocks it goes onto (0-24, or 0-9,40-49), or leave it empty for all" }), bl,
-        el("div", { class: "lab", text: "Pick a card for it to go with, to have it on wherever that card is seen" }), go);
+        sel.type === "lib" ? null : el("div", { class: "lab", text: "Pick a card for it to go with, to have it on wherever that card is seen" }), sel.type === "lib" ? null : go);
       if (sided) bl.title = "A LoRA with a picture, sound or words number goes on whole";
       if (oneLine(c.blocks)) for (const [, i] of sides) i.title = "A LoRA cut by blocks goes on with all of it on every side";
     });
@@ -2563,11 +2637,11 @@
   const kindOf = (what) => (what === "voice" || what === "sound" ? "sound" : what === "video" || what === "clip" ? "video" : "picture");
   async function applyFiles(c, what, got) {   // files now in Comfy's input folder, put on the card
     const info = got.length && (what === "sound" || what === "video") ? await probe({ kind: c.kind, file: got[0] }) : null;
-    if (got.length) edit(() => { if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
+    if (got.length) edit(() => { if (what === "thumb") c.thumb = got[0]; else if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
   }
   function pickFiles(c, what) {
     const inp = $("#file"); inp.value = "";
-    const single = ["voice", "sound", "video", "picture"].includes(what);
+    const single = ["voice", "sound", "video", "picture", "thumb"].includes(what);
     inp.accept = what === "voice" || what === "sound" ? "audio/*,video/*" : what === "video" || what === "clip" ? "video/*" : "image/*"; inp.multiple = !single;
     inp.onchange = async () => {
       const got = [];
@@ -3058,12 +3132,14 @@ void main() {
       show(v, prog_, r, lp, k, caption, onUse) {
         if (!cv && !setup()) { v.textContent = "This browser can't draw the film (no WebGL)."; return; }
         segs = prog_; range = r; loop = lp; cap = caption;
+        if (ui.loop) ui.loop.classList.toggle("on", !!lp);
         if (box !== v || !cv.isConnected) {
           box = v; v.textContent = ""; lastSize = "";
           const bar = el("input", { type: "range", min: 0, max: 1, step: 1, class: "scrub" });
           bar.oninput = () => { bar.dragging = true; pause(); seek(+bar.value); }; bar.onchange = () => { bar.dragging = false; };
           ui = { bar, play: el("button", { class: "pp", text: "▶", onclick: () => (playing ? pause() : play()) }), time: el("span", { class: "tm" }), ct: el("span", { class: "ct" }) };
-          v.append(cv, el("div", { class: "cap" }, ui.play, bar, ui.time, ui.ct, el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => onUse && onUse() })));
+          ui.loop = el("button", { class: "pp loopbtn", text: "⟲", title: "Play round and round", onclick: () => { lay.playLoop = !(lay.playLoop !== false); keepLay(); loop = lay.playLoop; ui.loop.classList.toggle("on", loop); } });
+          v.append(cv, el("div", { class: "cap" }, ui.play, ui.loop, bar, ui.time, ui.ct, el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => onUse && onUse() })));
           for (const p of pool) if (!p.v.isConnected) v.append(p.v);
         }
         if (k !== key) { key = k; playing = false; fNow = r[0]; }
@@ -3071,7 +3147,7 @@ void main() {
         if (!raf) raf = requestAnimationFrame(frame);
       },
       toggle() { if (!box || !box.isConnected) return false; playing ? pause() : play(); return true; },
-      play() { play(); }, seek, frameNow: () => Math.floor(now()), range: () => range.slice(),
+      play() { play(); }, pause() { if (playing) pause(); }, seek, frameNow: () => Math.floor(now()), range: () => range.slice(),
       // the frame on screen at its full size, as a png: what the shader draws, at the clip's own size
       async grab() {
         const p = pool.find((x) => x.seg && x.ready && x.v.videoWidth), F = Math.floor(now()), act = segs.filter((g) => F >= g.at && F < g.at + g.out).slice(0, 2);
@@ -3110,7 +3186,7 @@ void main() {
     const v = $("#view");
     if (!P.shots.length) { v.textContent = ""; v.append(el("div", { id: "ghost" }, el("div", { text: "An empty film. Add a shot on the timeline below." }))); return; }
     const prog = filmProgram();
-    player.show(v, prog, [0, Math.max(1, screenAt().end)], !!P.loop, "film", (F) => captionAt(prog, F), () => useFrame());
+    player.show(v, prog, [0, Math.max(1, screenAt().end)], lay.playLoop !== false, "film", (F) => captionAt(prog, F), () => useFrame());
   }
 
   // the frame on screen in the viewer, as a picture: on a card, or the first frame of the shot after the one shown
@@ -3765,7 +3841,8 @@ void main() {
   watchQueue();
   $("#pname").onfocus = () => snap();
   $("#pname").oninput = (e) => { P.name = e.target.value; save(); };
-  $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); } };
+  $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); seekX(null, tlX(e)); } };
+  $("#lanes").onpointerdown = (e) => { if (!e.target.closest(".bar")) seekX(null, tlX(e)); };
   $("#tlscroll").addEventListener("wheel", (e) => {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
     e.preventDefault();
