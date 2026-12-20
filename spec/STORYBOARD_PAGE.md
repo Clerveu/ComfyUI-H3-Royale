@@ -823,5 +823,7 @@ In this order:
   resize, fold and are kept per browser; lanes in three heights with shy rows; anything set on a block shows on it, with
   Put back. Then the left panel as two tabs (In this film with + New and a search; Library, searched, loaded by a click
   or a drag onto a shot) and a card made from any file dropped off a block.
+  Then the film in the details panel when nothing is selected: the whole film and the settings as folding sections
+  (the Whole film window, the Settings page and their top-bar buttons gone), each row marked with its bucket.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.

@@ -265,16 +265,13 @@
   .dlg textarea { min-height:300px; font:12px/1.4 ui-monospace, Consolas, monospace; }
   .plist .it { display:flex; align-items:center; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line); }
   .plist .it .grow { cursor:pointer; }
-  #setpage { position:fixed; inset:0; background:var(--bg); z-index:15; display:none; flex-direction:column; }
-  #setpage.open { display:flex; }
-  #sethead { display:flex; align-items:center; gap:8px; padding:8px 14px; border-bottom:1px solid var(--line); }
-  /* the columns sit in a box of their own height inside the one that scrolls: given a set height they would run off to the right */
-  #setscroll { flex:1; min-height:0; overflow-y:auto; }
-  #setbody { padding:6px 18px 30px; columns:2 420px; column-gap:34px; }
-  .sgrp { break-inside:avoid; margin-bottom:14px; }
-  .sgrp h4 { margin:12px 0 6px; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); font-weight:400; }
-  .f { display:flex; align-items:center; gap:8px; margin:4px 0; }
-  .f > label { width:170px; flex:none; color:var(--dim); font-size:13px; }
+  /* the film's panel: sections that fold, each row its label over its control */
+  .fsec { border-top:1px solid var(--line); margin-top:10px; }
+  .fsh { display:flex; align-items:center; gap:2px; padding:7px 0 3px; cursor:pointer; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+  .fsh .tw { width:12px; letter-spacing:0; } .fsh:hover { color:var(--text); }
+  .fsb { padding-bottom:6px; }
+  .f { display:flex; flex-direction:column; align-items:stretch; gap:3px; margin:8px 0; }
+  .f > label { color:var(--dim); font-size:12px; }
   .f > .c { flex:1; min-width:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
   .f .c > select, .f .c > input[type=text], .f .c > textarea { flex:1; min-width:0; }
   .f input[type=number] { width:96px; }
@@ -289,8 +286,6 @@
     <b>Storyboard</b>
     <input id="pname" type="text" title="This film's name">
     <button id="bProjects">Films</button>
-    <button id="bScene" title="What is true of the whole film: what it is, its spoken language, and the prompt's layout">Whole film</button>
-    <button id="bSettings" title="Model, size, steps and everything else this film is made with">Settings</button>
     <button id="bText" title="This film as storyboard text">Text</button>
     <a href="/h3royale" target="_blank" class="sm">Results</a>
     <span id="status" class="dim sm"></span>
@@ -318,11 +313,6 @@
       <div id="lanes"></div>
     </div></div></div>
   </div>
-</div>
-<div id="setpage">
-  <div id="sethead"><button id="bSetBack">← Back to the film</button><b>This film's settings</b><span style="flex:1"></span>
-    <span class="dim sm">Saved settings:</span><select id="tplSel"></select><button id="tplLoad">Load</button><button id="tplSave">Save as…</button><button id="tplDel">Delete</button></div>
-  <div id="setscroll"><div id="setbody"></div></div>
 </div>
 <div class="veil" id="veil"><div class="dlg" id="dlg"></div></div>
 <div class="veil" id="veil2" style="z-index:30"><div class="dlg" id="dlg2" style="width:min(460px, 92vw)"></div></div>

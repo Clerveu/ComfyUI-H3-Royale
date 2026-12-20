@@ -1298,11 +1298,11 @@
         lane.append(row);
         hlane.append(el("div", { class: row.className }, eyeBtn(id), el("span", { class: "nm", text: name, title: name, onclick: onName })));
       };
-      for (const l of film) addRow("film:" + l.file, `${loraShort(l.file)} · the film's`, () => $("#bSettings").click(), (row, tk) => {   // the film's own LoRAs: on every block, set in the film's settings
+      for (const l of film) addRow("film:" + l.file, `${loraShort(l.file)} · the film's`, () => openFilm("loras"), (row, tk) => {   // the film's own LoRAs: on every block, set in the film's settings
         const a = L.items[0], z = L.items[L.items.length - 1];
-        const bar = el("div", { class: "bar lora film" + (tk ? " tick" : ""), style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to open the film's settings" },
+        const bar = el("div", { class: "bar lora film" + (tk ? " tick" : ""), style: `left:0;width:${L.width - 2}px`, title: "The film's own LoRA: click to see it in the film's settings" },
           tk ? null : `${loraShort(l.file)} ${+l.strength} · the film's`);
-        bar.onclick = () => $("#bSettings").click();
+        bar.onclick = () => openFilm("loras");
         if (!tk) ovr(bar, l.file, a, z);
         row.append(bar);
       });
@@ -1886,13 +1886,11 @@
     }
   }
   function drawInspector() {
-    const box = $("#insp"); box.textContent = "";
+    const box = $("#insp");
+    if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
+    box.textContent = "";
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
-    if (!sel.type) {
-      box.append(el("h3", { text: P.shots.length ? "Nothing selected" : "A new film" }),
-        el("p", { class: "dim", text: P.shots.length ? "Click a shot, a join or a card." : "Start with “+ shot” on the timeline below and say what happens in it." }));
-      return;
-    }
+    if (!sel.type) { filmPanel(box); return; }
     if (sel.type === "shot" && !one) {
       box.append(el("h3", { text: `${sel.ids.length} shots` }), el("p", { class: "dim", text: "Drag a card onto one of them to put it on all of them. Delete removes them." }));
       return;
@@ -3571,26 +3569,44 @@ void main() {
       takes.length && missing.length ? el("div", { class: "sm warn", text: `No take yet: ${listed(missing)}.` }) : null,
       el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
   }
+  let tplCache = null;   // the saved settings, read once and again after a change
   async function templates() {
-    try { const r = await fetch(`/api/userdata/${TPL_FILE}`, { cache: "no-store" }); return r.ok ? (await r.json()).templates || {} : {}; } catch (e) { return {}; }
+    if (tplCache) return tplCache;
+    try { const r = await fetch(`/api/userdata/${TPL_FILE}`, { cache: "no-store" }); return (tplCache = r.ok ? (await r.json()).templates || {} : {}); } catch (e) { return {}; }
   }
-  async function sceneDialog() {
-    const tpl = await templates(), names = Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim());
+  function wholeFilm(box) {   // what is true of the whole film: what it is, its spoken language, the prompt's layout
     const one = (key, attrs) => { const i = el("input", Object.assign({ type: "text" }, attrs)); i.value = P[key] || ""; i.onfocus = () => snap(); i.oninput = () => { P[key] = i.value; changed(); }; return i; };
-    const ta = el("textarea", { style: "min-height:260px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
+    const ta = el("textarea", { style: "min-height:200px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
     ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
-    const pick = el("select", {}, el("option", { value: "", text: "Start from a saved prompt…" }), ...names.map((n) => el("option", { value: n, text: n })));
-    pick.onchange = async () => { const n = pick.value; pick.value = ""; if (n && (!ta.value.trim() || await ask("Replace the layout with the saved one?", { yes: "Replace" }))) { snap(); ta.value = P.scene = tpl[n].prompt; changed(); } };
-    const own = el("details", {}, el("summary", { text: "Write the layout yourself" }),
+    const pick = el("select", {}, el("option", { value: "", text: "Start from a saved prompt…" }));
+    templates().then((tpl) => { for (const n of Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim())) pick.append(el("option", { value: n, text: n })); pick.style.display = pick.options.length > 1 ? "" : "none"; });
+    pick.onchange = async () => { const n = pick.value, tpl = await templates(); pick.value = ""; if (n && tpl[n] && (!ta.value.trim() || await ask("Replace the layout with the saved one?", { yes: "Replace" }))) { snap(); ta.value = P.scene = tpl[n].prompt; changed(); } };
+    const own = el("details", { "data-tier": 3 }, el("summary", { text: "Write the layout yourself" }),
       el("p", { class: "dim sm", text: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." }),
-      ta, el("div", { class: "row", style: "margin-top:8px" }, el("button", { text: "Start from the page's layout", onclick: () => { snap(); ta.value = P.scene = layoutText(); changed(); } }), names.length ? pick : null,
+      ta, el("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap" }, el("button", { text: "Start from the page's layout", onclick: () => { snap(); ta.value = P.scene = layoutText(); changed(); } }), pick,
         el("span", { class: "grow" }), el("button", { text: "Empty it", onclick: () => { snap(); ta.value = P.scene = ""; changed(); } })));
-    own.open = !!(P.scene || "").trim();
-    dialog(el("h2", { text: "The whole film" }),
-      el("div", { class: "lab", text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night." }),
-      el("div", { class: "lab", text: "Spoken lines are in" }), one("language", { style: "width:160px" }),
-      el("p", { class: "dim sm", style: "margin-top:10px", text: "After a spoken line the page adds “She stops talking.”, in a shot where only one person speaks. If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
-      own, el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Done", onclick: closeDialog })));
+    own.open = !!(P.scene || "").trim();   // anything set always shows
+    box.append(el("div", { class: "lab", "data-tier": 1, text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night.", "data-tier": 1 }),
+      el("div", { class: "lab", "data-tier": 1, text: "Spoken lines are in" }), one("language", { style: "width:160px", "data-tier": 1 }),
+      el("p", { class: "dim sm", style: "margin-top:8px", text: "After a spoken line the page adds “She stops talking.”, in a shot where only one person speaks. If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
+      own);
+  }
+  // with nothing selected, the panel is the film: the whole film, then its settings, each section folding
+  let filmBadFor = null;
+  function filmPanel(box) {
+    box.append(el("h3", { text: "This film" }), el("div", { class: "dim sm", text: P.shots.length ? "Click a shot, a join or a card to see it here." : "Start with “+ shot” on the timeline below and say what happens in it." }));
+    box.append(fsec("whole", "The whole film", 1, wholeFilm));
+    const sets = el("div", { class: "setbody" }); box.append(sets);
+    drawSettings(sets).then(() => { if (scrollKeep != null && $("#insp").contains(sets)) { $("#insp").scrollTop = scrollKeep; scrollKeep = null; } }, () => { scrollKeep = null; });
+    if (filmBadFor !== P.id && P.shots.length) { filmBadFor = P.id; checkFilm().then((b) => { filmBad = b; if (b) redrawSettings(); }); }
+  }
+  let scrollKeep = null;
+  function openFilm(section) {   // the film's panel, at one of its sections
+    sel = { type: null, ids: [] };
+    if (lay.insp) lay.insp = false;
+    if (section) lay.fsec = Object.assign({}, lay.fsec, { [section]: true });
+    keepLay(); applyLay(); draw();
+    if (section) setTimeout(() => { const e = $(`#insp .fsec[data-sec="${section}"]`); if (e) e.scrollIntoView({ block: "start" }); }, 150);
   }
   function textDialog() {
     const C = compile(), ta = el("textarea", {});
@@ -3764,18 +3780,39 @@ void main() {
     try { const r = await post("/h3royale/sb/check", { settings: runSettings(), prompt: C.prompt, storyboard: C.storyboard, media: C.media }); return r.error ? r.error.replace(/^(arm 0 \(baseline\)|the node's own settings): /, "") : null; }
     catch (e) { return null; }
   }
-  async function drawSettings() {
-    const pn = await panelInfo(), S = P.settings, body = $("#setbody"); body.textContent = "";
+  // which bucket of the settings inventory each row is in (1 everyone, 2 advanced, 3 expert, 4 the box's own route to
+  // something the page does its own way); marked on the row for the toolsets to come, nothing more yet
+  const TIER = { model: 1, aspect_ratio: 1, megapixels: 1, resolution: 1, model_kind: 2, steps: 2, loras: 2, sound: 2, volume: 2,
+                 pins: 4, place: 4, place_prompt: 4, place_seed: 4, more_places: 4, ref_file: 4, audio: 4, source_file: 4, audio_2: 4, source: 4, lock: 4 };
+  const OPEN0 = { whole: true, every: true, size: true };   // the sections open the first time
+  const secOpen = (id) => (lay.fsec && id in lay.fsec ? lay.fsec[id] : !!OPEN0[id]);
+  function fsec(id, title, tier, fill) {   // a section of the film's panel: its heading folds it, kept in this browser
+    const open = secOpen(id), body = el("div", { class: "fsb" });
+    const h = el("div", { class: "fsh" + (open ? "" : " shut") }, el("span", { class: "tw", text: open ? "▾" : "▸" }), el("span", { text: title }));
+    h.onclick = () => { lay.fsec = Object.assign({}, lay.fsec, { [id]: !secOpen(id) }); keepLay(); drawInspector(); };
+    if (open) fill(body);
+    return el("div", { class: "fsec", "data-sec": id, "data-tier": tier }, h, open ? body : null);
+  }
+  const redrawSettings = () => { if (!sel.type) drawInspector(); };
+  async function drawSettings(body) {
+    const pn = await panelInfo(), S = P.settings, tpl = await templates();
+    if (!body.isConnected) return;
     // a change a run would refuse is taken back, with the run's own words; one made while the film is already
     // refused stands (it may be the way out)
     const set = async (k, v, redraw) => {
       if (S !== P.settings) return;   // from a settings page drawn before an undo (its input fires as it goes)
       const was = filmBad, seq = ++checkSeq; snap(); S[k] = v; changed(); setNote = "";
       const now = await checkFilm(); if (seq !== checkSeq) return;
-      if (now && !was) { undoOne(); setNote = "Not done: " + now; drawSettings(); return; }
-      filmBad = now; if (redraw || !!now !== !!was || REDRAW.has(k)) drawSettings();
+      if (now && !was) { undoOne(); setNote = "Not done: " + now; redrawSettings(); return; }
+      filmBad = now; if (redraw || !!now !== !!was || REDRAW.has(k)) redrawSettings();
     };
-    if (setNote || filmBad) body.append(el("div", { class: "sm warn", style: "margin:0 0 10px", text: setNote || "A render refuses these settings: " + filmBad }));
+    if (setNote || filmBad) body.append(el("div", { class: "sm warn", style: "margin:6px 0", text: setNote || "A render refuses these settings: " + filmBad }));
+    {   // saved settings: load, save, delete
+      const ts = el("select", { style: "flex:1;min-width:0" }, ...Object.keys(tpl).map((n) => el("option", { value: n, text: n }))), none = !Object.keys(tpl).length;
+      body.append(el("div", { class: "f", "data-tier": 2 }, el("label", { text: "Saved settings" }), el("div", { class: "c" }, ts,
+        el("button", { text: "Load", disabled: none, onclick: () => tplLoad(ts.value) }), el("button", { text: "Save as…", onclick: () => tplSave(ts.value) }),
+        el("button", { text: "Delete", disabled: none, onclick: () => tplDel(ts.value) }))));
+    }
     const dials = (pn.dials || {})[S.sampler_name ?? (pn.fields.find((x) => x.key === "sampler_name") || {}).default] || {};
     const num = (v, f, on) => { const i = el("input", { type: "number", min: f.min, max: f.max, step: f.step || (f.t === "int" ? 1 : "any") }); i.value = v == null ? "" : v; i.onchange = () => on(i.value === "" ? "" : +i.value); return i; };
     const sel_ = (v, opts, on) => { const s = el("select", {}, ...[...new Set([...(opts || []), v])].filter((o) => o != null).map((o) => el("option", { value: o, text: o }))); s.value = v; s.onchange = () => on(s.value); return s; };
@@ -3785,7 +3822,8 @@ void main() {
     for (const [g, title] of pn.groups) {
       const fs = pn.fields.filter((f) => f.group === g && !HIDE.has(f.key) && shown(f));
       if (!fs.length) continue;
-      const box = el("div", { class: "sgrp" }, el("h4", { text: title }));
+      const tiers = fs.map((f) => TIER[f.key] || 3);
+      body.append(fsec(g, title, Math.min(...tiers), (box) => {
       for (const f of fs) {
         const v = S[f.key] === undefined ? f.default : S[f.key], c = el("div", { class: "c" });
         if (f.t === "combo") { const x = sel_(v, f.opts, (y) => set(f.key, y, true)); c.append(x);
@@ -3817,47 +3855,42 @@ void main() {
           c.append(el("button", { text: "+ LoRA", onclick: () => set(f.key, [...now(), JSON.parse(JSON.stringify(pn.lora_row))], true) }));
         }
         else c.append(jsonBox(f));
-        box.append(el("div", { class: "f", title: f.tip || "" }, el("label", { text: f.lab || f.key }), c));
+        box.append(el("div", { class: "f", title: f.tip || "", "data-tier": TIER[f.key] || 3 }, el("label", { text: f.lab || f.key }), c));
       }
       if (g === "long") {   // the film's own: what a new flow holds, and a way to give it to the ones there are
         const h = P.flowHold || 5, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
-        x.onchange = () => { snap(); P.flowHold = +x.value; changed(); drawSettings(); };
+        x.onchange = () => { snap(); P.flowHold = +x.value; changed(); redrawSettings(); };
         const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h || (+s.join.drop || 0) !== holdPatch(h).drop).length;
-        box.append(el("div", { class: "f", title: "How much of the shot on each side a flow holds. Every new flow starts with this; each flow can still have its own, under More." }, el("label", { text: "flows hold" }),
-          el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); drawSettings(); } }))));
+        box.append(el("div", { class: "f", "data-tier": 3, title: "How much of the shot on each side a flow holds. Every new flow starts with this; each flow can still have its own, under More." }, el("label", { text: "flows hold" }),
+          el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); redrawSettings(); } }))));
       }
-      body.append(box);
+      }));
     }
-    const tpl = await templates(), ts = $("#tplSel"); ts.textContent = "";
-    for (const n of Object.keys(tpl)) ts.append(el("option", { value: n, text: n }));
-    $("#tplLoad").disabled = $("#tplDel").disabled = !Object.keys(tpl).length;
   }
   async function writeTemplates(all) {
+    tplCache = null;
     await getJSON(`/api/userdata/${TPL_FILE}?overwrite=true`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templates: all }, null, 1) });
   }
-  $("#tplLoad").onclick = async () => {
-    const t = (await templates())[$("#tplSel").value]; if (!t) return;
-    snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); filmBad = await checkFilm(); drawSettings(); say(`Loaded “${$("#tplSel").value}”.`);
-  };
-  $("#tplSave").onclick = async () => {
-    const name = ((await ask("Save these settings as:", { value: $("#tplSel").value || P.name, yes: "Save" })) || "").trim(); if (!name) return;
+  async function tplLoad(name) {
+    const t = (await templates())[name]; if (!t) return;
+    snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); filmBad = await checkFilm(); draw(); say(`Loaded “${name}”.`);
+  }
+  async function tplSave(cur) {
+    const name = ((await ask("Save these settings as:", { value: cur || P.name, yes: "Save" })) || "").trim(); if (!name) return;
     const all = await templates();
     if (all[name] && !await ask(`Replace the saved settings called “${name}”?`, { yes: "Replace" })) return;
     all[name] = { settings: Object.assign({}, P.settings), prompt: P.scene || "", storyboard: compile().storyboard };
-    try { await writeTemplates(all); await drawSettings(); $("#tplSel").value = name; say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
-  };
-  $("#tplDel").onclick = async () => {
-    const name = $("#tplSel").value, all = await templates(); if (!all[name] || !await ask(`Delete the saved settings called “${name}”?`, { yes: "Delete" })) return;
+    try { await writeTemplates(all); redrawSettings(); say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
+  }
+  async function tplDel(name) {
+    const all = await templates(); if (!all[name] || !await ask(`Delete the saved settings called “${name}”?`, { yes: "Delete" })) return;
     delete all[name];
-    try { await writeTemplates(all); drawSettings(); } catch (e) { say("Couldn't delete: " + e.message, true); }
-  };
+    try { await writeTemplates(all); redrawSettings(); } catch (e) { say("Couldn't delete: " + e.message, true); }
+  }
 
   // ---------------------------------------------------------------- wiring
   $("#bProjects").onclick = projectsDialog;
-  $("#bScene").onclick = sceneDialog;
   $("#bText").onclick = textDialog;
-  $("#bSettings").onclick = async () => { $("#setpage").classList.add("open"); setNote = ""; filmBad = await checkFilm(); drawSettings(); };
-  $("#bSetBack").onclick = () => { $("#setpage").classList.remove("open"); draw(); };
   $("#bAll").onclick = () => render(null);
   $("#bFilm").onclick = () => { drawViewer(); player.seek(0); player.play(); };
   $("#bFinish").onclick = finishAll;
@@ -3897,7 +3930,7 @@ void main() {
   document.addEventListener("drop", (e) => {
     if (e.defaultPrevented) return;
     e.preventDefault();
-    if ($("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
+    if ($("#veil").classList.contains("open")) return;
     const files = [...(e.dataTransfer.files || [])];
     if (files.length) { filesToCards(files); return; }
     if (e.dataTransfer.getData("text/h3lib") || dragLib) libDropped(e);
@@ -3926,7 +3959,7 @@ void main() {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (e.key === "Escape") { if (askEnd) { askEnd(); return; } closeDialog(); if (typing) document.activeElement.blur(); return; }
     if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
-    if (typing || askEnd || $("#veil").classList.contains("open") || $("#setpage").classList.contains("open")) return;
+    if (typing || askEnd || $("#veil").classList.contains("open")) return;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
     else if (e.key === " ") { e.preventDefault(); player.toggle(); }
