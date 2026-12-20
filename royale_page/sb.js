@@ -2211,6 +2211,13 @@
     if (o.right) o.right.classList.add("cap", "r");
     return el("div", { class: "fld" + (o.cls ? " " + o.cls : ""), "data-tier": o.tier || null }, cap, o.right, control);
   }
+  // a box for one line of text, as tall as what is in it (or its placeholder) needs, so an instruction is never cut
+  // off; Enter leaves it. What is typed is used as one line wherever it goes
+  function lineBox(obj, key, placeholder, attrs) {
+    const t = field(obj, key, "textarea", Object.assign({ rows: 1, class: "one", placeholder }, attrs));
+    t.onkeydown = (e) => { if (e.key === "Enter") { e.preventDefault(); t.blur(); } };
+    return t;
+  }
   // a row: its name on the left, its control on the right. o.tip: on hovering the name
   function prow(label, control, o = {}) {
     return el("div", { class: "pr" + (o.cls ? " " + o.cls : ""), "data-tier": o.tier || null }, el("span", { class: "pl", text: label, title: o.tip || null }), el("div", { class: "pc" }, control));
@@ -2569,8 +2576,8 @@
         live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } });
       box.append(fld(isShot ? "What happens" : "Across the bridge", words, { cls: "words", right: svb,
         tip: "Coloured = understood: a card's name, a spoken line. Words in quotation marks after “says” are spoken; after a spoken line the page adds “She stops talking.” where only one person speaks. If no one should talk, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }), said);
-      if (lay.sentView) { box.append(el("div", { id: "sentpre", class: "svbox" })); setTimeout(fillSent, 0); }
       box.append(chips);
+      if (lay.sentView) { box.append(el("div", { id: "sentpre", class: "svbox" })); setTimeout(fillSent, 0); }
       box.append(part("Takes", takesRow(ref)));
       box.append(lenRow(b));
       {   // done to the take once it is rendered
@@ -2676,7 +2683,7 @@
         if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; }))] : [];
       box.append(part("On these shots", kids, { act: el("button", { text: "Take it off", onclick: removeSelected }) }), part("The card", []));
     }
-    const textBox = (key, ph, o = {}) => field(c, key, o.tag || "textarea", Object.assign({ placeholder: ph }, o.tag === "input" ? { type: "text", title: ph } : {}));   // a one-line box: the whole instruction on hovering it
+    const textBox = (key, ph, o = {}) => (o.tag === "input" ? lineBox(c, key, ph) : field(c, key, "textarea", { placeholder: ph }));
     const cf = (caption, control, o = {}) => fld(caption, control, Object.assign({ cls: "cf" }, o));
     if (isLora(c)) box.append(loraPanel(c));
     else if (isWords(c)) {
@@ -3211,7 +3218,7 @@
     } else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
       tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
     else if (u.use === "swap") {
-      const ofBox = field(u, "of", "input", { type: "text", placeholder: "Say who they replace: the man in the pirate hat", title: "Say who they replace: the man in the pirate hat" });
+      const ofBox = lineBox(u, "of", "Say who they replace: the man in the pirate hat");
       ofBox.onchange = () => draw();   // the remake-around tick needs it
       out.push(prow("Who goes in", who("no one yet")), fld("Who they replace", ofBox, { cls: "cf" }),
         ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
@@ -4224,7 +4231,7 @@ void main() {
       { force: written, tier: 3, tip: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." });
     own.classList.add("ownlayout", "fs");
     if (want === 2) { own.dataset.tier = 2; box.append(own); return; }   // basic: in the Advanced fold, as its sections are
-    box.append(fld("What this film is", one("about", { placeholder: "Optional. Say it in a sentence: A woman waits on a pier at night." }), { tip: "It opens every shot's prompt.", tier: 1 }),
+    box.append(fld("What this film is", lineBox(P, "about", "Optional. Say it in a sentence: A woman waits on a pier at night."), { tip: "It opens every shot's prompt.", tier: 1 }),
       prow("Language", one("language", {}), { tip: "The language spoken lines are in.", tier: 1 }));
     const fp = Object.entries(P.parts || {});
     if (fp.length) box.append(part("Changed in the whole film", fp.map(([pid, v]) => el("div", { class: "fs-line" },

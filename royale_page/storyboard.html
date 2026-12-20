@@ -26,7 +26,6 @@
   a { color:var(--accent); }
   .dim { color:var(--dim); } .sm { font-size:12px; } .bad { color:var(--bad); } .good { color:var(--good); }
   .row { display:flex; align-items:center; gap:6px; } .row > .grow { flex:1; min-width:0; }
-  .lab { font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); margin:12px 0 4px; }
 
   #app { display:grid; height:100vh; grid-template-rows:44px minmax(0, 1fr) auto; grid-template-columns:var(--binW, 230px) minmax(0, 1fr) var(--inspW, 330px); }
   /* panels: each resized by its edge, folded to a strip with its name down it, and kept that way in this browser */
@@ -133,7 +132,6 @@
   .hl mark.sp { background:#4f8dff38; box-shadow:0 0 0 1px #4f8dff66; }
   .hl mark.sp::before { content:attr(data-who); position:absolute; left:0; top:-9px; font-size:9px; line-height:10px; color:var(--accent); white-space:nowrap; }
   .hl mark.q { background:transparent; border-bottom:1px dotted var(--dim); }
-  .usebox { border:1px solid var(--line); border-radius:6px; padding:2px 9px 9px; margin:6px 0; } .usebox .warn { color:var(--warn); } .usebox textarea { min-height:60px; }
   .warn { color:var(--warn); }
   .said .warn { color:var(--warn); margin-top:5px; } .said > .dim { margin-top:5px; }
   .said .row { margin-top:5px; } .said select { padding:1px 4px; max-width:120px; } .said button { padding:1px 7px; }
@@ -155,7 +153,6 @@
   details > summary { cursor:pointer; color:var(--dim); margin-top:12px; }
   .blk .cutmark { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--warn); opacity:.85; pointer-events:none; }
   /* what a block is sent: each part tinted by where it came from */
-  .svbtn { padding:1px 7px; font-size:11px; }
   .svbox { margin-top:8px; }
   .sv { white-space:pre-wrap; font:12px/1.45 ui-monospace, Consolas, monospace; background:var(--deep); border:1px solid var(--line); border-radius:6px; padding:8px; max-height:55vh; overflow:auto; user-select:text; margin-top:4px; }
   .svmedia { white-space:pre-wrap; margin-top:4px; }
@@ -200,13 +197,14 @@
   .fld:focus-within > span.cap { color:var(--accent); }
   .fld > textarea, .fld > input, .fld > select { width:100%; display:block; }
   .fld textarea { min-height:60px; }
+  textarea.one { min-height:0 !important; field-sizing:content; resize:none; overflow:hidden; }   /* one line, as tall as its words or its placeholder need */
   /* a row: its name on the left, its control on the right */
   .pr { display:grid; grid-template-columns:var(--lw, 96px) minmax(0, 1fr); align-items:center; column-gap:8px; margin-top:6px; min-height:26px; }
   .pr > .pl { color:var(--dim); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } [title].pl, .st[title], summary[title] .st { cursor:help; }
   .pr > .pc { display:flex; align-items:center; gap:6px; min-width:0; flex-wrap:wrap; }
   .pr > .pc > select, .pr > .pc > input[type=text], .pr > .pc > input[type=range] { flex:1; min-width:0; }
   .pr > .pc > input[type=number] { width:84px; }
-  .pr.sl > .pc { flex-wrap:nowrap; }
+  .pr.sl > .pc { flex-wrap:nowrap; } .pr > .pc > .grow { flex:1; min-width:0; }
   .pv { min-width:44px; text-align:right; color:var(--dim); font-size:12px; font-variant-numeric:tabular-nums; white-space:nowrap; }
   .tk { display:flex; align-items:center; gap:7px; margin-top:6px; min-height:24px; cursor:pointer; } .tk input { margin:0; flex:none; } .tk > span { flex:1; min-width:0; }
   .tk:has(input:disabled) { opacity:.5; cursor:not-allowed; }
@@ -245,13 +243,12 @@
   input[type=range]:hover::-webkit-slider-thumb { transform:scale(1.25); } input[type=range]:disabled { opacity:.4; cursor:not-allowed; }
   /* windows: a heading with the way out, and a last row with what it does on the right */
   .dhead { display:flex; align-items:center; gap:8px; margin:-4px 0 10px; } .dhead h2 { flex:1; margin:0; font-size:16px; }
-  .dfoot { display:flex; align-items:center; gap:6px; margin-top:14px; flex-wrap:wrap; }
+  .dfoot { display:flex; align-items:center; gap:6px; margin-top:14px; flex-wrap:wrap; } .dfoot > .grow { flex:1; }
   @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
 
   /* ---------------- the shot and bridge panels */
   .ph .state { flex:none; }
   .seg.jseg { margin:4px 0 2px; }
-  .pr > .pc > .grow { flex:1; min-width:0; }
   /* the words: about five lines tall, the caption on the box's top edge over the tinting layer */
   #insp .fld.words .hl textarea { min-height:146px; }
   #insp .fld.words .hl textarea::placeholder { font-size:12.5px; line-height:1.75; }
@@ -287,7 +284,6 @@
   /* the Advanced fold, looking like the kit's sections */
   details.sec.adv { margin-top:18px; } details.sec.adv > summary { margin-top:0; } details.sec.adv > button, details.sec.adv > a { margin:10px 6px 0 0; }
   /* windows */
-  .dfoot > .grow { flex:1; }   /* the kit's last row: its main buttons on the right */
   .dlg .dnote { margin:0 0 6px; }
   .dlg textarea.partta { min-height:110px; }
   .dlg textarea.aswta { min-height:50vh; }
@@ -368,7 +364,6 @@
   #dlg:has(> .plist), #dlg:has(> .qlist) { width:min(560px, 92vw); }
   .plist .it .ib { opacity:0; transition:opacity .12s; } .plist .it:hover .ib, .plist .it .ib:focus-visible { opacity:1; }
   .dlg > .sec:first-of-type { margin-top:4px; }
-  .dfoot > .grow { flex:1; }
   .plist { max-height:min(62vh, 560px); overflow-y:auto; margin:0 -4px; padding:0 4px; }
   .dlg .fld textarea { min-height:90px; }
 
@@ -505,10 +500,6 @@
   .plist .it { display:flex; align-items:center; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line); }
   .plist .it .grow { cursor:pointer; }
   /* the film's panel: sections that fold, each row its label over its control */
-  .fsec { border-top:1px solid var(--line); margin-top:10px; }
-  .fsh { display:flex; align-items:center; gap:2px; padding:7px 0 3px; cursor:pointer; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
-  .fsh .tw { width:12px; letter-spacing:0; } .fsh:hover { color:var(--text); }
-  .fsb { padding-bottom:6px; }
   .f { display:flex; flex-direction:column; align-items:stretch; gap:3px; margin:8px 0; }
   .f > label { color:var(--dim); font-size:12px; }
   .f > .c { flex:1; min-width:0; display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
