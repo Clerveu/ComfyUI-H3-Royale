@@ -1372,12 +1372,14 @@
     }
     for (const it of L.items) if (it.kind === "join" && it.sh.join.kind === "cut" && it.w > 8) ruler.append(el("b", { class: "brk", style: `left:${it.x + it.w / 2 - 5}px`, title: "A cut: no time passes here" }));
     ruler.title = "Click or drag to move the marker";
-    ruler.onpointerdown = (e) => {
-      if (e.button) return;
-      e.preventDefault(); ruler.setPointerCapture(e.pointerId); player.pause(); seekX(L, tlX(e));
-      ruler.onpointermove = (m) => seekX(L, tlX(m));
-      ruler.onpointerup = () => { ruler.onpointermove = ruler.onpointerup = null; };
-    };
+    ruler.onpointerdown = (e) => scrubDrag(ruler, e);
+  }
+  function scrubDrag(on, e) {   // a press on the ruler or the timeline's empty space: the marker there, and after the pointer while it is held
+    if (e.button) return;
+    e.preventDefault(); on.setPointerCapture(e.pointerId); player.pause(); seekX(null, tlX(e));
+    let moved = false;
+    on.onpointermove = (m) => { if (!moved) { moved = true; player.scrubbing(true); } seekX(null, tlX(m)); };
+    on.onpointerup = on.onpointercancel = () => { on.onpointermove = on.onpointerup = on.onpointercancel = null; player.scrubbing(false); };
   }
   function seekX(L, x) {   // the film's frame at x on the timeline: inside a shot or flow, its own frame; in a gap, the next block's first
     const items = (L || lastL).items.filter(onTime);
@@ -3019,9 +3021,9 @@ void main() {
       for (let i = 0; i < 4; i++) { gl.uniform1i(gl.getUniformLocation(prog, "la" + i), 2 + i); gl.uniform1i(gl.getUniformLocation(prog, "lb" + i), 6 + i); }   // the LUTs: units 2-5, 6-9
       flt = !!(gl.getExtension("OES_texture_float") && gl.getExtension("OES_texture_float_linear"));
       black = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, 1, 1, 0, gl.RGB, gl.UNSIGNED_BYTE, new Uint8Array([0, 0, 0]));
-      for (let k = 0; k < 3; k++) {   // the clips: one showing, the next loading, a third for a dissolve
+      for (let k = 0; k < 6; k++) {   // the clips: what shows, the next, a dissolve's second, and the last ones used, kept loaded
         const v = el("video", { class: "clip", preload: "auto", playsinline: "" }); v.muted = true; v.preservesPitch = true;
-        const p = { v, tex: texOf(), src: "", seg: null, ready: false, gain: null };
+        const p = { v, tex: texOf(), src: "", seg: null, ready: false, gain: null, used: 0 };
         v.addEventListener("loadeddata", () => { p.ready = true; }); v.addEventListener("seeked", () => { p.drawn = false; });
         pool.push(p);
       }
@@ -3031,11 +3033,26 @@ void main() {
       if (!ctx) { try { ctx = new AudioContext(); for (const p of pool) { p.gain = ctx.createGain(); p.gain.gain.value = 0; ctx.createMediaElementSource(p.v).connect(p.gain).connect(ctx.destination); p.v.muted = false; } } catch (e) { ctx = null; } }
       if (ctx && ctx.state === "suspended") ctx.resume();
     }
-    function load(p, g) { if (p.src !== g.url) { p.src = g.url; p.ready = false; p.v.src = g.url; p.v.load(); } p.seg = g; }
-    function elFor(g, keep) {
-      let p = pool.find((x) => x.seg && x.seg.ref === g.ref && x.src === g.url) || pool.find((x) => x.src === g.url && !keep.has(x));
-      if (!p) p = pool.find((x) => !keep.has(x)); if (!p) return null;
-      load(p, g); keep.add(p); return p;
+    function load(p, g, url) { if (p.src !== url) { p.src = url; p.ready = false; p.hasTex = false; p.v.src = url; p.v.load(); } p.seg = g; }
+    // a clip's player: the one it is on, else one with its file loaded, else the one used longest ago
+    function elFor(g, keep, url = srcOf(g)) {
+      let p = pool.find((x) => x.seg && x.seg.ref === g.ref && x.src === url) || pool.find((x) => x.src === url && !keep.has(x));
+      if (!p) p = pool.filter((x) => !keep.has(x)).sort((a, b) => a.used - b.used)[0]; if (!p) return null;
+      load(p, g, url); keep.add(p); p.used = performance.now(); return p;
+    }
+    // ---- scrubbing: while the marker is dragged, each clip is shown from its scrubbing copy (every frame a keyframe,
+    // made by Comfy the first time, one at a time), so any frame is there at once; let go, and the clip itself
+    let scrub = false;
+    const pxReady = new Set(), pxTried = new Set(), pxQueue = [];
+    const pxOf = (url) => url.replace("/h3royale/sb/take/", "/h3royale/sb/proxy/").replace(/^\/h3royale\/sb\/rev\/(.*)$/, "/h3royale/sb/proxy/$1?rev=1");
+    const srcOf = (g) => (scrub && pxReady.has(pxOf(g.url)) ? pxOf(g.url) : g.url);
+    async function pxWarm() {   // the scrubbing copies asked for one after another, so they are made before they are needed
+      if (pxWarm.on) return; pxWarm.on = true;
+      while (pxQueue.length) {
+        const u = pxQueue.shift();
+        try { const r = await fetch(u, { headers: { Range: "bytes=0-0" } }); if (r.ok) pxReady.add(u); } catch (e) { /* the clip itself is scrubbed */ }
+      }
+      pxWarm.on = false;
     }
     function seekTo(p, t) { const v = p.v, d = v.duration || 1e9; t = Math.max(0, Math.min(d - 0.001, t)); if (Math.abs(v.currentTime - t) > 0.5 / FPS && !v.seeking) v.currentTime = t; }
     function sync(p, g, f) {   // its clip where the film is: playing at the block's speed, or held on its frame
@@ -3066,8 +3083,10 @@ void main() {
       gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
       if (!g) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
       if (!g.url) { const k = g.label + "|" + (g.b.text || ""); if (!phs.has(k)) { const t = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, placeholder(g)); phs.set(k, t); } gl.bindTexture(gl.TEXTURE_2D, phs.get(k)); return; }
-      if (!p || !p.ready || p.v.readyState < 2) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
-      gl.bindTexture(gl.TEXTURE_2D, p.tex); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p.v);
+      if (!p) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
+      gl.bindTexture(gl.TEXTURE_2D, p.tex);   // still finding a frame: its last one stays
+      if (p.ready && p.v.readyState >= 2 && !p.v.seeking) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p.v); p.hasTex = true; }
+      else if (!p.hasTex) gl.bindTexture(gl.TEXTURE_2D, black);
     }
     // a LUT as a texture: its blue slices laid out in a grid, each slice n x n with red across and green down
     function lutTex(file) {
@@ -3113,12 +3132,17 @@ void main() {
       let f = now();
       if (f >= range[1]) { if (playing && loop) { f0 = range[0]; t0 = performance.now(); f = range[0]; } else { if (playing) pause(); f = fNow = Math.max(range[0], range[1] - 1); } }
       const F = Math.floor(f), act = segs.filter((g) => F >= g.at && F < g.at + g.out).slice(0, 2);
-      const soon = segs.filter((g) => g.url && g.at > F && g.at - F < FPS * 1.5 && !act.includes(g)).slice(0, 3 - act.filter((g) => g.url).length);
-      const keep = new Set();
-      for (const g of act) if (g.url) { const p = elFor(g, keep); if (p) sync(p, g, f); }
-      for (const g of soon) { const p = elFor(g, keep); if (p) { if (!p.v.paused) p.v.pause(); seekTo(p, (clipFrame(g, 0) + 0.5) / FPS); if (p.gain) p.gain.gain.value = 0; } }
+      const k0 = segs.indexOf(act[0]);
+      const soon = (scrub ? [segs[k0 - 1], segs[k0 + 1]].filter((g) => g && g.url && !act.includes(g))   // scrubbing: the blocks either side
+        : segs.filter((g) => g.url && g.at > F && g.at - F < FPS * 1.5 && !act.includes(g))).slice(0, 3 - act.filter((g) => g.url).length);
+      const keep = new Set(), shown = [];
+      for (const g of act) if (g.url) { const p = elFor(g, keep); if (p) shown.push([p, g]); }
+      for (const g of soon) { const p = elFor(g, keep); if (p) { if (!p.v.paused) p.v.pause(); if (!scrub) seekTo(p, (clipFrame(g, 0) + 0.5) / FPS); if (p.gain) p.gain.gain.value = 0; } }
       for (const p of pool) if (!keep.has(p)) { if (!p.v.paused) p.v.pause(); p.seg = null; if (p.gain) p.gain.gain.value = 0; }
-      paint(F, act);
+      // the frame each clip has now is drawn before it is asked for the next (or a drag never shows one); a clip that
+      // has none of its own yet leaves the picture on screen as it is, instead of going black
+      if (shown.length === act.filter((g) => g.url).length && shown.every(([p]) => p.hasTex || (p.ready && p.v.readyState >= 2 && !p.v.seeking))) paint(F, act);
+      for (const [p, g] of shown) sync(p, g, f);
       if (ui.ct) { const t = typeof cap === "function" ? cap(F) : cap; if (ui.ct.textContent !== t) ui.ct.textContent = t; }
       if (ui.bar) { ui.bar.max = Math.max(range[0], range[1] - 1); ui.bar.min = range[0]; if (!ui.bar.dragging) ui.bar.value = F; ui.time.textContent = `${secs(F - range[0])} / ${secs(range[1] - range[0])}`; ui.play.textContent = playing ? "❚❚" : "▶"; }
       playhead(F);
@@ -3132,11 +3156,13 @@ void main() {
       show(v, prog_, r, lp, k, caption, onUse) {
         if (!cv && !setup()) { v.textContent = "This browser can't draw the film (no WebGL)."; return; }
         segs = prog_; range = r; loop = lp; cap = caption;
+        for (const g of segs) if (g.url && !pxTried.has(pxOf(g.url))) { pxTried.add(pxOf(g.url)); pxQueue.push(pxOf(g.url)); }
+        pxWarm();
         if (ui.loop) ui.loop.classList.toggle("on", !!lp);
         if (box !== v || !cv.isConnected) {
           box = v; v.textContent = ""; lastSize = "";
           const bar = el("input", { type: "range", min: 0, max: 1, step: 1, class: "scrub" });
-          bar.oninput = () => { bar.dragging = true; pause(); seek(+bar.value); }; bar.onchange = () => { bar.dragging = false; };
+          bar.oninput = () => { bar.dragging = true; scrub = true; pause(); seek(+bar.value); }; bar.onchange = () => { bar.dragging = false; scrub = false; };
           ui = { bar, play: el("button", { class: "pp", text: "▶", onclick: () => (playing ? pause() : play()) }), time: el("span", { class: "tm" }), ct: el("span", { class: "ct" }) };
           ui.loop = el("button", { class: "pp loopbtn", text: "⟲", title: "Play round and round", onclick: () => { lay.playLoop = !(lay.playLoop !== false); keepLay(); loop = lay.playLoop; ui.loop.classList.toggle("on", loop); } });
           v.append(cv, el("div", { class: "cap" }, ui.play, ui.loop, bar, ui.time, ui.ct, el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => onUse && onUse() })));
@@ -3147,7 +3173,7 @@ void main() {
         if (!raf) raf = requestAnimationFrame(frame);
       },
       toggle() { if (!box || !box.isConnected) return false; playing ? pause() : play(); return true; },
-      play() { play(); }, pause() { if (playing) pause(); }, seek, frameNow: () => Math.floor(now()), range: () => range.slice(),
+      play() { play(); }, pause() { if (playing) pause(); }, seek, scrubbing(on) { scrub = !!on; }, frameNow: () => Math.floor(now()), range: () => range.slice(),
       // the frame on screen at its full size, as a png: what the shader draws, at the clip's own size
       async grab() {
         const p = pool.find((x) => x.seg && x.ready && x.v.videoWidth), F = Math.floor(now()), act = segs.filter((g) => F >= g.at && F < g.at + g.out).slice(0, 2);
@@ -3841,8 +3867,8 @@ void main() {
   watchQueue();
   $("#pname").onfocus = () => snap();
   $("#pname").oninput = (e) => { P.name = e.target.value; save(); };
-  $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); seekX(null, tlX(e)); } };
-  $("#lanes").onpointerdown = (e) => { if (!e.target.closest(".bar")) seekX(null, tlX(e)); };
+  $("#track").onpointerdown = (e) => { if (e.target.id === "track") { sel = { type: null, ids: [] }; draw(); scrubDrag($("#track"), e); } };
+  $("#lanes").onpointerdown = (e) => { if (!e.target.closest(".bar")) scrubDrag($("#lanes"), e); };
   $("#tlscroll").addEventListener("wheel", (e) => {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
     e.preventDefault();

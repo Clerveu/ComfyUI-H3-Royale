@@ -18,6 +18,8 @@
                                       cache whatever the cache's size; answers {file}
   GET  /h3royale/sb/take/<project>/<file>    a clip kept that way
   GET  /h3royale/sb/rev/<project>/<file>     that clip backwards and silent, written the first time it is asked for
+  GET  /h3royale/sb/proxy/<project>/<file>   ?rev=1: a small silent copy of that clip (or of it backwards) with every
+                                      frame a keyframe, for scrubbing; written the first time, one at a time
   GET  /h3royale/sb/pic               ?file, rotate, mirror, crop, size, w: a picture as the media loader hands it to H3
   POST /h3royale/sb/drop              {project, files or all}: removes kept clips (a deleted take or project)
   GET  /h3royale/files?where=input|output&kind=picture|video|sound    the files of that kind anywhere in Comfy's
@@ -687,6 +689,37 @@ def register(routes):
                 return _fail("couldn't write the clip backwards", 500)
         return await _send_file(request, out)
 
+    proxy_lock = asyncio.Lock()   # one proxy written at a time: the Comfy machine may be rendering
+
+    @routes.get("/h3royale/sb/proxy/{project}/{file}")
+    async def sb_proxy(request):
+        """A kept clip (or its copy backwards, ?rev=1) at 360 lines, silent, every frame a keyframe, so any frame is
+        shown at once while scrubbing: <name>_px.mp4 / <name>_rev_px.mp4, written beside it the first time."""
+        name = request.match_info["file"]
+        if not SB_FILE.match(name) or name.endswith(("_rev.mp4", "_px.mp4")):
+            raise web.HTTPNotFound()
+        d = sb_dir(request.match_info["project"])
+        src = os.path.join(d, name[:-4] + ("_rev.mp4" if request.query.get("rev") else ".mp4"))
+        out = src[:-4] + "_px.mp4"
+        exe = shutil.which("ffmpeg")
+        if not os.path.isfile(src) or exe is None:
+            raise web.HTTPNotFound()
+        if not os.path.isfile(out):
+            async with proxy_lock:
+                if not os.path.isfile(out):
+                    tmp = out[:-4] + ".tmp.mp4"
+
+                    def make():
+                        r = subprocess.run([exe, "-v", "error", "-y", "-i", src, "-an", "-vf", "scale=-2:360", "-fps_mode", "passthrough",
+                                            "-c:v", "libx264", "-preset", "veryfast", "-tune", "fastdecode", "-crf", "26", "-g", "1",
+                                            "-pix_fmt", "yuv420p", "-movflags", "+faststart", tmp])
+                        if r.returncode == 0 and os.path.isfile(tmp):
+                            os.replace(tmp, out)
+                    await asyncio.get_running_loop().run_in_executor(None, make)
+            if not os.path.isfile(out):
+                return _fail("couldn't write the clip's scrubbing copy", 500)
+        return await _send_file(request, out)
+
     pics_made = {}
 
     @routes.get("/h3royale/sb/pic")
@@ -741,7 +774,7 @@ def register(routes):
             shutil.rmtree(d, ignore_errors=True)
         for name in b.get("files") or []:
             if isinstance(name, str) and SB_FILE.match(name):
-                for f in (name, name[:-4] + "_rev.mp4"):   # and its copy played backwards, if one was written
+                for f in (name, name[:-4] + "_rev.mp4", name[:-4] + "_px.mp4", name[:-4] + "_rev_px.mp4"):   # and its copies backwards and for scrubbing
                     try:
                         os.remove(os.path.join(d, f))
                     except OSError:
