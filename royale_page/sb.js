@@ -1222,6 +1222,11 @@
         b = el("div", { class: "blk" + (isSel ? " sel" : ""), "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px` },
           el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${marksOf(it.ref)}`, title: setsTitle(it.ref) }), el("div", { class: "w", text: it.sh.text || "" }),
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
+        {   // its words, length and dot only where it isn't crossing into or out of another shot
+          const nx = L.items.find((x) => x.kind === "shot" && x.i === it.i + 1), inW = disOf(it.sh) ? it.dW || 0 : 0;
+          const outW = nx && it.sh.join.kind === "cut" && disOf(nx.sh) ? nx.dW || 0 : 0;
+          if (inW || outW) { Object.assign(b.style, { paddingLeft: 7 + inW + "px", paddingRight: 7 + outW + "px" }); $(".dot", b).style.right = 5 + outW + "px"; }
+        }
         shotPointer(b, it);
         shotEdits(b, it);
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
@@ -1925,11 +1930,17 @@
   }
   function cutPointer(chip, it) {   // a cut: dragged sideways, a dissolve into the shot after, up to what both have to spare
     const B = P.shots[it.i + 1], d0 = disOf(B), dW = d0 / FPS * P.zoom;
-    if (d0) { chip.classList.add("dis"); Object.assign(chip.style, { left: it.x - dW + "px", width: Math.max(10, dW) + "px" }); chip.title = `A dissolve over ${d0} frames (${secs(d0)}). Drag sideways to change it`; }
+    if (d0) { chip.classList.add("dis"); Object.assign(chip.style, { left: it.x - dW + "px", width: Math.max(10, dW) + "px" }); chip.title = `A dissolve over ${d0} frames (${secs(d0)}). Click it, then drag sideways to change it`; }
     else chip.title = "A cut. Click to change it; drag sideways for a dissolve";
     const cx = d0 ? it.x - dW / 2 : it.x + 9;   // the band stays centred on the cut
+    const mine = () => sel.type === "join" && sel.ids.includes(it.ref);
+    if (d0 && mine()) chip.classList.add("sel");
     dragFrames(chip, { k: 2, get: () => disOf(B), set: (v) => { B.dis = v || null; }, click: (sh) => select("join", it.ref, sh),
       show: (v) => { const w = Math.max(10, v / FPS * P.zoom); Object.assign(chip.style, { left: cx - w / 2 + "px", width: w + "px" }); chip.classList.toggle("dis", !!v); say(v ? `dissolve over ${v} frames · ${secs(v)}` : "a cut"); } });
+    if (d0) {   // a dissolve lies over both shots' ends: a press on it selects it, and only once selected does a drag change it
+      const drag = chip.onpointerdown;
+      chip.onpointerdown = (e) => { if (e.button) return; if (mine()) { drag(e); return; } e.stopPropagation(); select("join", it.ref, e.shiftKey); };
+    }
   }
   function barPointer(bar, u, L) {
     for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
