@@ -162,7 +162,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      part shot 2: prompt = "..."             shot 2 is sent these words, as written
    The words are a JSON string. {names} and <Picture N> in them are put in as everywhere else; "" leaves the part
    out. A part is: def / keep / voice / voicedef / voicekeep / heard / move / media / mediakeep / sum / bed and a
-   card's name, task, nomusic.
+   card's name, task, nomusic. say:stop, say:lips, say:scene, say:quiet are the storyboard page's own sentences,
+   changed where it writes them; here they are only kept with the text.
 
 <Picture N> typed by hand always means picture_N; it is rewritten to the number H3 will know that picture by
 in each piece. A tag for a picture a piece doesn't have is reported in the plan and left alone.
@@ -1696,7 +1697,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used
-        my_parts = dict(sb["parts"].get("", {}), **sb["parts"].get(where, {}))
+        my_parts = {k: v for k, v in dict(sb["parts"].get("", {}), **sb["parts"].get(where, {})).items() if not k.startswith("say:")}   # say: the page's own, put in where it writes them
         marked, info = None, {}
         if view or my_parts:
             beats = ([still_words(page_marked[i] or beat, i == 0)] if page_marked and page_marked[i] != p["text"] else []) + [c_args[1]]

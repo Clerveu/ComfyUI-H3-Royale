@@ -731,12 +731,12 @@
         refs.push(jref(sh));
       }
     });
-    // the parts of what a block is sent changed by hand, as the storyboard has them (its section 5); the page's own
-    // sentences are changed where it writes them (sendable)
-    const nm = namesOf(refs), engine = (id) => !id.startsWith("say:");
-    for (const [id, v] of Object.entries(P.parts || {})) if (engine(id)) head.push(`part: ${id} = ${JSON.stringify(v)}`);
+    // the parts of what a block is sent changed by hand, as the storyboard has them (its section 5). The page's own
+    // sentences (say:) are changed where it writes them (sendable); they are in the text so it reads back whole
+    const nm = namesOf(refs);
+    for (const [id, v] of Object.entries(P.parts || {})) head.push(`part: ${id} = ${JSON.stringify(v)}`);
     refs.forEach((r, k) => { const b = blockOf(r); if (!b) return;
-      for (const [id, v] of Object.entries(b.parts || {})) if (engine(id)) head.push(`part ${nm[k]}: ${id} = ${JSON.stringify(v)}`);
+      for (const [id, v] of Object.entries(b.parts || {})) head.push(`part ${nm[k]}: ${id} = ${JSON.stringify(v)}`);
       if (b.prompt != null) head.push(`part ${nm[k]}: prompt = ${JSON.stringify(b.prompt)}`); });
     const media = pics.map((r) => refItem("picture", r))
       .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...v.set })))
