@@ -153,6 +153,7 @@
   .pics .add { width:86px; height:86px; border:1px dashed var(--line); border-radius:5px; display:flex; align-items:center; justify-content:center; color:var(--dim); cursor:pointer; text-align:center; font-size:12px; }
   pre.sent { white-space:pre-wrap; background:var(--deep); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px/1.4 ui-monospace, Consolas, monospace; user-select:text; max-height:340px; overflow:auto; }
   details > summary { cursor:pointer; color:var(--dim); margin-top:12px; }
+  details.adv { margin-top:16px; border-top:1px solid var(--line); } details.adv > summary { margin-top:10px; }
   .seg { display:inline-flex; } .seg button { border-radius:0; } .seg button:first-child { border-radius:6px 0 0 6px; } .seg button:last-child { border-radius:0 6px 6px 0; }
   .seg button + button { border-left:none; }
 
@@ -307,8 +308,9 @@
     <b>Storyboard</b>
     <input id="pname" type="text" title="This film's name">
     <button id="bProjects">Films</button>
+    <span class="seg" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
     <button id="bText" title="This film as storyboard text">Text</button>
-    <a href="/h3royale" target="_blank" class="sm">Results</a>
+    <a href="/h3royale" target="_blank" class="sm" id="aResults">Results</a>
     <span id="status" class="dim sm"></span>
     <button id="bQueue" style="display:none" title="What is in Comfy's queue">Queue</button>
     <button id="bStop" style="display:none">Stop</button>

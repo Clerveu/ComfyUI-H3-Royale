@@ -55,6 +55,14 @@
   const lay = Object.assign({}, LAY0, (() => { try { return JSON.parse(localStorage.getItem("h3sb.layout")) || {}; } catch (e) { return {}; } })());
   lay.lanes = Object.assign({}, lay.lanes);
   const keepLay = () => localStorage.setItem("h3sb.layout", JSON.stringify(lay));
+  // the toolset, kept in this browser with the layout: basic folds the advanced (2) and expert (3) controls of each
+  // panel into one Advanced fold at its bottom and leaves the timeline's advanced handles off; full shows everything.
+  // Only what is shown: nothing about the film, what it is sent or what it renders depends on it. Basic hides ways to
+  // add or set things, never what is already set
+  const basic = () => lay.tools === "basic";
+  const tier = (n, ...els) => { for (const e of els.flat()) if (e && e.dataset) e.dataset.tier = n; return els.flat(); };
+  const KTIER = { summary: 2, picture: 3, lora: 3 };   // the kinds of card + New offers in basic: the rest
+  const USE_TIER = { own: 3, guide: 3 };   // what a sound's or a video's bar is for, likewise
   const oneLine = (t) => (t || "").replace(/\s*\n\s*/g, " ").trim();
   const hash = (v) => { let h = 2166136261; const s = JSON.stringify(v); for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(16); };
   // A picture, a person's video or a voice is its file and how the media loader is to set it up, in one string:
@@ -267,7 +275,7 @@
       edit(() => { P.cards.push(c); }); last = c.id; made.push(c.id);
     }
     if (pics.length) {
-      const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(pics.length === 1 ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
+      const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(pics.length === 1 && !basic() ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
       const kind = await new Promise((done) => {
         const end = (k) => { closeDialog(); done(k); };
         dialog(el("h2", { text: pics.length === 1 ? "Make a card from this picture" : `Make one card from these ${pics.length} pictures` }),
@@ -1062,7 +1070,7 @@
       const all = orderedCards().filter((c) => c.kind === kind), cards = all.filter((c) => hit(c) || (c.of && hit(cardOf(c.of) || {})) || all.some((v) => v.of === c.id && hit(v)));
       if (!cards.length) continue;
       shown += cards.length;
-      const [h, shut] = kindHead("film", kind, title, all.length, el("button", { text: "+", title: "Add a " + KIND1[kind].toLowerCase(), onclick: () => addCard(kind) }));
+      const [h, shut] = kindHead("film", kind, title, all.length, basic() && KTIER[kind] ? null : el("button", { text: "+", title: "Add a " + KIND1[kind].toLowerCase(), onclick: () => addCard(kind) }));
       bin.append(h);
       if (shut) continue;
       for (const c of cards) {
@@ -1082,7 +1090,7 @@
   function newMenu(btn) {   // + New: every kind of card, one click each
     const old = $("#newmenu"); if (old) { old.remove(); return; }
     const r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px` },
-      ...KINDS.map(([k]) => el("div", { class: "it", onclick: () => { m.remove(); addCard(k); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
+      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).map(([k]) => el("div", { class: "it", onclick: () => { m.remove(); addCard(k); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
     document.body.append(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
@@ -1236,7 +1244,7 @@
         b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over");
           const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
           const shots = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
-          if (file) return dropPic(e, file);
+          if (file) return basic() ? filesToCards(files, (id) => addUse(id, shots)) : dropPic(e, file);
           const media = files.find((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
           if (media) return fileOnShot(media, shots);
           const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (!id) return;
@@ -1256,8 +1264,8 @@
           b.ondragover = (e) => { if (dragCard || dragLib || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
           b.ondragleave = () => b.classList.remove("over");
           b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over");
-            const file = [...(e.dataTransfer.files || [])].find((f) => f.type.startsWith("image/"));
-            if (file) { dropPic(e, file); return; }
+            const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
+            if (file) { if (basic()) filesToCards(files, (id) => addUseAt(id, it.ref)); else dropPic(e, file); return; }
             const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) { if (shy.has(id)) setShy(id, false); addUseAt(id, it.ref); } };
         }
       }
@@ -1684,9 +1692,10 @@
       const part = (e, cls) => { const d = el("div", { class: "arm " + cls + (keyf ? " fade" : "") }); e.append(d); return d; };
       const parts = { held: part(ea, "held"), out: part(ez, "out") };
       const tab = (cls) => { const d = el("div", { class: "otab ts " + cls }); track.append(d); return d; };
-      const tabs = keyf ? {} : { hin: j.ends !== "end" ? tab("in") : null, hout: j.ends !== "start" ? tab("out") : null };
-      const tail = keyf || j.ends === "end" ? null : el("div", { class: "rl hid ts" }), nub = tail ? el("div", { class: "ctl ts" }) : null;
-      if (tail) track.append(tail, nub);
+      // basic: the overlap tabs and the carry-through's handle are left off; the overlaps' grey and the carry-through's line stay
+      const tabs = keyf || basic() ? {} : { hin: j.ends !== "end" ? tab("in") : null, hout: j.ends !== "start" ? tab("out") : null };
+      const tail = keyf || j.ends === "end" ? null : el("div", { class: "rl hid ts" }), nub = tail && !basic() ? el("div", { class: "ctl ts" }) : null;
+      if (tail) track.append(tail); if (nub) track.append(nub);
       const put = (rr) => {   // rr: a carry-through being dragged, drawn without changing anything else
         const a = armIn(j), r = rr == null ? redraw(j) : rr, o = armOut(j), la = onScreen(A.sh);
         Object.assign(parts.held.style, { left: sa.px(la - a) + "px", width: sa.px(a) + "px" });
@@ -1697,8 +1706,8 @@
           tabs.hout.title = `Overlaps ${o} frames of shot ${Z.i + 1}. Drag its right edge to overlap more or less`; }
         if (tail) {
           const w = Math.min(it.w - 2, sf.px(r));
-          Object.assign(tail.style, { left: it.x + "px", width: w + "px", display: r ? "" : "none" }); nub.style.left = it.x + w - 4 + "px";
-          nub.title = r ? `Carry-through: shot ${it.i + 1} renders ${r} frames past its end for the flow, never seen, so a movement doesn't slow down at the join. Drag to change it`
+          Object.assign(tail.style, { left: it.x + "px", width: w + "px", display: r ? "" : "none" });
+          if (nub) nub.style.left = it.x + w - 4 + "px", nub.title = r ? `Carry-through: shot ${it.i + 1} renders ${r} frames past its end for the flow, never seen, so a movement doesn't slow down at the join. Drag to change it`
             : `Drag right to carry a movement through: shot ${it.i + 1} renders frames past its end for the flow, never seen, so the movement doesn't slow down at the join`;
         }
       };
@@ -1804,10 +1813,11 @@
         el("button", { text: "Remove", onclick: () => edit(() => { b.pins = b.pins.filter((x) => x !== p); }) })));
     }
     const at = () => (flow ? Math.floor(pinCount(b) / 2) : (b.pins || []).some((p) => pinFrame(p, b) === pinBottom(b)) ? pinTop(b) : pinBottom(b));
-    out.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(b, at()) }),
+    const add = el("div", {});
+    add.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(b, at()) }),
       el("button", { text: "From Comfy's folders", style: "margin-left:6px", onclick: () => fromComfy("picture", false, (got) => addPin(b, got[0], at())) })),
       el("div", { class: "dim sm", style: "margin-top:4px", text: `Drag a picture's mark along the ${flow ? "flow" : "shot"} to move it. A picture file dropped on a ${flow ? "flow" : "shot"} lands on that frame.` }));
-    return out;
+    return [out, add];
   }
   function pickPin(b, f) {
     const inp = $("#file"); inp.value = ""; inp.accept = "image/*"; inp.multiple = false;
@@ -2179,7 +2189,7 @@
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
     row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Render 4 new takes", onclick: () => rollTakes(ref, 4) }));
     const loopFlow = ref === jref(P.shots[P.shots.length - 1]);
-    row.append(el("button", { text: "Compare", disabled: !!job || loopFlow, title: loopFlow ? "The flow back into shot 1 renders with the whole film" : "Render this block once for each value of one setting, on its seed", onclick: () => compareDialog(ref) }));
+    row.append(el("button", { "data-tier": 3, text: "Compare", disabled: !!job || loopFlow, title: loopFlow ? "The flow back into shot 1 renders with the whole film" : "Render this block once for each value of one setting, on its seed", onclick: () => compareDialog(ref) }));
     if (picked(ref)) {
       const scope = scopeOf(ref), ok = canFinish(scope), done = !!finOf(ref);
       row.append(el("button", { text: "Finish this take", disabled: !ok || done, title: done ? "It is finished" : ok ? "Upscale this take" + (scope.length > 1 ? ", with the blocks its run brings along" : "") : job ? "" : "Render it, and the blocks its run brings along, first",
@@ -2187,7 +2197,7 @@
     }
     if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
     const t = picked(ref);
-    if (t && t.run) row.append(el("a", { class: "sm", href: `/h3royale?run=${t.run}`, target: "_blank", text: "Open its run", title: "This take's run on the results page" }));
+    if (t && t.run) row.append(el("a", { "data-tier": 3, class: "sm", href: `/h3royale?run=${t.run}`, target: "_blank", text: "Open its run", title: "This take's run on the results page" }));
     return row;
   }
   function dropTake(ref) {
@@ -2213,8 +2223,24 @@
       pre.textContent = (pics.length ? pics.join("\n") + "\n" : "No pictures.\n") + (snds.length ? snds.join("\n") + "\n" : "") + "\n" + (p.prompt || "(no words)");
     }
   }
+  // basic: a panel's advanced and expert controls (marked data-tier 2 or 3) moved, in order, into one Advanced fold at
+  // its bottom; key: which kind of panel, so the fold stays as it was left when the panel is drawn again
+  function advFold(box, key, kids) {
+    if (!basic()) return null;
+    const top = (e) => { for (let p = e.parentElement; p && p !== box; p = p.parentElement) if (+p.dataset.tier >= 2) return false; return true; };
+    const xs = kids || [...box.querySelectorAll("[data-tier]")].filter((e) => +e.dataset.tier >= 2 && top(e));
+    if (!xs.length && !kids) return null;
+    const d = el("details", { class: "adv" }, el("summary", { text: "Advanced" }), ...xs);
+    d.open = !!(lay.adv && lay.adv[key]);
+    d.ontoggle = () => { lay.adv = Object.assign({}, lay.adv, { [key]: d.open }); keepLay(); };
+    box.append(d);
+    return d;
+  }
+  // something set with an advanced control, in basic: in sight with a way to put it back
+  const backBtn = (fn) => (basic() ? el("button", { text: "Put back", style: "margin-left:6px", onclick: () => edit(fn) }) : null);
   function drawInspector() {
     const box = $("#insp");
+    const fold = (key) => advFold(box, key);
     if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
     box.textContent = "";
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
@@ -2236,9 +2262,12 @@
       if (fl.length) {
         const x = el("select", {}, el("option", { value: "", text: "(each its own)" }), ...HOLDS.map(([v, t]) => el("option", { value: v, text: t })));
         x.onchange = () => { if (x.value) holdAll(fl, holdPatch(+x.value)); };
-        box.append(el("div", { class: "lab", text: "How they join their shots" }), x);
+        box.append(...tier(3, el("div", { class: "lab", text: "How they join their shots" }), x));
+        const n0 = box.children.length;
         all("ends", ENDS, "They overlap");
+        tier(3, [...box.children].slice(n0));
       }
+      fold("joins");
       return;
     }
     if (sel.type === "shot" || sel.type === "join") {
@@ -2284,9 +2313,9 @@
       if (isShot) { const e = editsRow(b); if (e) box.append(el("div", { class: "lab", text: "Done to it after rendering" }), e); }
       if (!isShot && !KEYF()) {   // the two ways a flow joins its shots; another mix of amounts is set under More
         const cur = HOLDS.find(([h]) => { const x = holdPatch(h); return (b.hin ?? 5) === x.hin && (b.hout ?? 5) === x.hout && (+b.drop || 0) === x.drop; });
-        box.append(el("div", { class: "lab", text: "How it joins its shots" }), el("div", { class: "col", style: "gap:4px;display:flex;flex-direction:column;align-items:flex-start" },
+        box.append(...tier(3, el("div", { class: "lab", text: "How it joins its shots" }), el("div", { class: "col", style: "gap:4px;display:flex;flex-direction:column;align-items:flex-start" },
           ...HOLDS.map(([h, t]) => el("button", { class: cur && cur[0] === h ? "on" : "", text: t, disabled: !fits(() => { Object.assign(b, holdPatch(h)); }), onclick: () => edit(() => { Object.assign(b, holdPatch(h)); }) })),
-          cur ? null : el("div", { class: "dim sm", text: "Its own amounts, under More" })));
+          cur ? null : el("div", { class: "dim sm", text: "Its own amounts, under More" }))));
       }
       const cardsHere = onAtRef(ref);
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
@@ -2297,15 +2326,19 @@
         box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
           el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left, or stretch a bar over it." }));
       }
-      box.append(el("div", { class: "lab", text: "Pictures on frames" }), pinsRow(b));
+      {
+        const [list, add] = pinsRow(b), lab = el("div", { class: "lab", text: "Pictures on frames" });
+        box.append(...((b.pins || []).length ? [lab, list] : tier(3, lab, list)), ...tier(3, add));
+      }
       box.append(el("div", { class: "lab", text: "Takes" }), takesRow(ref));
-      const sent = el("details", { id: "sent" }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
+      const sent = el("details", { id: "sent", "data-tier": 3 }, el("summary", { text: isShot ? "What this shot is sent" : "What this join is sent" }), el("pre", { class: "sent", id: "sentpre" }));
       sent.ontoggle = () => { if (sent.open) fillSent(); };
       box.append(sent);
-      const more = el("details", {}, el("summary", { text: "More" })), set = setHere(ref);
+      // in basic, More's controls are in the Advanced fold and what is set is in sight above it
+      const more = basic() ? el("div", { "data-tier": 3 }) : el("details", {}, el("summary", { text: "More" })), set = setHere(ref);
       if (set.length) {   // anything set always shows: More opens itself, with what is set first
         more.open = true;
-        more.append(el("div", { class: "lab", text: isShot ? "Set on this shot in place of the film's" : "Set on this flow in place of the film's" }),
+        (basic() ? box : more).append(el("div", { class: "lab", text: isShot ? "Set on this shot in place of the film's" : "Set on this flow in place of the film's" }),
           ...set.map((x) => el("div", { class: "row sm", style: "margin-top:3px" }, el("span", { class: "grow", text: x.label }), el("button", { text: "Put back", title: "Back to the film's", onclick: () => putBack(x.fn) }))));
       }
       more.append(el("div", { class: "lab", text: "Seed (this block's roll of the dice)" }), field(b, "seed", "input", { type: "number", min: 0 }));
@@ -2329,6 +2362,7 @@
       }
       more.append(ownBox(b, ref, isShot));
       box.append(more);
+      fold(isShot ? "shot" : "flow");
       return;
     }
     const inLib = sel.type === "lib";
@@ -2400,10 +2434,11 @@
       if ((c.pics || []).length) pics.append(el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) })));
       else pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c, "picture") }), el("div", { class: "add", text: "from Comfy", title: "A picture already in Comfy's input or output folder", onclick: () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got)) }));
       const lv = el("select", { title: "How closely H3 is told to keep to it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || "weak_reference"; lv.onchange = () => edit(() => { c.level = lv.value; });
+      const lvSet = !!c.level && c.level !== "weak_reference", lvRow = [el("div", { class: "lab", text: "H3 keeps" }), el("div", { class: "row" }, lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null)];
       box.append(el("div", { class: "lab", text: "A picture H3 sees and you say what for" }), pics,
         el("div", { class: "lab", text: "What it is" }), field(c, "is", "textarea", { style: "min-height:50px", placeholder: "the color palette for the cups" }),
         el("div", { class: "lab", text: "What to take from it" }), field(c, "keep", "textarea", { style: "min-height:50px", placeholder: "only its colors; the picture itself is never shown" }),
-        el("div", { class: "lab", text: "H3 keeps" }), lv);
+        ...(lvSet ? lvRow : tier(3, lvRow)));
     } else {
       const pics = el("div", { class: "pics" });
       (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
@@ -2413,8 +2448,10 @@
       box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] + ((c.pics && c.pics.length) || (c.clips || []).length ? " (with a picture, “a woman” is sent as “the woman”: it means the one shown)" : "") }),
         field(c, "is", "textarea", { style: "min-height:60px", placeholder: { person: "a woman in a red coat", place: "a wooden pier at dusk", thing: "a black electric guitar with white tribal graphics" }[c.kind] }));
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
-      const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || (c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved"); lv.onchange = () => edit(() => { c.level = lv.value; });
-      if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(lv);
+      const lv0 = c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved";
+      const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || lv0; lv.onchange = () => edit(() => { c.level = lv.value; });
+      const lvSet = !!c.level && c.level !== lv0, lvRow = el("div", { class: "row" }, lv, lvSet ? backBtn(() => { delete c.level; }) : null);
+      if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(...(lvSet ? [lvRow] : tier(3, lvRow)));
       if (c.kind === "place") {
         box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
         if (!inLib) box.append(...drawRow(c));
@@ -2440,6 +2477,7 @@
       el("button", { text: "Remove from the library", onclick: async () => { if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } })));
     else box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } }),
       el("button", { text: "Save to library", title: c.of ? `Saves ${cardOf(c.of).name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) })));
+    fold((sel.type === "use" ? "use:" : "card:") + c.kind);
   }
   // a block's own settings: empty = the film's. Filled in once the box's own lists are in
   function ownBox(b, ref, isShot) {
@@ -2877,8 +2915,8 @@
       }
       u.use = v;
     };
-    out.push(lab("On these shots it is for"), pick(USES[c.kind].filter(([k]) => c.kind !== "video" || u.a[0] === "s" || k === "own").map(([k, t]) => [k, t]), u.use, change));
-    if (vidSize(u)) out.push(lab("Size H3 is handed"), pick(VSIZES, vidSize(u), (v) => { u.size = v; }));
+    out.push(lab("On these shots it is for"), pick(USES[c.kind].filter(([k]) => (c.kind !== "video" || u.a[0] === "s" || k === "own") && (!basic() || !USE_TIER[k] || k === u.use)).map(([k, t]) => [k, t]), u.use, change));
+    if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([lab("Size H3 is handed"), pick(VSIZES, vidSize(u), (v) => { u.size = v; })]));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "sm " + (warn ? "warn" : "dim"), style: "margin-top:6px", text });
     const job = () => pick([["", "nothing"], ...JOBS.map((j) => [j, j]), ["video editing + audio reuse", "video editing + audio reuse"]], u.job || "", (v) => { u.job = v; });
@@ -2889,7 +2927,7 @@
     }
     if (u.use === "copy") {
       out.push(lab("Who sings it (no one ticked = a soundtrack no one on screen sings)"), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
-        tick("Where no one sings or speaks a line, say their mouths stay closed", u.quiet !== false, (v) => { u.quiet = v; }),
+        ...((x) => (u.quiet === false ? [x] : tier(2, x)))(tick("Where no one sings or speaks a line, say their mouths stay closed", u.quiet !== false, (v) => { u.quiet = v; })),
         note("The recording itself is the sound on these shots, from the first one on, and the picture is drawn to fit it. Put the words sung in each shot in quotation marks: " + ((people_[0] || {}).name || "zara") + " sings “…”."));
     } else if (u.use === "under") out.push(lab("Level against the scene, in dB (-8 = a bed under talk)"), field(Object.assign(u, { db: u.db == null ? -8 : u.db }), "db", "input", { type: "number", step: 1, min: -40, max: 12, style: "width:90px" }),
       note("Laid in after rendering. H3 never hears it, and changing it renders nothing again."));
@@ -2902,7 +2940,7 @@
         ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
       const t = tick("Remake only around who they replace; the rest of each frame stays the video's own", masked(u), (v) => { u.masked = v; });
       if (!oneLine(u.of)) { t.querySelector("input").disabled = true; t.title = "Say who they replace first"; }
-      out.push(t);
+      out.push(...(masked(u) ? [t] : tier(3, t)));
       if (masked(u)) {
         const m = maskOf(u);
         const slide = (text, k, min, max, step) => {   // the mask window's sliders: set on release
@@ -2925,7 +2963,8 @@
       const first = P.shots[0] && posMap().get(u.a) === 0;
       const sh0 = shotOf(u.a), fk = "tail:" + (sh0 || {}).id;
       const fitsTail = (v) => { if (v === (+u.tail || 22)) return true; if (clipFrames(c) && v > clipFrames(c)) return false; const o = u.tail, had = faults().has(fk); u.tail = v; const ok = had || !faults().has(fk); u.tail = o; return ok; };
-      out.push(lab("How much of its end the shot starts on"), pick([[5, "5 frames"], [22, "22 frames (carries its pace)"], [39, "39 frames"]].filter(([v]) => fitsTail(v)), u.tail || 22, (v) => { u.tail = +v; }),
+      const tl = [lab("How much of its end the shot starts on"), pick([[5, "5 frames"], [22, "22 frames (carries its pace)"], [39, "39 frames"]].filter(([v]) => fitsTail(v)), u.tail || 22, (v) => { u.tail = +v; })];
+      out.push(...(u.tail && +u.tail !== 22 ? tl : tier(3, tl)),
         note("The shot the bar starts on opens on the video's last frames and goes on from there. Nothing is added to the words."));
     } else {
       const level = c.kind === "video" ? LEVELS : [["reference", "its qualities, not the recording itself"], ["fully_copy", "the recording itself, all of it"], ["partially_copy", "the recording itself, part of it"], ["weak_reference", "only a loose likeness"]];
@@ -3560,7 +3599,7 @@ void main() {
     const to = el("select", {}, ...cards.map((c) => el("option", { value: c.id, text: cardName(c) })));
     const what = ref ? `frame ${f} of ${ref[0] === "s" ? "shot " + (k + 1) : "this join"}` : `frame ${f} of the film`;
     dialog(el("h2", { text: "Use this frame" }), el("img", { src: URL.createObjectURL(blob), style: "max-width:100%;max-height:40vh;display:block;margin:0 auto 10px" }), el("div", { class: "dim sm", text: what }),
-      next ? el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: `First frame of shot ${k + 2}`, onclick: async () => {
+      next && !basic() ? el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: `First frame of shot ${k + 2}`, onclick: async () => {
         const g = await save(); closeDialog();
         if (keyed(next) && P.settings.lead_in === false) edit(() => { next.keystone = "off"; });   // the picture is what it opens on now, not shot 1's first frame
         addPin(next, g, 0); select("shot", sref(next)); } })) : null,
@@ -3911,7 +3950,7 @@ void main() {
     if (tplCache) return tplCache;
     try { const r = await fetch(`/api/userdata/${TPL_FILE}`, { cache: "no-store" }); return (tplCache = r.ok ? (await r.json()).templates || {} : {}); } catch (e) { return {}; }
   }
-  function wholeFilm(box) {   // what is true of the whole film: what it is, its spoken language, the prompt's layout
+  function wholeFilm(box, want) {   // what is true of the whole film: what it is, its spoken language, the prompt's layout. want: only that tier's part (basic)
     const one = (key, attrs) => { const i = el("input", Object.assign({ type: "text" }, attrs)); i.value = P[key] || ""; i.onfocus = () => snap(); i.oninput = () => { P[key] = i.value; changed(); }; return i; };
     const ta = el("textarea", { style: "min-height:200px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
     ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
@@ -3923,27 +3962,33 @@ void main() {
       ta, el("div", { class: "row", style: "margin-top:8px;flex-wrap:wrap" }, el("button", { text: "Start from the page's layout", onclick: () => { snap(); ta.value = P.scene = layoutText(); changed(); } }), pick,
         el("span", { class: "grow" }), el("button", { text: "Empty it", onclick: () => { snap(); ta.value = P.scene = ""; changed(); } })));
     own.open = !!(P.scene || "").trim();   // anything set always shows
+    if (want === 2) { own.removeAttribute("data-tier"); box.append(own); return; }
+    if (want === 1 && own.open) box.append(el("div", { class: "row sm", style: "margin-top:8px" }, el("span", { class: "grow", text: "The prompt's layout is written by hand" }),
+      el("button", { text: "Put back", title: "Back to the page's own layout", onclick: async () => { if (await ask("Empty the layout written by hand?", { yes: "Empty it" })) { snap(); P.scene = ""; changed(); drawInspector(); } } })));
     box.append(el("div", { class: "lab", "data-tier": 1, text: "What this film is, in a sentence (optional; it opens every shot's prompt)" }), one("about", { style: "width:100%", placeholder: "A woman waits on a pier at night.", "data-tier": 1 }),
       el("div", { class: "lab", "data-tier": 1, text: "Spoken lines are in" }), one("language", { style: "width:160px", "data-tier": 1 }),
       el("p", { class: "dim sm", style: "margin-top:8px", text: "After a spoken line the page adds “She stops talking.”, in a shot where only one person speaks. If no one should talk in a shot, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }),
-      own);
+      want === 1 ? null : own);
   }
   // with nothing selected, the panel is the film: the whole film, then its settings, each section folding
   let filmBadFor = null;
   function filmPanel(box) {
     box.append(el("h3", { text: "This film" }), el("div", { class: "dim sm", text: P.shots.length ? "Click a shot, a join or a card to see it here." : "Start with “+ shot” on the timeline below and say what happens in it." }));
-    box.append(fsec("whole", "The whole film", 1, wholeFilm));
+    // basic: each section's advanced and expert rows in a section of the same name in the Advanced fold at the bottom
+    box.append(fsec("whole", "The whole film", 1, (b) => wholeFilm(b, basic() ? 1 : undefined)));
     const sets = el("div", { class: "setbody" }); box.append(sets);
-    drawSettings(sets).then(() => { if (scrollKeep != null && $("#insp").contains(sets)) { $("#insp").scrollTop = scrollKeep; scrollKeep = null; } }, () => { scrollKeep = null; });
+    const adv = advFold(box, "film", basic() ? [fsec("whole~", "The whole film", 2, (b) => wholeFilm(b, 2))] : null);
+    drawSettings(sets, adv).then(() => { if (scrollKeep != null && $("#insp").contains(sets)) { $("#insp").scrollTop = scrollKeep; scrollKeep = null; } }, () => { scrollKeep = null; });
     if (filmBadFor !== P.id && P.shots.length) { filmBadFor = P.id; checkFilm().then((b) => { filmBad = b; if (b) redrawSettings(); }); }
   }
   let scrollKeep = null;
   function openFilm(section) {   // the film's panel, at one of its sections
     sel = { type: null, ids: [] };
     if (lay.insp) lay.insp = false;
-    if (section) lay.fsec = Object.assign({}, lay.fsec, { [section]: true });
+    if (section) lay.fsec = Object.assign({}, lay.fsec, { [section]: true, [section + "~"]: true });
+    if (section && basic()) lay.adv = Object.assign({}, lay.adv, { film: true });
     keepLay(); applyLay(); draw();
-    if (section) setTimeout(() => { const e = $(`#insp .fsec[data-sec="${section}"]`); if (e) e.scrollIntoView({ block: "start" }); }, 150);
+    if (section) setTimeout(() => { const e = $(`#insp .fsec[data-sec="${section}"]`) || $(`#insp .fsec[data-sec="${section}~"]`); if (e) e.scrollIntoView({ block: "start" }); }, 150);
   }
   function textDialog() {
     const C = compile(), ta = el("textarea", {});
@@ -4095,7 +4140,7 @@ void main() {
         projectsDialog();
       } })));
     dialog(el("h2", { text: "Films" }), rows,
-      el("div", { class: "row", style: "margin-top:14px" }, el("button", { class: "go", text: "New film", onclick: async () => { await newProject(from.value); closeDialog(); } }), el("span", { class: "dim sm", text: "starting from" }), from,
+      el("div", { class: "row", style: "margin-top:14px" }, el("button", { class: "go", text: "New film", onclick: async () => { await newProject(from.value); closeDialog(); } }), ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from]),
         el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
   }
 
@@ -4131,7 +4176,7 @@ void main() {
     return el("div", { class: "fsec", "data-sec": id, "data-tier": tier }, h, open ? body : null);
   }
   const redrawSettings = () => { if (!sel.type) drawInspector(); };
-  async function drawSettings(body) {
+  async function drawSettings(body, adv) {   // adv: basic's Advanced fold, for the advanced and expert rows
     const pn = await panelInfo(), S = P.settings, tpl = await templates();
     if (!body.isConnected) return;
     // a change a run would refuse is taken back, with the run's own words; one made while the film is already
@@ -4146,7 +4191,7 @@ void main() {
     if (setNote || filmBad) body.append(el("div", { class: "sm warn", style: "margin:6px 0", text: setNote || "A render refuses these settings: " + filmBad }));
     {   // saved settings: load, save, delete
       const ts = el("select", { style: "flex:1;min-width:0" }, ...Object.keys(tpl).map((n) => el("option", { value: n, text: n }))), none = !Object.keys(tpl).length;
-      body.append(el("div", { class: "f", "data-tier": 2 }, el("label", { text: "Saved settings" }), el("div", { class: "c" }, ts,
+      (adv || body).append(el("div", { class: "f", "data-tier": 2 }, el("label", { text: "Saved settings" }), el("div", { class: "c" }, ts,
         el("button", { text: "Load", disabled: none, onclick: () => tplLoad(ts.value) }), el("button", { text: "Save as…", onclick: () => tplSave(ts.value) }),
         el("button", { text: "Delete", disabled: none, onclick: () => tplDel(ts.value) }))));
     }
@@ -4159,9 +4204,12 @@ void main() {
     for (const [g, title] of pn.groups) {
       const fs = pn.fields.filter((f) => f.group === g && !HIDE.has(f.key) && shown(f));
       if (!fs.length) continue;
-      const tiers = fs.map((f) => TIER[f.key] || 3);
-      body.append(fsec(g, title, Math.min(...tiers), (box) => {
-      for (const f of fs) {
+      const tiers = fs.map((f) => TIER[f.key] || 3), tierOf = (f) => Math.min(3, TIER[f.key] || 3);
+      const parts = adv ? [[fs.filter((f) => tierOf(f) === 1), body, g], [fs.filter((f) => tierOf(f) > 1), adv, g + "~"]] : [[fs, body, g]];
+      for (const [list, into, id] of parts) {
+      if (!list.length && !(g === "long" && id !== g)) continue;
+      into.append(fsec(id, title, adv ? (into === adv ? 2 : 1) : Math.min(...tiers), (box) => {
+      for (const f of list) {
         const v = S[f.key] === undefined ? f.default : S[f.key], c = el("div", { class: "c" });
         if (f.t === "combo") { const x = sel_(v, f.opts, (y) => set(f.key, y, true)); c.append(x);
           if (f.key === "sampler_name") for (const o of x.options) { const d = (pn.dials || {})[o.value] || {}, miss = ["eta", "s_noise"].filter((k) => said(S[k]) && !(k in d));
@@ -4194,7 +4242,7 @@ void main() {
         else c.append(jsonBox(f));
         box.append(el("div", { class: "f", title: f.tip || "", "data-tier": TIER[f.key] || 3 }, el("label", { text: f.lab || f.key }), c));
       }
-      if (g === "long") {   // the film's own: what a new flow holds, and a way to give it to the ones there are
+      if (g === "long" && (!adv || id !== g)) {   // the film's own: what a new flow holds, and a way to give it to the ones there are
         const h = P.flowHold || 5, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
         x.onchange = () => { snap(); P.flowHold = +x.value; changed(); redrawSettings(); };
         const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h || (+s.join.drop || 0) !== holdPatch(h).drop).length;
@@ -4202,6 +4250,7 @@ void main() {
           el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); redrawSettings(); } }))));
       }
       }));
+      }
     }
   }
   async function writeTemplates(all) {
@@ -4226,6 +4275,20 @@ void main() {
   }
 
   // ---------------------------------------------------------------- wiring
+  // the toolset: asked the first time the page is opened in this browser, switched in the top bar
+  function applyTools() {
+    for (const b of document.querySelectorAll("#tools button")) b.classList.toggle("on", b.dataset.tools === (lay.tools || "full"));
+    $("#bText").style.display = basic() ? "none" : ""; $("#aResults").style.display = basic() ? "none" : "";
+  }
+  function setTools(v) { lay.tools = v; keepLay(); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
+  function askTools() {
+    const pick = (v) => { closeDialog(); setTools(v); };
+    dialog(el("h2", { text: "Pick a toolset" }),
+      el("div", { class: "row", style: "margin-top:12px;gap:8px;flex-wrap:wrap" }, el("button", { class: "go", text: "Basic: what every film needs", onclick: () => pick("basic") }),
+        el("button", { text: "Full: every control", onclick: () => pick("full") })));
+  }
+  for (const b of document.querySelectorAll("#tools button")) b.onclick = () => setTools(b.dataset.tools);
+  applyTools();
   $("#bProjects").onclick = projectsDialog;
   $("#bText").onclick = textDialog;
   $("#bAll").onclick = () => render(null);
@@ -4354,5 +4417,6 @@ void main() {
       const list = await listProjects().catch(() => []);
       if (!(list.length && await openProject(list[0].id))) await newProject("");
     }
+    if (!lay.tools && !$("#veil").classList.contains("open")) askTools();
   })();
 })();

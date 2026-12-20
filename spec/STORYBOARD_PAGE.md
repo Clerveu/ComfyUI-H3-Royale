@@ -828,5 +828,8 @@ In this order:
   or a drag onto a shot) and a card made from any file dropped off a block.
   Then the film in the details panel when nothing is selected: the whole film and the settings as folding sections
   (the Whole film window, the Settings page and their top-bar buttons gone), each row marked with its bucket.
+  As built 12-20: Basic and Full in the top bar, asked on first open, kept per browser; basic folds each panel's tier 2
+  and 3 controls into one Advanced fold and leaves the overlap tabs, the carry-through handle and the ways to add
+  pictures on frames off the timeline; what is set still shows, with Put back.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
