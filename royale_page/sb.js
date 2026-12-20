@@ -2259,23 +2259,21 @@
     const c = k === "card" || k === "move" ? cardFromName(n) : null, kind = pid === "words" || pid === "prompt" ? "you" : c || k === "card" || k === "move" ? "card" : "page";
     const what = pid === "words" ? `Your words in this ${ref[0] === "s" ? "shot" : "flow"}` : pid === "prompt" ? "Sent as written" : kind === "card" ? `From the card ${c ? cardName(c) : n}`
       : `Written by the page: ${partName(pid)}${changed ? ", changed by hand" : ""}`;
-    const s = el("span", { class: `sv-${kind}${changed ? " sv-changed" : ""}`, "data-pid": pid, title: what + (kind === "page" && !basic() ? ". Click to change it" : pid === "prompt" && !basic() ? ". Click to change it" : ""),
-      style: c ? `background:${colOf(c) || kindHex(c.kind)}38` : null });
-    s.onmouseover = (e) => { e.stopPropagation(); lightPart(pid, c, true); };
-    s.onmouseout = (e) => { e.stopPropagation(); lightPart(pid, c, false); };
+    const s = el("span", { class: `sv-${kind}${changed ? " sv-changed" : ""}`, "data-pid": pid, title: what + (kind === "page" || pid === "prompt" ? ". Click to change it" : ""),
+      style: c ? `background-color:${colOf(c) || kindHex(c.kind)}38` : null });
+    s._card = c;
     s.onclick = (e) => {
       e.stopPropagation();
       if (pid === "words") { const t = $('#insp textarea[data-k="text"]'); if (t) t.focus(); }
       else if (c) select("card", c.id);
-      else if (basic()) return;
       else if (pid === "prompt") asWritten(ref);
       else if (kind === "page") partDialog(ref, pid, s.textContent);
     };
     return s;
   }
   function markedDOM(t, ref) {   // the engine's marks (storyboard.mk) as tinted spans; what isn't marked is the film's layout
-    const root = el("span", { class: "sv-layout", title: "The film's layout" + (basic() ? "" : ". Click to write it yourself") }), stack = [root], own = partsOf(blockOf(ref));
-    if (!basic()) root.onclick = (e) => { if (e.target === root) { lay.fsec = Object.assign({}, lay.fsec, { whole: true }); openFilm("whole"); setTimeout(() => { const d = $("#insp details[data-tier]"); if (d) d.open = true; }, 200); } };
+    const root = el("span", { class: "sv-layout", title: "The film's layout. Click to write it yourself" }), stack = [root], own = partsOf(blockOf(ref));
+    root.onclick = (e) => { if (e.target === root) { lay.fsec = Object.assign({}, lay.fsec, { whole: true }); openFilm("whole"); setTimeout(() => { const d = $("#insp details[data-tier]"); if (d) d.open = true; }, 200); } };
     let i = 0, buf = "";
     const flush = () => { if (buf) { stack[stack.length - 1].append(buf); buf = ""; } };
     while (i < t.length) {
@@ -2289,7 +2287,26 @@
       i++;
     }
     flush();
+    // a part that is whole lines is a block of its own, the lines of one source one block (no break between them)
+    const kids = [...root.childNodes], whole = (k) => { const a = kids[k - 1], z = kids[k + 1];
+      return (!a || (a.nodeType === 3 && /\n$/.test(a.data))) && (!z || (z.nodeType === 3 && /^\n/.test(z.data))); };
+    kids.forEach((n, k) => { if (n.nodeType === 1 && whole(k)) n.classList.add("svl"); });
+    for (let k = 1; k < kids.length - 1; k++) {   // the line break between two blocks is the blocks' own
+      const n = kids[k], a = kids[k - 1], z = kids[k + 1];
+      if (n.nodeType === 3 && a.nodeType === 1 && a.classList.contains("svl") && /^\n/.test(n.data)) n.data = n.data.slice(1);
+      if (n.nodeType === 3 && z.nodeType === 1 && z.classList.contains("svl") && /\n$/.test(n.data)) n.data = n.data.slice(0, -1);
+      if (n.nodeType === 3 && !n.data && a.nodeType === 1 && z.nodeType === 1 && a.dataset.pid === z.dataset.pid && a.classList.contains("svl") && z.classList.contains("svl")) {
+        a.append("\n", ...z.childNodes); z.remove(); kids[k + 1] = a; }   // the same source on the next line: one block
+    }
     return root;
+  }
+  // hovering: the part under the pointer and where it came from lit up; crossing the space between two lines or two
+  // parts keeps it a moment, so it doesn't flicker
+  function hoverParts(sv) {
+    let cur = null, off = 0;
+    const set = (n) => { clearTimeout(off); if (n === cur) return; if (cur) lightPart(cur.dataset.pid, cur._card, false); cur = n; if (n) lightPart(n.dataset.pid, n._card, true); };
+    sv.onmouseover = (e) => { const n = e.target.closest && e.target.closest("[data-pid]"); if (n) set(n); else { clearTimeout(off); off = setTimeout(() => set(null), 160); } };
+    sv.onmouseleave = () => set(null);
   }
   function partDialog(ref, pid, cur) {   // a part the page writes, changed on this block or in the whole film
     const b = blockOf(ref), ta = el("textarea", { style: "min-height:110px" }); ta.value = cur;
@@ -2324,6 +2341,7 @@
       pre.append(el("div", { class: "svkey sm" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
         el("div", { class: "dim sm svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }),
         el("div", { class: "sv" }, p.marked ? markedDOM(p.marked, ref) : p.prompt || "(no words)"));
+      hoverParts($("#sentpre .sv"));
       const b = blockOf(ref);
       if (!basic() && b && b.prompt == null) pre.append(el("div", { class: "row", style: "margin-top:5px" }, el("span", { class: "grow" }), el("button", { class: "sm", text: "Send it as written", onclick: () => asWritten(ref) })));
     }
