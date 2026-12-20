@@ -256,6 +256,50 @@
   /* (kept apart from the next block) */
 
   /* ---------------- the film panel, the top bar, the cards list, windows */
+  /* the top bar: the film on the left; on the right what is done to it, in the order a film is made, then the page's own */
+  #top > button, #top > .seg { flex:none; white-space:nowrap; }
+  #top .tgap { margin-left:10px; }
+  #pname { min-width:120px; flex:0 1 240px; }
+  /* the timeline's keys: one small button, the list on hovering it */
+  #tlhint { width:22px; height:20px; padding:0; border-radius:50%; color:var(--dim); cursor:help; }
+  #tlhint:hover { color:var(--text); }
+  /* the viewer: play the film from its start */
+  #view .cap .pp0 { height:22px; margin-top:2px; font-size:13px; }
+  /* the cards list */
+  #bin .note.bnote { margin-top:14px; line-height:1.45; }
+  /* the film's panel: the kit's rows, with room for the Royale box's longer names */
+  .sec.fs { --lw:110px; }
+  .sec.fs .pr > .pc > input[type=number] { width:100px; }
+  .sec.fs::details-content { padding-top:1px; }   /* a named box first in a section keeps its name in sight */
+  .pr.fs-vid { align-items:start; } .pr.fs-vid > .pl { line-height:26px; }
+  .sec.fs .pr.fs-vid > .pc > input[type=number] { width:56px; }
+  .fs-w { color:var(--dim); font-size:12px; }
+  .fs-line { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:12px; } .fs-line > span { flex:1; min-width:0; }
+  .fs-acts { display:flex; align-items:center; gap:6px; margin-top:8px; flex-wrap:wrap; } .fs-acts > .grow { flex:1; }
+  .fs-acts.tpl > select { flex:1; min-width:0; }
+  .pr.fs-vid > .pc > select { flex-basis:100%; }
+  .pr.fs-wrap > .pc > select { flex-basis:100%; }
+  /* a LoRA of the film's: its file on top, then how strong, how much reaches each side, which blocks */
+  .lorarow.fs-lora { padding:2px 8px 8px; margin:8px 0 0; --lw:56px; }
+  .fs-lora > .fs-acts { margin-top:6px; } .fs-lora > .fs-acts > select { flex:1; min-width:0; }
+  .fs-lora input[type=number] { width:64px; }
+  .fs-lora .pr > .pc > input[type=text] { flex:none; width:96px; }
+  .fs-sides { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:4px; width:100%; }
+  .fs-side { display:flex; align-items:center; gap:3px; min-width:0; } .fs-side > .fs-w { font-size:10.5px; flex:none; }
+  .fs-side > input[type=number] { flex:1; width:0; min-width:0; padding:4px 3px 4px 5px; -moz-appearance:textfield; }
+  .fs-side > input[type=number]::-webkit-inner-spin-button { display:none; }
+  .fs-add { margin-top:8px; }
+  /* windows: the toolset question, and the narrower windows */
+  .toolpick { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+  .toolpick > button { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:12px 14px; text-align:left; }
+  .toolpick > button b { font-size:14px; } .toolpick > button .dim { font-size:12px; }
+  #dlg:has(> .toolpick) { width:min(440px, 92vw); }
+  #dlg:has(> .plist), #dlg:has(> .qlist) { width:min(560px, 92vw); }
+  .plist .it .ib { opacity:0; transition:opacity .12s; } .plist .it:hover .ib, .plist .it .ib:focus-visible { opacity:1; }
+  .dlg > .sec:first-of-type { margin-top:4px; }
+  .dfoot > .grow { flex:1; }
+  .plist { max-height:min(62vh, 560px); overflow-y:auto; margin:0 -4px; padding:0 4px; }
+  .dlg .fld textarea { min-height:90px; }
 
   /* (end of the panels' own styles) */
 
@@ -409,17 +453,16 @@
   <div id="top">
     <b>Storyboard</b>
     <input id="pname" type="text" title="This film's name">
-    <button id="bProjects">Films</button>
-    <span class="seg" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
-    <button id="bText" title="This film as storyboard text">Text</button>
-    <a href="/h3royale" target="_blank" class="sm" id="aResults">Results</a>
+    <button id="bProjects" title="Open another film, or start a new one">Films</button>
     <span id="status" class="dim sm"></span>
     <button id="bQueue" style="display:none" title="What is in Comfy's queue">Queue</button>
     <button id="bStop" style="display:none">Stop</button>
-    <button id="bFilm">▶ Play film</button>
-    <button id="bExport" title="Download the film or its takes, or save them in Comfy's output folder">Export</button>
     <button id="bAll" class="go">Render what needs it</button>
     <button id="bFinish" title="Upscale the picked take of every clip not yet finished">Finish</button>
+    <button id="bExport" title="Download the film or its takes, or save them in Comfy's output folder">Export</button>
+    <button id="bText" class="tgap" title="This film as storyboard text">Text</button>
+    <button id="aResults" title="The results page, in a new tab">Results</button>
+    <span class="seg tgap" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
   </div>
   <div id="binp" class="pane"><div class="phead"><b>Cards</b><span class="tabs"><button data-tab="film">In this film</button><button data-tab="lib">Library</button></span><span style="flex:1"></span><button class="fold" id="foldBin" title="Hide the cards (C)">&lsaquo;</button></div>
     <div id="bin"></div><div class="split v" id="spBin" title="Drag to resize. Double-click: its own size"></div></div>
@@ -429,7 +472,7 @@
   <div id="tl">
     <div class="split h" id="spTl" title="Drag to resize. Double-click: as tall as it needs"></div>
     <div id="tlbar"><button class="fold" id="foldTl" title="Hide the timeline (T)">&#9662;</button><b class="sm">Timeline</b><span class="dim sm" id="tlinfo"></span><span style="flex:1"></span>
-      <span class="dim sm" id="tlhint">wheel zooms · drag moves · drag a shot's right edge for length · Delete · Ctrl+Z · Space plays</span>
+      <button class="sm" id="tlhint" title="Wheel: zoom&#10;Drag a shot: move it&#10;Drag a shot's right edge: its length&#10;Drag a card onto a shot: put it there&#10;Delete: remove what is selected&#10;Ctrl+Z: undo&#10;Space: play&#10;C, D, T: fold the cards, the details, the timeline">?</button>
       <button class="sm" id="bShy" title="Hide the rows marked shy with their eye">Hide shy rows</button></div>
     <div id="tlscroll"><div id="tlrow"><div id="tlhead"></div><div id="tlin">
       <div id="ruler"></div>
