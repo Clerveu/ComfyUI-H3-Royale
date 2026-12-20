@@ -1918,8 +1918,8 @@
       const s1 = shade("frz", 0, px(z1)), s2 = shade("frz", W() - px(z2), px(z2)), top = () => coreLen(sh) - 1;
       const g1 = grip("z1", "Drag right to open on a held frame up to there", Math.max(0, px(z1) - 5), { max: top() - z2, get: () => frz(sh)[0], set: (v) => setFrz(v, frz(sh)[1]),
         say: (v) => { s1.style.width = px(v) + "px"; g1.style.left = Math.max(0, px(v) - 5) + "px"; return v ? `holds a frame over its first ${v} frames · ${secs(v)}` : "no held frame"; } });
-      const g2 = grip("z2", "Drag left to hold a frame from there to the end", Math.max(0, W() - px(z2) - 5), { k: -1, max: top() - z1, get: () => frz(sh)[1], set: (v) => setFrz(frz(sh)[0], v),
-        say: (v) => { Object.assign(s2.style, { left: W() - px(v) + "px", width: px(v) + "px" }); g2.style.left = Math.max(0, W() - px(v) - 5) + "px"; return v ? `holds a frame over its last ${v} frames · ${secs(v)}` : "no held frame"; } });
+      const g2 = grip("z2", "Drag left to hold a frame from there to the end", Math.min(W() - 10, Math.max(0, W() - px(z2) - 5)), { k: -1, max: top() - z1, get: () => frz(sh)[1], set: (v) => setFrz(frz(sh)[0], v),
+        say: (v) => { Object.assign(s2.style, { left: W() - px(v) + "px", width: px(v) + "px" }); g2.style.left = Math.min(W() - 10, Math.max(0, W() - px(v) - 5)) + "px"; return v ? `holds a frame over its last ${v} frames · ${secs(v)}` : "no held frame"; } });
     }
     void was;
   }
