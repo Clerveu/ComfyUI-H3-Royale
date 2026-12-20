@@ -1259,6 +1259,7 @@
       track.append(b);
     }
     arms(L);
+    renderLines(L);
     drawRuler(L, ruler);
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
@@ -1341,7 +1342,7 @@
       }
     };
     const head = $("#tlhead"); head.textContent = "";
-    head.append(el("div", { class: "top" }, el("div", { class: "dim sm", style: "padding:42px 0 0 10px", text: "Shots" })));
+    head.append(el("div", { class: "top" }, el("div", { class: "dim sm", style: "padding:54px 0 0 10px", text: "Shots" })));
     if (shyFor !== P.id) loadShy();
     const T = tlRows(), specs = new Map(T.rows.map((r) => [r.id, specOf(r.id)])), headOf = new Map();
     rowOrder = [];
@@ -1665,43 +1666,47 @@
   }
   function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
   function arms(L) {   // each flow's overlaps: the last frames of the shot before and the first of the shot after, on those
-    // shots in the flow's grey, each dragged by its grip, with a bracket under the shots from one to the other; and its
-    // carry-through, the frames the shot before renders past its end for it (never seen), as a tab on that shot's end
+    // shots in the flow's grey, with a tab above each that is dragged by its outer edge; and its carry-through, the
+    // frames the shot before renders past its end for it (never seen): the faint end of that shot's line below the
+    // shots, under the start of the flow, dragged by its handle
     const keyf = KEYF(), track = $("#track");
     L.items.forEach((it, k) => {
       if (it.kind !== "join" || it.sh.join.kind !== "flow") return;
       const j = it.sh.join, A = L.items[k - 1], Z = L.items[k + 1] || L.items[0];   // the flow back into shot 1 overlaps shot 1
       const box = (x) => $(`.blk[data-ref="${x.ref}"]`), ea = box(A), ef = box(it), ez = box(Z);
       const scale = (x, b) => { const on = Math.max(1, onScreen(b)), W = x.w - 2; return { px: (f) => Math.round(f / on * W), per: W / on }; };
-      const sa = scale(A, A.sh), sz = scale(Z, Z.sh);
+      const sa = scale(A, A.sh), sz = scale(Z, Z.sh), sf = scale(it, j);
       const part = (e, cls) => { const d = el("div", { class: "arm " + cls + (keyf ? " fade" : "") }); e.append(d); return d; };
-      const parts = { held: part(ea, "held"), out: part(ez, "out") }, grips = {};
-      const loop = Z.x < it.x, brs = (loop ? [0, 1] : [0]).map(() => { const d = el("div", { class: "fbr" }); track.append(d); return d; });
-      const tab = keyf || j.ends === "end" ? null : el("div", { class: "ctab" });
-      if (tab) ea.append(tab);
+      const parts = { held: part(ea, "held"), out: part(ez, "out") };
+      const tab = (cls) => { const d = el("div", { class: "otab ts " + cls }); track.append(d); return d; };
+      const tabs = keyf ? {} : { hin: j.ends !== "end" ? tab("in") : null, hout: j.ends !== "start" ? tab("out") : null };
+      const tail = keyf || j.ends === "end" ? null : el("div", { class: "rl hid ts" }), nub = tail ? el("div", { class: "ctl ts" }) : null;
+      if (tail) track.append(tail, nub);
       const put = () => {
         const a = armIn(j), r = redraw(j), o = armOut(j), la = onScreen(A.sh);
         Object.assign(parts.held.style, { left: sa.px(la - a) + "px", width: sa.px(a) + "px" });
         Object.assign(parts.out.style, { left: "0px", width: sz.px(o) + "px" });
-        if (grips.hin) grips.hin.style.left = sa.px(la - a) - 5 + "px";
-        if (grips.hout) grips.hout.style.left = sz.px(o) - 5 + "px";
-        const x0 = A.x + sa.px(la - a), x1 = Z.x + sz.px(o);
-        if (loop) { Object.assign(brs[0].style, { left: x0 + "px", width: it.x + it.w - 2 - x0 + "px" }); Object.assign(brs[1].style, { left: Z.x + "px", width: sz.px(o) + "px" }); }
-        else Object.assign(brs[0].style, { left: x0 + "px", width: Math.max(2, x1 - x0) + "px" });
-        if (tab) { tab.textContent = r ? `» ${r}` : "»"; tab.classList.toggle("zero", !r);
-          tab.title = r ? `Carry-through: shot ${it.i + 1} renders ${r} frames past its end for the flow, never seen, so a movement doesn't slow down at the join. Drag to change it`
-            : `Drag right to carry a movement through: shot ${it.i + 1} renders frames past its end for the flow, never seen, so the movement doesn't slow down at the join`; }
+        if (tabs.hin) { Object.assign(tabs.hin.style, { left: A.x + sa.px(la - a) + "px", width: Math.max(10, sa.px(a)) + "px" }); tabs.hin.textContent = sa.px(a) > 20 ? a : "";
+          tabs.hin.title = `Overlaps ${a} frames of shot ${it.i + 1}. Drag its left edge to overlap more or less`; }
+        if (tabs.hout) { Object.assign(tabs.hout.style, { left: Z.x + "px", width: Math.max(10, sz.px(o)) + "px" }); tabs.hout.textContent = sz.px(o) > 20 ? o : "";
+          tabs.hout.title = `Overlaps ${o} frames of shot ${Z.i + 1}. Drag its right edge to overlap more or less`; }
+        if (tail) {
+          const w = Math.min(it.w - 2, sf.px(r));
+          Object.assign(tail.style, { left: it.x + "px", width: w + "px", display: r ? "" : "none" }); nub.style.left = it.x + w - 4 + "px";
+          nub.title = r ? `Carry-through: shot ${it.i + 1} renders ${r} frames past its end for the flow, never seen, so a movement doesn't slow down at the join. Drag to change it`
+            : `Drag right to carry a movement through: shot ${it.i + 1} renders frames past its end for the flow, never seen, so the movement doesn't slow down at the join`;
+        }
       };
-      const lit = (on) => { for (const x of [parts.held, parts.out, ...brs]) x.classList.toggle("lit", on); };
+      const lit = (on) => { for (const x of [parts.held, parts.out, tabs.hin, tabs.hout]) if (x) x.classList.toggle("lit", on); };
       ef.addEventListener("mouseenter", () => lit(true)); ef.addEventListener("mouseleave", () => lit(false));
       const words = { hin: (v) => `overlaps ${v} of shot ${it.i + 1}`, drop: (v) => v ? `carry-through ${v}` : "no carry-through", hout: (v) => `overlaps ${v} of shot ${Z.i + 1}` };
       const drag = (g, key, sc, toLeft) => {   // in H3's steps of 17 frames, only to amounts a run takes
         g.onpointerdown = (e) => {
           if (e.button) return;
-          e.stopPropagation(); g.setPointerCapture(e.pointerId); lit(true);
+          e.stopPropagation(); e.preventDefault(); g.setPointerCapture(e.pointerId); lit(true);
           const x0 = e.clientX, v0 = +j[key] || 0, lo = key === "drop" ? 0 : 5; let v = v0;
           g.onpointermove = (m) => {
-            const steps = Math.round((toLeft ? x0 - m.clientX : m.clientX - x0) / sc.per / 17);
+            const steps = Math.round((toLeft ? x0 - m.clientX : m.clientX - x0) / Math.max(0.5, sc.per) / 17);
             let c = Math.max(lo, v0 + 17 * steps);
             while (c !== v0 && !fits(() => { j[key] = c; })) c += c > v0 ? -17 : 17;
             v = c; j[key] = c; put(); j[key] = v0; say(words[key](c));
@@ -1709,13 +1714,24 @@
           g.onpointerup = () => { g.onpointermove = g.onpointerup = null; lit(false); say(""); if (v !== v0) edit(() => { j[key] = v; }); else put(); };
         };
       };
-      const grip = (key, on, sc, toLeft, title) => { const g = el("div", { class: "grip top", title }); grips[key] = g; on.append(g); drag(g, key, sc, toLeft); };
-      if (!keyf) {
-        if (j.ends !== "end") { grip("hin", ea, sa, true, `Drag to overlap more of shot ${it.i + 1}`); drag(tab, "drop", { per: Math.max(0.5, sa.per) }, false); }
-        if (j.ends !== "start") grip("hout", ez, sz, false, `Drag to overlap more of shot ${Z.i + 1}`);
-      }
+      if (tabs.hin) drag(tabs.hin, "hin", sa, true);
+      if (tabs.hout) drag(tabs.hout, "hout", sz, false);
+      if (nub) drag(nub, "drop", sf, false);
       put();
     });
+  }
+  // below the shots, a line under each: what it renders. Solid under what is seen; faint for what is rendered and never
+  // seen: a carry-through (drawn with its flow, above) and frames trimmed off a finished shot
+  function renderLines(L) {
+    const track = $("#track");
+    for (const it of L.items) {
+      if (it.kind !== "shot") continue;
+      const sh = it.sh, W = it.w - 2, px = (f) => Math.min(16, Math.round(f / Math.max(1, onScreen(sh)) * W));
+      const line = (cls, x, w) => { if (w > 0) track.append(el("div", { class: "rl ts" + cls, style: `left:${x}px;width:${w}px` })); };
+      line("", it.x, W);
+      if (cutA(sh)) line(" hid", it.x - px(cutA(sh)) - 1, px(cutA(sh)));
+      if (cutB(sh)) line(" hid", it.x + W + 1, px(cutB(sh)));
+    }
   }
   // a rendered frame of a shot and where the film shows it (trim, reverse, speed, freeze); null: not shown
   function rawToShown(b, r) {
@@ -1887,10 +1903,13 @@
     if (z1) shade("frz", 0, px(z1)); if (z2) shade("frz", W() - px(z2), px(z2));
     if (fi) shade("fin", 0, px(fi)); if (fo) shade("fout", W() - px(fo), px(fo));
     const canIn = !flowBefore(sh) && !disOf(sh), canOut = !flowAfter(sh) && !(nx && sh.join.kind === "cut" && disOf(nx)), both = !flowBefore(sh) && !flowAfter(sh);
-    const grip = (cls, title, left, o) => { const g = el("div", { class: "egrip " + cls, title }); g.style.left = left + "px"; box.append(g); dragFrames(g, Object.assign({ show: (v) => { t.textContent = o.say(v); } }, o)); return g; };
+    const grip = (cls, title, left, o) => {   // a fade's above the shot, in the strip over the shots; a freeze's on its bottom corner
+      const top = cls === "fi" || cls === "fo", g = el("div", { class: "egrip " + cls + (top ? " ts" : ""), title });
+      g.style.left = (top ? it.x : 0) + left + "px"; (top ? $("#track") : box).append(g);
+      dragFrames(g, Object.assign({ show: (v) => { t.textContent = o.say(v); } }, o)); return g; };
     const setFade = (a, b) => { sh.fade = a || b ? [a, b] : null; };
-    if (canIn) grip("fi", "Drag right to fade in from black", Math.max(0, px(fi) - 5), { get: () => fadeOf(sh)[0], set: (v) => setFade(v, fadeOf(sh)[1]), say: (v) => v ? `fades in over ${v} frames · ${secs(v)}` : "no fade in" });
-    if (canOut) grip("fo", "Drag left to fade out to black", Math.max(0, W() - px(fo) - 5), { k: -1, get: () => fadeOf(sh)[1], set: (v) => setFade(fadeOf(sh)[0], v), say: (v) => v ? `fades out over ${v} frames · ${secs(v)}` : "no fade out" });
+    if (canIn) grip("fi", "Drag right to fade in from black", Math.max(0, px(fi) - 6), { get: () => fadeOf(sh)[0], set: (v) => setFade(v, fadeOf(sh)[1]), say: (v) => v ? `fades in over ${v} frames · ${secs(v)}` : "no fade in" });
+    if (canOut) grip("fo", "Drag left to fade out to black", Math.max(0, W() - px(fo) - 6), { k: -1, get: () => fadeOf(sh)[1], set: (v) => setFade(fadeOf(sh)[0], v), say: (v) => v ? `fades out over ${v} frames · ${secs(v)}` : "no fade out" });
     if (both) {   // a freeze: the first or last frame held, the block longer by as much
       const grow = (v, side) => { const n = onScreen(sh) - frz(sh)[side] + v; box.style.width = Math.max(46, n / FPS * P.zoom) - 2 + "px"; };
       const setFrz = (a, b) => { sh.frz = a || b ? [a, b] : null; };

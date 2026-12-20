@@ -167,7 +167,7 @@
   #tlin { position:relative; flex:none; }
   /* the rows' heads: a column that stays at the left while the timeline scrolls sideways */
   #tlhead { position:sticky; left:0; z-index:7; width:156px; flex:none; background:var(--panel); border-right:1px solid var(--line); margin-right:8px; }
-  #tlhead .top { position:sticky; top:0; z-index:1; height:88px; background:var(--panel); }
+  #tlhead .top { position:sticky; top:0; z-index:1; height:112px; background:var(--panel); }
   #tlhead .ln { display:flex; align-items:center; gap:2px; padding:0 4px 0 8px; }
   #tlhead .ln .nm { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; cursor:pointer; }
   #tlhead .ln .nm:hover { color:var(--text); }
@@ -189,8 +189,17 @@
   /* over a cut: no time passes, so the ruler breaks */
   #ruler b.brk { position:absolute; top:2px; bottom:1px; width:10px; pointer-events:none;
     background:linear-gradient(110deg, transparent 28%, var(--dim) 28% 38%, transparent 38% 62%, var(--dim) 62% 72%, transparent 72%); opacity:.8; }
-  #track { position:sticky; top:18px; z-index:3; background:var(--panel); height:70px; padding-top:6px; }
-  #track > * { margin-top:6px; }
+  #track { position:sticky; top:18px; z-index:3; background:var(--panel); height:94px; padding-top:6px; }
+  #track > * { margin-top:18px; } #track > .ts { margin-top:0; }
+  /* above the shots: each flow's overlaps, dragged by their outer edge, and the fades; below: what each shot renders */
+  #track .otab { position:absolute; top:4px; height:12px; border-radius:3px 3px 0 0; background:var(--bridge); color:var(--text); font-size:9px; line-height:12px;
+    text-align:center; overflow:hidden; cursor:ew-resize; z-index:4; } #track .otab.in { border-left:3px solid var(--grip); } #track .otab.out { border-right:3px solid var(--grip); }
+  #track .otab:hover, #track .otab.lit { background:#6e7584; }
+  #track .egrip.ts { top:4px; width:12px; height:12px; z-index:4; cursor:ew-resize; opacity:.75; background:var(--text); clip-path:polygon(0 0, 100% 0, 50% 100%); }
+  #track .egrip.ts:hover { opacity:1; }
+  #track .rl { position:absolute; top:85px; height:4px; border-radius:2px; background:#8b92a0; pointer-events:none; }
+  #track .rl.hid { background:repeating-linear-gradient(90deg, #8b92a0 0 4px, transparent 4px 7px); }
+  #track .ctl { position:absolute; top:82px; width:8px; height:10px; border-radius:2px; background:var(--grip); cursor:ew-resize; z-index:4; opacity:.8; } #track .ctl:hover { opacity:1; }
   .blk { position:absolute; top:0; height:64px; border-radius:6px; border:1px solid var(--line); background:var(--shot); overflow:hidden; cursor:grab; padding:4px 7px; font-size:12px; }
   .blk.sel { outline:2px solid var(--sel); outline-offset:-1px; }
   .blk .t { color:var(--dim); white-space:nowrap; } .blk .w { overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
@@ -209,13 +218,6 @@
   .blk .arm.held, .blk .arm.out { background:var(--bridge); opacity:.55; border-top:3px solid #8b92a0; box-sizing:border-box; }
   .blk .arm.held.fade { background:linear-gradient(90deg, transparent, var(--bridge)); } .blk .arm.out.fade { background:linear-gradient(90deg, var(--bridge), transparent); }
   .blk .arm.lit { opacity:.85; border-top-color:var(--sel); }
-  /* a flow's bracket under the shots: from where it overlaps the shot before to where it overlaps the shot after */
-  #track .fbr { position:absolute; top:65px; height:3px; border-radius:2px; background:#8b92a0; opacity:.7; pointer-events:none; }
-  #track .fbr.lit { background:var(--sel); opacity:1; }
-  /* carry-through: frames a shot renders past its end for the flow after it, never seen. A tab on its right edge */
-  .blk .ctab { position:absolute; right:0; top:22px; height:16px; line-height:16px; padding:0 4px 0 5px; border-radius:4px 0 0 4px; font-size:10px; font-weight:600;
-    background:var(--grip); color:#14161a; cursor:ew-resize; z-index:4; opacity:.9; } .blk .ctab:hover { opacity:1; }
-  .blk .ctab.zero { display:none; opacity:.5; } .blk:hover .ctab.zero { display:block; }
   .blk .grip { position:absolute; width:10px; height:15px; border-radius:3px; background:var(--grip); cursor:ew-resize; z-index:3; opacity:.85; }
   .blk .grip.top { top:0; } .blk .grip.bot { bottom:0; } .blk .grip:hover { opacity:1; }
   .blk .edit { position:absolute; top:0; bottom:0; pointer-events:none; z-index:0; }
@@ -239,7 +241,7 @@
   .qprog .strip i.done { background:var(--good); } .qprog .strip i.cached { background:var(--b); } .qprog .strip i.shared { background:var(--b); opacity:.45; }
   .pinrow { margin-top:5px; gap:6px; align-items:center; } .pthumb { width:36px; height:36px; object-fit:cover; border-radius:4px; }
   #dropmark { position:absolute; top:0; width:3px; height:64px; background:var(--b); display:none; }
-  #gridmarks i { position:absolute; top:24px; height:70px; border-left:1px dotted var(--dim); }
+  #gridmarks i { position:absolute; top:36px; height:64px; border-left:1px dotted var(--dim); }
   #add, #addloop { position:absolute; top:0; height:64px; border-style:dashed; color:var(--dim); white-space:nowrap; }
   .lane { position:relative; margin-top:6px; }
   .lane .ln { position:relative; height:14px; line-height:14px; font-size:10px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
