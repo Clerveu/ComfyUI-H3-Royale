@@ -220,6 +220,7 @@
   .sec .act { margin-left:auto; display:flex; gap:4px; align-items:center; text-transform:none; letter-spacing:0; }
   .sec::details-content { height:0; overflow:clip; opacity:0; transition:height .18s ease, opacity .18s ease, content-visibility .18s allow-discrete; }
   .sec[open]::details-content { height:auto; opacity:1; }
+  .sec::details-content { padding-top:1px; }   /* a named box first in a section keeps its name in sight */
   .sec > .fld:first-of-type, .sec > summary + .fld, .sec > .sh + .fld { margin-top:10px; }
   .sec .sec { margin-top:10px; border-top-style:dashed; }
   /* cards shown by name and colour */
@@ -270,7 +271,6 @@
   /* the film's panel: the kit's rows, with room for the Royale box's longer names */
   .sec.fs { --lw:110px; }
   .sec.fs .pr > .pc > input[type=number] { width:100px; }
-  .sec.fs::details-content { padding-top:1px; }   /* a named box first in a section keeps its name in sight */
   .pr.fs-vid { align-items:start; } .pr.fs-vid > .pl { line-height:26px; }
   .sec.fs .pr.fs-vid > .pc > input[type=number] { width:56px; }
   .fs-w { color:var(--dim); font-size:12px; }
