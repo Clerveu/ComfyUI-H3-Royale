@@ -2095,7 +2095,9 @@
         sel = { type: null, ids: [] };
       });
     } else if (sel.type === "use") edit(() => { P.uses = P.uses.filter((u) => u.id !== sel.ids[0]); sel = { type: null, ids: [] }; });
-    else if (sel.type === "join") edit(() => { for (const r of sel.ids) blockOf(r).kind = "cut"; });
+    else if (sel.type === "join") edit(() => {   // a flow becomes a cut; a dissolve, a plain cut again
+      for (const r of sel.ids) { const j = blockOf(r), B = P.shots[P.shots.indexOf(shotOf(r)) + 1]; if (j.kind === "cut" && B && disOf(B)) B.dis = null; j.kind = "cut"; }
+    });
     else if (sel.type === "card") {
       const c = cardOf(sel.ids[0]);
       if (c) ask(`Remove ${c.name} from this film?`, { yes: "Remove" }).then((yes) => { if (yes) edit(() => { P.cards = P.cards.filter((x) => x.id !== c.id && x.of !== c.id); sel = { type: null, ids: [] }; }); });
