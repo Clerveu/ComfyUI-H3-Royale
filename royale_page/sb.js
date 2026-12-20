@@ -1921,7 +1921,7 @@
   let barMoved = 0;
   // a bar dragged by its middle is lifted: it floats under the pointer, and over a shot or flow it goes on that block
   // as a card dropped there would, over the lanes it keeps its length (as many shots and flows, starting on either; a
-  // video's on a shot) from the block under the pointer, only where a run would take it; a faint copy shows where.
+  // video's on a shot) from where its left edge is, only where a run would take it; a faint copy shows where.
   // Where that would lie over another bar of its row, a line opens under the row, and closes again when not needed.
   // With Alt held as the drag starts, the bar stays where it is and a copy lands
   function barMove(bar, u, L) {
@@ -1979,7 +1979,7 @@
         const hit = document.elementFromPoint(m.clientX, m.clientY), blk = hit && hit.closest("#track .blk[data-ref]");
         to = null; light(null);
         if (blk) { const t = tb.find((i) => i.ref === blk.dataset.ref), pl = t && onBlock(t); if (pl && fitsAt(pl)) { to = pl; light(blk); } }
-        else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) { const t = blockAtX(L, x); to = t ? nearest(t.x) : null; } }
+        else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) to = nearest(x - offX); }   // its start where the floating bar's left edge is
         if (to) put(ghost, to); else { ghost.remove(); closeSpares(); }
         say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : "Drop it on a shot, a flow or the lanes below them");
       };
