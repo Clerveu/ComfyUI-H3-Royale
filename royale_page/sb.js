@@ -541,7 +541,7 @@
       let n = 1;
       out = out.split(/(<d>[\s\S]*?<\/d>)/).map((part, k) => (k % 2 ? part : part.replace(CUT_RX, (m0, sec, off, str) => {
         const f = Math.round(+sec * FPS); if (!(f > 0 && f < onScreen(b))) return "";   // the warning under the words says so; the words after it stay
-        const before = str.slice(0, off).trim(), dot = before && !/[.!?>:]["”]?$/.test(before) ? "." : "";
+        const before = unmark(str.slice(0, off)).trim(), dot = before && !/[.!?>:]["”]?$/.test(before) ? "." : "";
         return dot + "\n" + M("fmt:cut", `[Shot ${++n}] At ${clockH3(((lead || 0) + shownToRaw(b, f)) / FPS)}, the shot cuts to`);
       }))).join("").replace(/^\n+/, "");
     }
@@ -4265,15 +4265,18 @@ void main() {
       const stopF = (name) => fruns.delete(name);
       const goF = (name, here, extra) => { const w = ways.get(name); if (!w || fruns.has(name)) return; const u = { id: uid(), card: w.card.id, a: here, b: here, ...JSON.parse(JSON.stringify(w.params)), ...extra }; uses.push(u); fruns.set(name, u); };
       const shots = []; let on = [], runs = new Map(); const uses = [], only = new Set();   // only: people who are just heard
+      const sayOf = (p) => { const key = `${p.kind} ${pieces.filter((x, i) => i <= pieces.indexOf(p) && x.kind === p.kind).length}`;   // the page's sentences changed by hand, for this piece
+        return Object.entries(Object.assign({}, P.parts || {}, (r.parts || {})[""] || {}, (r.parts || {})[key] || {})).filter(([k, v]) => k.startsWith("say:") && v).map(([, v]) => v); };
+      const unsaid = (t, p) => sayOf(p).reduce((x, v) => x.split(" " + v).join("").split(v).join(""), t || "").replace(/ {2,}/g, " ").trim();
       for (const p of pieces) {
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
-          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
+          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsaid(unsent(p.text, byName), p), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
           last.flowed = true;
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
-          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(p.text, byName), shots.length && P.settings.lead_in !== false ? 17 : 0), seed: p.seed || newSeed(),
+          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsaid(unsent(p.text, byName), p), shots.length && P.settings.lead_in !== false ? 17 : 0), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
                                                 trim: p.trim || null, speed: p.speed || null, rev: !!p.reverse, frz: p.freeze || null, fade: p.fade || null, dis: p.dissolve || null, vol: p.volume || null, mute: !!p.mute });
           shots.push(sh);
