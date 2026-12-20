@@ -1947,7 +1947,7 @@
       const put = (elm, pl) => {   // at its place, on the first line of its row where nothing else lies
         const a = pos.get(pl.a), z = pos.get(pl.b), l = a.x, r = z.x + z.w - 2;
         Object.assign(elm.style, { display: "", left: l + "px", width: r - l + "px" });
-        const free = (ln) => ![...ln.children].some((b) => b !== elm && b !== bar && b.classList.contains("bar") && !b.classList.contains("ghost") && !b.classList.contains("tick") &&
+        const free = (ln) => ![...ln.children].some((b) => b !== elm && b.classList.contains("bar") && !b.classList.contains("ghost") && !b.classList.contains("tick") &&
           parseFloat(b.style.left) < r && parseFloat(b.style.left) + parseFloat(b.style.width) > l);
         let ln = lines().find(free) || null;
         if (!ln) {
