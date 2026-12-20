@@ -2643,114 +2643,125 @@
     const c = inLib ? (lib[one] || { cards: [] }).cards[0] : sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
     if (!c) return;
     const kindName = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" }[c.kind];
-    box.append(el("h3", { text: inLib ? `${kindName}, in the library` : c.of ? `${kindName}: a variant of ${cardOf(c.of).name}` : kindName }));
-    if (inLib) box.append(el("div", { class: "dim sm", text: "Changes here are kept in the library, not in this film." }));
-    if (sel.type === "use") {
-      const u = P.uses.find((x) => x.id === one);
-      box.append(el("div", { class: "row", style: "margin:6px 0" }, el("button", { text: "Take it off these shots", onclick: removeSelected })));
-      if (c.kind === "person" || isFile(c)) box.append(el("div", { class: "usebox" }, ...useFields(u, c)));
-      if (c.kind === "place") box.append(el("div", { class: "usebox" }, el("div", { class: "lab", text: "On these shots it is" }), framingPick(framingOf(u), c, (v) => {
-        u.framing = v; const pos = posMap();   // the picture is what each shot opens on now, not shot 1's first frame
-        if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; })));
-    }
-    const nm = field(c, "name", "input", { type: "text", live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
+    const parent = c.of ? cardOf(c.of) : null, plain = isWords(c) || isLora(c) || isFile(c);
+    // the heading: its thumbnail, its name, what kind it is, its colour on this page
+    const nm = field(c, "name", "input", { type: "text", class: "ttl", title: plain && !isFile(c) ? "One word." : `One word. Write it in a shot's words to mean this ${c.kind === "person" ? "character" : c.kind}.`,
+      live: () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); drawBin(); drawTimeline(); } });
     nm.onblur = () => {
       const taken = (n) => !n || n.length < 2 || RESERVED.has(n) || (inLib ? Object.values(lib).some((e) => e.cards[0] !== c && e.kind === c.kind && e.cards[0].name === n) : P.cards.some((x) => x !== c && x.name === n && (x.of || null) === (c.of || null)));
       if (!taken(c.name)) return;
       let k = 2, base = c.name.length < 2 ? c.kind : c.name; while (taken(base + k)) k++;   // "look" becomes "look2"
       c.name = base + k; changed(); draw();
     };
-    box.append(el("div", { class: "lab", text: "Name (one word" + (isWords(c) || isLora(c) ? ")" : "; write it in a shot's words to mean this " + (c.kind === "person" ? "character" : c.kind === "sound" ? "sound" : c.kind) + ")") }), nm);
-    {   // its colour on this page: the list, its bars, its name in the words
-      const own = c.color || null, pick = el("input", { type: "color", class: "colpick", value: colOf(c) || kindHex(c.kind), title: "Pick its colour on this page" });
-      let live = false;
-      pick.oninput = () => { if (!live) { snap(); live = true; } c.color = pick.value; drawBin(); drawTimeline(); };
-      pick.onchange = () => { live = false; changed(); draw(); };
-      box.append(el("div", { class: "row sm", style: "margin-top:6px;gap:6px" }, el("span", { class: "dim", text: "Colour" }), pick,
-        own ? el("button", { text: "Its kind's colour", onclick: () => edit(() => { delete c.color; }) }) : c.of && colOf(c) ? el("span", { class: "dim", text: "(its card's)" }) : null));
+    let thumb;
+    if (plain) {   // a picture for the list only: the thumbnail is where it is picked
+      const tip = "Pick a picture to show for this card in the list. H3 is never sent it.";
+      const menu = (e) => popMenu(e.currentTarget, [["From this computer", () => pickFiles(c, "thumb")], ["From Comfy's folders", () => fromComfy("picture", false, (got) => applyFiles(c, "thumb", got))],
+        c.thumb ? ["Remove", () => edit(() => { delete c.thumb; })] : null]);
+      thumb = c.thumb ? el("img", { class: "th pick", src: picURL(c.thumb, 240), title: tip, onclick: menu }) : el("div", { class: "th pick", text: "+", title: tip, onclick: menu });
+    } else {
+      const pic = thumbOf(c);
+      thumb = pic ? el("img", { class: "th", src: picURL(pic, 240) }) : el("div", { class: "th" + ((c.clips || []).length ? "" : " nopic"), text: (c.clips || []).length ? "▶" : "" });
     }
-    if (isWords(c) || isLora(c) || isFile(c)) {   // a picture for the list only
-      box.append(el("div", { class: "lab", text: "Thumbnail" }));
-      if (c.thumb) box.append(el("div", { class: "pics" }, el("div", { class: "p" }, el("img", { src: picURL(c.thumb, 240), title: "Another picture", onclick: () => pickFiles(c, "thumb") }),
-        el("button", { text: "✕", title: "Take the thumbnail off", onclick: () => edit(() => { delete c.thumb; }) }))));
-      else box.append(el("div", { class: "row", style: "gap:6px" }, el("button", { text: "+ thumbnail", onclick: () => pickFiles(c, "thumb") }),
-        el("button", { text: "From Comfy's folders", onclick: () => fromComfy("picture", false, (got) => applyFiles(c, "thumb", got)) })));
-      box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Pick a picture to show for this card in the list. H3 is never sent it." }));
+    const colour = colOf(c) || kindHex(c.kind), pick = el("input", { type: "color", class: "colpick", value: colour });
+    const sw = el("label", { class: "sw", style: "background:" + colour, title: "Its colour on this page" }, pick);
+    let liveCol = false;
+    pick.oninput = () => { if (!liveCol) { snap(); liveCol = true; } c.color = pick.value; sw.style.background = pick.value; drawBin(); drawTimeline(); };
+    pick.onchange = () => { liveCol = false; changed(); draw(); };
+    box.append(phead(nm, { left: thumb, kind: kindName + (inLib ? " · in the library" : parent ? " · variant of " + parent.name : ""),
+      right: [c.color ? ibtn("↺", "Back to its kind's colour", () => edit(() => { delete c.color; })) : null, sw] }));
+    if (inLib) box.append(el("div", { class: "note", text: "Changes here are kept in the library, not in this film." }));
+    if (sel.type === "use") {   // the bar's own controls, then the card's
+      const u = P.uses.find((x) => x.id === one);
+      const kids = c.kind === "person" || isFile(c) ? useFields(u, c) : c.kind === "place" ? [prow("Used as", framingPick(framingOf(u), c, (v) => {
+        u.framing = v; const pos = posMap();   // the picture is what each shot opens on now, not shot 1's first frame
+        if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; }))] : [];
+      box.append(part("On these shots", kids, { act: el("button", { text: "Take it off", onclick: removeSelected }) }), part("The card", []));
     }
+    const textBox = (key, ph, o = {}) => field(c, key, o.tag || "textarea", Object.assign({ placeholder: ph }, o.tag === "input" ? { type: "text", title: ph } : {}));   // a one-line box: the whole instruction on hovering it
+    const cf = (caption, control, o = {}) => fld(caption, control, Object.assign({ cls: "cf" }, o));
     if (isLora(c)) box.append(loraPanel(c));
     else if (isWords(c)) {
-      const [lab, ph] = { look: ["The words it adds to every shot it is on", "cold blue light, wet boards, handheld"],
-                          camera: ["How it's filmed: lens, film stock, a rule for every shot it is on. It goes in with the look", "Shot on 35mm film with a wide-angle lens."],
-                          summary: ["What this stretch of the film is, in a sentence. It goes in H3's summary", "A product keynote."],
-                          soundscape: ["What it sounds like wherever this is on. Sounds only: no voices, no speech", "gulls, wind, water against the posts"],
-                          music: ["The music laid over the scene, in words. A shot with no music on it is told there is none", "slow solo piano, sparse"] }[c.kind];
-      box.append(el("div", { class: "lab", text: lab }), field(c, "is", "textarea", { placeholder: ph }));
-      if (c.kind === "look") box.append(colourPanel(c));
+      const [cap, ph, tip] = { look: ["Look", "Describe the look of every shot it is on: cold blue light, wet boards, handheld"],
+                               camera: ["How it's filmed", "Describe the lens, the film stock, a rule for every shot it is on: Shot on 35mm film with a wide-angle lens.", "It goes in with the look."],
+                               summary: ["Summary", "Say what this stretch of the film is, in a sentence: A product keynote.", "It goes in H3's summary."],
+                               soundscape: ["Soundscape", "Describe what it sounds like, sounds only: gulls, wind, water against the posts", "Sounds only: no voices, no speech."],
+                               music: ["Music", "Describe the music laid over the scene: slow solo piano, sparse", "A shot with no music on it is told there is none."] }[c.kind];
+      box.append(cf(cap, textBox("is", ph), { tip }));
       if (c.kind === "camera") {
-        const add = el("select", {}, el("option", { value: "", text: "Put in a ready-made move…" }), ...MOVES.map(([n, t]) => el("option", { value: t, text: n })));
+        const add = el("select", { class: "mvpick" }, el("option", { value: "", text: "Put in a ready-made move…" }), ...MOVES.map(([n, t]) => el("option", { value: t, text: n })));
         add.onchange = () => edit(() => { c.move = ((c.move || "").trim() + " " + add.value).trim(); });
-        box.append(el("div", { class: "lab", text: "Framing and movement. It opens the shot's words" }), field(c, "move", "textarea", { style: "min-height:60px", placeholder: "The camera pushes in at slow speed toward zara." }), el("div", { style: "margin-top:5px" }, add));
+        box.append(cf("Framing and movement", textBox("move", "The camera pushes in at slow speed toward zara."), { tip: "It opens the shot's words." }), add);
       }
+      if (c.kind === "look") box.append(colourPanel(c));
     } else if (isFile(c)) {
-      const snd = c.kind === "sound";
-      box.append(el("div", { class: "lab", text: snd ? "The recording" : "The video" }));
-      if (c.file) box.append(el("div", { class: "dim sm", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }));
-      box.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: c.file ? "Another file" : snd ? "+ sound file" : "+ video file", onclick: () => pickFiles(c, c.kind) }),
-        el("button", { text: "From Comfy's folders", onclick: () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got)) })));
-      if (c.file) {
+      const snd = c.kind === "sound", pk = () => pickFiles(c, c.kind), cm = () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got));
+      if (!c.file) box.append(addTile(snd ? "+ A recording: a song, a voice, a sound" : "+ A video", pk, cm, { wide: true }));
+      else {
         const t = [+c.t0 || 0, +c.t1 || 0], cut = !snd && (c.crop || c.mirror);
-        box.append(el("div", { class: "row", style: "margin-top:6px" }, el("button", { text: snd ? "Choose its part" : "Choose its part, crop or mirror it", onclick: () => trimCard(c) })));
-        if (t[0] || t[1] || cut) box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
+        box.append(el("div", { class: "note", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }),
+          el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm)));
+        if (t[0] || t[1] || cut) box.append(el("div", { class: "note", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
-      if (sel.type === "card") box.append(el("p", { class: "dim sm", text: "Drag it onto a shot, then click its bar on the timeline to say what it is for there. The same file can do different things on different shots." }));
+      if (sel.type === "card" && !P.uses.some((u) => u.card === c.id)) box.append(el("div", { class: "note", text: "Drag it onto a shot. Its bar says what it is for there." }));
     } else if (c.kind === "picture") {
-      const pics = el("div", { class: "pics" });
-      if ((c.pics || []).length) pics.append(el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) })));
-      else pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c, "picture") }), el("div", { class: "add", text: "from Comfy", title: "A picture already in Comfy's input or output folder", onclick: () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got)) }));
+      const pk = () => pickFiles(c, "picture"), cm = () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got));
+      if ((c.pics || []).length) box.append(el("div", { class: "pics" }, el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }),
+        el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) }))));
+      else box.append(addTile("+ A picture H3 sees", pk, cm, { wide: true }));
       const lv = el("select", { title: "How closely H3 is told to keep to it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || "weak_reference"; lv.onchange = () => edit(() => { c.level = lv.value; });
-      const lvSet = !!c.level && c.level !== "weak_reference", lvRow = [el("div", { class: "lab", text: "H3 keeps" }), el("div", { class: "row" }, lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null)];
-      box.append(el("div", { class: "lab", text: "A picture H3 sees and you say what for" }), pics,
-        el("div", { class: "lab", text: "What it is" }), field(c, "is", "textarea", { style: "min-height:50px", placeholder: "the color palette for the cups" }),
-        el("div", { class: "lab", text: "What to take from it" }), field(c, "keep", "textarea", { style: "min-height:50px", placeholder: "only its colors; the picture itself is never shown" }),
-        ...(lvSet ? lvRow : tier(3, lvRow)));
-    } else {
-      const pics = el("div", { class: "pics" });
-      (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
-      (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: refFile(f).split("/").pop() + ". Choose its part, crop or mirror it", style: clipLook(f), onclick: () => editClip(f, false, (r) => edit(() => { c.clips[k] = r; })) }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
-      pics.append(el("div", { class: "add", text: "+ picture", onclick: () => pickFiles(c) }), el("div", { class: "add", text: "from Comfy", title: "Pictures or videos already in Comfy's input or output folder", onclick: () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got)) }), el("div", { class: "add", text: "+ video", title: "They are someone or something in a video: say which under it (“the man in the blue shirt”)", onclick: () => pickFiles(c, "clip") }));
-      box.append(el("div", { class: "lab", text: c.of ? "Pictures (none = the same pictures)" : c.kind === "thing" ? "Pictures (none = its description is all it is)" : "Pictures" }), pics);
-      box.append(el("div", { class: "lab", text: { person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind] + ((c.pics && c.pics.length) || (c.clips || []).length ? " (with a picture, “a woman” is sent as “the woman”: it means the one shown)" : "") }),
-        field(c, "is", "textarea", { style: "min-height:60px", placeholder: { person: "a woman in a red coat", place: "a wooden pier at dusk", thing: "a black electric guitar with white tribal graphics" }[c.kind] }));
-      box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
-      const lv0 = c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved";
-      const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || lv0; lv.onchange = () => edit(() => { c.level = lv.value; });
-      const lvSet = !!c.level && c.level !== lv0 && c.kind !== "person", lvRow = el("div", { class: "row" }, lv, lvSet ? backBtn(() => { delete c.level; }) : null);
-      if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(...(lvSet || c.kind === "person" ? [lvRow] : tier(3, lvRow)));
-      if (c.kind === "place") {
-        box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
-        if (!inLib) box.append(...drawRow(c));
+      const lvSet = !!c.level && c.level !== "weak_reference";
+      box.append(cf("What it is", textBox("is", "Say what it is: the color palette for the cups")),
+        cf("What to take from it", textBox("keep", "Say what to take from it: only its colors; the picture itself is never shown")),
+        prow("H3 keeps", [lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null], { tier: lvSet ? null : 3 }));
+    } else {   // a character, a place, a thing: what it is, its pictures, what to keep of them, how it is used, its voice
+      const has = !!((c.pics || []).length || (c.clips || []).length);
+      box.append(cf({ person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind],
+        textBox("is", { person: "Describe them: a woman in a red coat", place: "Describe the place: a wooden pier at dusk", thing: "Describe it: a black electric guitar with white tribal graphics" }[c.kind]),
+        { tip: "With a picture, “a woman” is sent as “the woman”: it means the one shown." }));
+      const pk = () => pickFiles(c, "media"), cm = () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got));
+      const tip = "Pictures, or a video they are in (say which one they are under it: “the man in the blue shirt”).";
+      if (!has) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip }));
+      else {
+        const pics = el("div", { class: "pics" });
+        (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
+        (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: refFile(f).split("/").pop() + ". Choose its part, crop or mirror it", style: clipLook(f), onclick: () => editClip(f, false, (r) => edit(() => { c.clips[k] = r; })) }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
+        pics.append(addTile("+", pk, cm, { tip }));
+        box.append(pics);
       }
+      if (c.kind === "place" && !inLib) box.append(sec("card:draw", "Have H3 draw it", drawRow(c), { force: !!oneLine(c.drawWords) || !!(c.draws && c.draws.list.length) }));
+      if (has || c.of) {
+        const lv0 = c.of && !has ? "partially_preserved" : "fully_preserved";
+        const lv = el("select", { title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || lv0; lv.onchange = () => edit(() => { c.level = lv.value; });
+        const lvSet = !!c.level && c.level !== lv0 && c.kind !== "person";
+        box.append(cf("Keep", textBox("keep", c.kind === "person" ? "Say what to keep from the pictures: her appearance and clothing" : "Say what to keep from the pictures. Empty: as shown", { tag: "input" })),
+          prow("H3 keeps", [lv, lvSet ? backBtn(() => { delete c.level; }) : null], { tier: lvSet || c.kind === "person" ? null : 3 }));
+      }
+      if (c.kind === "place") box.append(prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }));
       if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
-        box.append(el("div", { class: "lab", text: "The page writes of them as" }), pr);
+        box.append(prow("Referred to as", pr, { tip: "For the sentences the page writes about them: “She stops talking.”" }));
       }
       if (c.kind === "person") {   // a voice: a sample, and anything to say about it. It goes along where they speak
-        box.append(el("div", { class: "lab", text: c.of ? "Voice (none = the same voice)" : "Voice" }));
-        if (c.voice) { const au = el("audio", { src: viewURL(c.voice), controls: true, style: "width:100%;height:32px" });
-          box.append(el("div", { class: "row" }, el("div", { class: "grow" }, au), el("button", { text: "Trim", title: "Choose the part of it H3 is handed", onclick: () => editClip(c.voice, true, (r) => edit(() => { c.voice = r; })) }),
-          el("button", { text: "✕", title: "Remove the voice sample", onclick: () => edit(() => { c.voice = null; }) })));
-          const vs = refSet(c.voice).trim; if (vs) box.append(el("div", { class: "dim sm", text: `H3 is handed ${clock(vs.start)} to ${vs.end ? clock(vs.end) : "its end"}` })); }
-        else box.append(el("div", { class: "row", style: "gap:6px" }, el("button", { text: "+ voice sample", onclick: () => pickFiles(c, "voice") }), el("button", { text: "From Comfy's folders", onclick: () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)) })));
-        box.append(el("div", { class: "dim sm", style: "margin-top:4px", text: "Provide a clear 4-6 second voice sample starting and ending on a pause." }));
-        box.append(field(c, "voiceNote", "input", { type: "text", style: "width:100%;margin-top:5px", placeholder: "Describe their voice: a hoarse voice with a Scottish accent" }));
+        const v = [];
+        if (c.voice) {
+          v.push(el("div", { class: "row voice" }, el("audio", { src: viewURL(c.voice), controls: true }), el("button", { text: "Trim", title: "Choose the part of it H3 is handed", onclick: () => editClip(c.voice, true, (r) => edit(() => { c.voice = r; })) }),
+            ibtn("✕", "Remove the voice sample", () => edit(() => { c.voice = null; }))));
+          const vs = refSet(c.voice).trim; if (vs) v.push(el("div", { class: "note", text: `H3 is handed ${clock(vs.start)} to ${vs.end ? clock(vs.end) : "its end"}` }));
+        } else v.push(addTile("Provide a clear 4-6 second voice sample starting and ending on a pause.", () => pickFiles(c, "voice"), () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)), { wide: true, tip: parent ? `None: the same voice as ${parent.name}'s.` : null }));
+        v.push(cf("Their voice", textBox("voiceNote", "Describe their voice: a hoarse voice with a Scottish accent", { tag: "input" })));
+        box.append(sec("card:voice", "Voice", v, { open: true }));
       }
-      if (!c.of && !inLib) box.append(el("div", { class: "row", style: "margin-top:12px" }, el("button", { text: "+ variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) })));
     }
-    if (inLib) box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { class: "go", text: "Add to this film", onclick: () => loadFromLib(lib[sel.ids[0]]) }),
-      el("button", { text: "Remove from the library", onclick: async () => { if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } })));
-    else box.append(el("div", { class: "row", style: "margin-top:16px;gap:6px" }, el("button", { text: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } }),
-      el("button", { text: "Save to library", title: c.of ? `Saves ${cardOf(c.of).name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) })));
+    // last, what is done with the card itself
+    box.append(inLib
+      ? el("div", { class: "row acts" }, el("button", { class: "go", text: "Add to this film", onclick: () => loadFromLib(lib[sel.ids[0]]) }), el("span", { class: "grow" }),
+        el("button", { text: "Remove from the library", onclick: async () => { if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } }))
+      : el("div", { class: "row acts" },
+        isSubject(c) && !c.of ? el("button", { text: "+ Variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) }) : null,
+        el("button", { text: "Save to library", title: c.of ? `Saves ${parent.name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) }), el("span", { class: "grow" }),
+        el("button", { text: "Remove", title: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
     fold((sel.type === "use" ? "use:" : "card:") + c.kind);
   }
   // a block's own settings: empty = the film's. Filled in once the box's own lists are in
@@ -2961,21 +2972,16 @@
   }
   // a LoRA card: its file, strength, how much reaches each side or which blocks, and where it is on
   function colourPanel(c) {   // done to the frames of every block its bars are on, after rendering; never sent to H3
-    const out = el("div", {}), bw = el("input", { type: "checkbox" }); bw.checked = !!c.bw;
-    bw.onchange = () => edit(() => { c.bw = bw.checked || null; });
-    out.append(el("label", { class: "row sm", style: "margin-top:10px;gap:6px" }, bw, "Make the shots it is on black and white"));
-    let live = false;
-    for (const [k, lab, lo, hi, st, d] of COLOUR) {
-      const r = el("input", { type: "range", min: lo, max: hi, step: st, style: "flex:1" }), v = el("span", { class: "dim", style: "min-width:38px;text-align:right" });
-      const cur = () => (c.col && said(c.col[k]) ? +c.col[k] : d);
-      r.value = cur(); v.textContent = String(cur());
-      r.oninput = () => { if (!live) { snap(); live = true; } c.col = Object.assign({}, c.col, { [k]: +r.value }); if (+r.value === d) delete c.col[k]; v.textContent = r.value; drawViewer(); };
-      r.onchange = () => { live = false; changed(); draw(); };
-      r.ondblclick = () => edit(() => { if (c.col) delete c.col[k]; });
-      out.append(el("div", { class: "row sm", style: "gap:6px", title: "Double-click to put it back" }, el("span", { style: "min-width:72px", text: lab }), r, v));
+    const kids = [tk("Black and white", c.bw, (v) => edit(() => { c.bw = v || null; }))];
+    for (const [k, lab, lo, hi, st, d] of COLOUR) {   // each rests at its default: the fill shows how far it has been moved, and which way
+      let live = false;
+      const put = (v) => { c.col = Object.assign({}, c.col, { [k]: v }); if (v === d) delete c.col[k]; };
+      kids.push(slider(lab, { min: lo, max: hi, step: st, value: c.col && said(c.col[k]) ? +c.col[k] : d, rest: d,
+        live: (v) => { if (!live) { snap(); live = true; } put(v); drawViewer(); },
+        set: (v) => { if (live) { live = false; changed(); draw(); } else edit(() => { if (v !== d) put(v); else if (c.col) delete c.col[k]; }); } }));
     }
-    out.append(lutPanel(c));
-    return out;
+    kids.push(...lutPanel(c));
+    return sec("card:colour", "After rendering", kids, { open: true, tip: "Done to the frames of the shots it is on, after rendering. Never sent to H3." });
   }
   // ---- a look's LUT: a film stock or a grade as a 3D .cube, at a strength, after the colour settings and before
   // black and white. From the pack's library (luts/), Comfy's input folder or the computer
@@ -2995,31 +3001,26 @@
     edit(() => { c.lut = Object.assign({ file }, said(c.lut && c.lut.mix) && +c.lut.mix < 1 ? { mix: +c.lut.mix } : {}); });
   }
   function lutPanel(c) {
-    const out = el("div", { style: "margin-top:10px" }), name = el("span", { class: "grow sm", text: lutOn(c) ? c.lut.file.split("/").pop() : "none" });
-    lutList().then((all) => { const x = lutOn(c) && all.find((e) => e.file === c.lut.file); if (x) name.textContent = `${x.name} · ${LUT_BY[x.by] || x.by}`; });
+    const on = lutOn(c), name = el("span", { class: "lutname" + (on ? "" : " dim"), text: on ? c.lut.file.split("/").pop() : "none" });
+    lutList().then((all) => { const x = on && all.find((e) => e.file === c.lut.file); if (x) name.textContent = `${x.name} · ${LUT_BY[x.by] || x.by}`; });
     const fileIn = el("input", { type: "file", accept: ".cube", style: "display:none" });
     fileIn.onchange = async () => { const f = fileIn.files[0]; if (!f) return; try { await setLut(c, await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } };
-    out.append(el("div", { class: "lab", text: "LUT" }),
-      el("div", { class: "row", style: "gap:6px" }, name, lutOn(c) ? el("button", { text: "✕", title: "Take the LUT off", onclick: () => edit(() => { delete c.lut; }) }) : null),
-      el("div", { class: "row", style: "margin-top:5px;gap:6px;flex-wrap:wrap" },
-        el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; drawInspector(); } }),
-        el("button", { text: "From Comfy's folders", onclick: () => fromComfy("lut", false, (got) => setLut(c, got[0])) }),
-        el("button", { text: "From the computer", onclick: () => { fileIn.value = ""; fileIn.click(); } }), fileIn));
-    if (lutOn(c)) {
-      const r = el("input", { type: "range", min: 0, max: 1, step: 0.01, style: "flex:1" }), v = el("span", { class: "dim", style: "min-width:38px;text-align:right" });
-      let live = false; r.value = mixOf(c); v.textContent = mixOf(c).toFixed(2);
-      r.oninput = () => { if (!live) { snap(); live = true; } c.lut = Object.assign({}, c.lut, { mix: +r.value }); if (+r.value === 1) delete c.lut.mix; v.textContent = (+r.value).toFixed(2); drawViewer(); };
-      r.onchange = () => { live = false; changed(); draw(); };
-      r.ondblclick = () => edit(() => { delete c.lut.mix; });
-      out.append(el("div", { class: "row sm", style: "gap:6px;margin-top:5px", title: "Double-click to put it back" }, el("span", { style: "min-width:72px", text: "Strength" }), r, v));
+    const out = [prow("LUT", [name, on ? ibtn("✕", "Take the LUT off", () => edit(() => { delete c.lut; })) : null]),
+      el("div", { class: "row lutbtns" }, el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; drawInspector(); } }),
+        addBtn("+ File", () => { fileIn.value = ""; fileIn.click(); }, () => fromComfy("lut", false, (got) => setLut(c, got[0]))), fileIn)];
+    if (on) {
+      let live = false;
+      out.push(slider("Strength", { min: 0, max: 1, step: 0.01, value: mixOf(c), rest: 1, fmt: (v) => v.toFixed(2),
+        live: (v) => { if (!live) { snap(); live = true; } c.lut = Object.assign({}, c.lut, { mix: v }); if (v === 1) delete c.lut.mix; drawViewer(); },
+        set: () => { if (live) { live = false; changed(); draw(); } else edit(() => { delete c.lut.mix; }); } }));
     }
-    if (lutOpen === c.id) out.append(lutBrowser(c));
+    if (lutOpen === c.id) out.push(lutBrowser(c));
     return out;
   }
   // the library as a list grouped by kind: moving over a name (the mouse, or the arrow keys in the box above it) shows
   // it in the viewer at once; a click or Enter keeps it; leaving the list or Escape puts back the one kept
   function lutBrowser(c) {
-    const kept = c.lut ? Object.assign({}, c.lut) : null, find = el("input", { type: "text", placeholder: "Type part of a name to narrow the list", style: "width:100%" });
+    const kept = c.lut ? Object.assign({}, c.lut) : null, find = el("input", { type: "text", class: "lutfind", placeholder: "Type part of a name to narrow the list" });
     const list = el("div", { class: "lutlist" }); let rows = [], hi = -1;
     const show = (file) => { if ((c.lut && c.lut.file) === file) return; if (file) c.lut = Object.assign({}, kept || {}, { file }); else delete c.lut; drawViewer(); };
     const back = () => { if (kept) c.lut = Object.assign({}, kept); else delete c.lut; drawViewer(); };
@@ -3059,27 +3060,25 @@
   function loraPanel(c) {
     const wrap = el("div", {});
     panelInfo().then((pn) => {
-      const x = el("select", { style: "max-width:100%" }, el("option", { value: "", text: "none" }), ...[...new Set([...(pn.loras || []), c.file])].filter((n) => n && n !== "none").map((n) => el("option", { value: n, text: n })));
+      const x = el("select", {}, el("option", { value: "", text: "none" }), ...[...new Set([...(pn.loras || []), c.file])].filter((n) => n && n !== "none").map((n) => el("option", { value: n, text: n })));
       x.value = c.file || "";
       x.onchange = () => edit(() => { if (x.value && (!c.name || /^lora\d*$/.test(c.name))) c.name = loraName(x.value, c); c.file = x.value; });
-      const num = (k, lo, hi, ph) => { const i = el("input", { type: "number", step: 0.05, min: lo, max: hi, style: "width:80px", placeholder: ph });
+      const num = (k, lo, hi, ph) => { const i = el("input", { type: "number", step: 0.05, min: lo, max: hi, placeholder: ph });
         i.value = said(c[k]) ? c[k] : ""; i.onchange = () => edit(() => { if (i.value === "") delete c[k]; else c[k] = Math.min(hi, Math.max(lo, +i.value)); }); return i; };
-      const sided = ["picture", "sound", "words"].some((k) => said(c[k]) && +c[k] !== 1), bl = el("input", { type: "text", style: "width:160px", placeholder: "all", disabled: sided });
+      const sided = ["picture", "sound", "words"].some((k) => said(c[k]) && +c[k] !== 1), bl = el("input", { type: "text", placeholder: "all", disabled: sided });
       bl.value = c.blocks || ""; bl.onchange = () => edit(() => { c.blocks = bl.value.trim(); });
       const sides = ["picture", "sound", "words"].map((k) => { const i = num(k, 0, 2, "1"); i.disabled = !!oneLine(c.blocks); return [k, i]; });
-      const go = el("select", { style: "max-width:100%" }, el("option", { value: "", text: "its own bars: drag it onto shots" }),
+      const go = el("select", {}, el("option", { value: "", text: "its own bars: drag it onto shots" }),
         ...orderedCards().filter((o) => !isLora(o)).map((o) => el("option", { value: o.id, text: cardName(o) })));
       go.value = c.follows || "";
       go.onchange = () => edit(() => {
         if (!go.value && c.follows) for (const [a, b] of followRuns(c)) P.uses.push({ id: uid(), card: c.id, a, b });   // its bars stay where they were
         c.follows = go.value || null;
       });
-      wrap.append(el("div", { class: "lab", text: "LoRA file" }), x,
-        el("div", { class: "row", style: "margin-top:5px" }, "strength", num("strength", -4, 4, "1")),
-        el("div", { class: "lab", text: "Set how much of it reaches the picture, the sound and the words: 1 leaves it as it is, 0 keeps it off" }),
-        el("div", { class: "row sm" }, ...sides.flatMap(([k, i]) => [k, i])),
-        el("div", { class: "lab", text: "Type which of H3's blocks it goes onto (0-24, or 0-9,40-49), or leave it empty for all" }), bl,
-        sel.type === "lib" ? null : el("div", { class: "lab", text: "Pick a card for it to go with, to have it on wherever that card is seen" }), sel.type === "lib" ? null : go);
+      wrap.append(prow("File", x), prow("Strength", num("strength", -4, 4, "1")),
+        sel.type === "lib" ? null : prow("Goes with", go, { tip: "Have it on wherever that card is seen, or give it bars of its own by dragging it onto shots." }),
+        prow("Reaches", el("div", { class: "trio" }, ...sides.map(([k, i]) => el("label", {}, el("span", { text: k }), i))), { tip: "How much of it reaches the picture, the sound and the words: 1 leaves it as it is, 0 keeps it off." }),
+        prow("Blocks", bl, { tip: "Which of H3's blocks it goes onto: 0-24, or 0-9,40-49. Empty: all." }));
       if (sided) bl.title = "A LoRA with a picture, sound or words number goes on whole";
       if (oneLine(c.blocks)) for (const [, i] of sides) i.title = "A LoRA cut by blocks goes on with all of it on every side";
     });
@@ -3087,7 +3086,7 @@
   }
   // what a bar is for: the choices on a character's, a sound's or a video's stretch
   function framingPick(v, c, on) {
-    const has = !!placePic(c), x = el("select", { style: "max-width:100%" }, el("option", { value: "stage", text: "somewhere to stage shots in" }),
+    const has = !!placePic(c), x = el("select", {}, el("option", { value: "stage", text: "somewhere to stage shots in" }),
       el("option", { value: "frame", text: has ? "that exact framing: each shot opens on its picture" : "that exact framing (give it a picture first)", disabled: !has }));
     x.value = has ? v : "stage"; x.onchange = () => edit(() => on(x.value));
     return x;
@@ -3096,23 +3095,23 @@
   const drawCards = (c) => P.cards.filter((x) => x !== c && !x.of && (isSubject(x) || x.kind === "picture") && (x.pics || []).length);
   const drawNamed = (c) => { const cs = drawCards(c), rx = nameRx(cs), hit = new Set(((rx && (c.drawWords || "").match(rx)) || []).map((x) => x.toLowerCase())); return cs.filter((x) => hit.has(x.name)); };
   function drawRow(c) {   // a place H3 draws: four pictures from the words, one of them made the card's picture
-    const lab = (t) => el("div", { class: "lab", text: t }), mine = job && job.place === c.id;
+    const mine = job && job.place === c.id;
     const go = (more) => { if (!oneLine(c.drawWords)) { say("Describe the place to draw first.", true); return; } drawPlace(c, more); };
-    const back = el("div", { class: "back" }), ta = field(c, "drawWords", "textarea", { style: "min-height:60px", placeholder: "Describe the place, the light and where the camera sits; name any card that should be in it." });
+    const back = el("div", { class: "back" }), ta = field(c, "drawWords", "textarea", { placeholder: "Describe the place, the light and where the camera sits; name any card that should be in it." });
     const paint = () => {   // the cards it names coloured in, as in a shot's words
       const cs = drawCards(c), rx = nameRx(cs), kind = new Map(cs.map((x) => [x.name, x.kind])), t = c.drawWords || "", esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
       back.innerHTML = (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t)) + "\n ";
       back.scrollTop = ta.scrollTop;
     };
     const typed = ta.oninput; ta.oninput = () => { typed(); paint(); }; ta.onscroll = () => { back.scrollTop = ta.scrollTop; }; paint();
-    const out = [lab("Or have H3 draw it"), el("div", { class: "hl" }, back, ta),
-      el("div", { class: "row", style: "margin-top:5px;gap:6px" }, el("button", { text: mine ? "Drawing…" : "Draw four", disabled: !!job, onclick: () => go(false) }),
+    const out = [fld("The place to draw", el("div", { class: "hl" }, back, ta), { cls: "draww" }),
+      el("div", { class: "row cbtns" }, el("button", { text: mine ? "Drawing…" : "Draw four", disabled: !!job, onclick: () => go(false) }),
         c.draws && c.draws.list.length ? el("button", { text: "Four more", disabled: !!job, onclick: () => go(true) }) : null)];
     if (c.draws && c.draws.list.length) {
       const g = el("div", { class: "pics draws" });
       for (const d of c.draws.list) g.append(el("div", { class: "p" + (c.drawn && c.drawn.seed === d.seed && (c.pics || []).some((x) => sameFile(x, c.drawn.file)) ? " on" : ""), title: `Seed ${d.seed}. Click to make it the place's picture`, onclick: () => pickDraw(c, d) },
         el("img", { src: `/h3royale/run/${c.draws.run}/${d.file}` })));
-      out.push(lab("Click one to make it the place's picture"), g);
+      out.push(g);
     }
     return out;
   }
@@ -3173,13 +3172,19 @@
       }
     });
   }
+  // what each use of a sound's or a video's bar does, on hovering its list
+  const USE_TIPS = { copy: "The recording itself is the sound on these shots, from the first one on, and the picture is drawn to fit it.",
+                     under: "Laid in after rendering. H3 never hears it, and changing it renders nothing again.",
+                     swap: "Each shot under the bar gets the stretch of the video that falls on it, from the bar's start.",
+                     guide: "Each shot under the bar is steered by the stretch of the video that falls on it, from the bar's start. The words still say what is in it.",
+                     continue: "The shot the bar starts on opens on the video's last frames and goes on from there. Nothing is added to the words." };
   function useFields(u, c) {
-    const lab = (text) => el("div", { class: "lab", text }), out = [];
-    const pick = (opts, v, on) => { const x = el("select", { style: "max-width:100%" }, ...opts.map(([k, t]) => el("option", { value: k, text: t }))); x.value = v == null ? "" : v; x.onchange = () => edit(() => on(x.value)); return x; };
-    const tick = (text, v, on) => { const i = el("input", { type: "checkbox" }); i.checked = !!v; i.onchange = () => edit(() => on(i.checked)); return el("label", { class: "row sm", style: "margin-top:6px" }, i, el("span", { class: "grow", text })); };
+    const out = [];
+    const pick = (opts, v, on, title) => { const x = el("select", { title: title || null }, ...opts.map(([k, t]) => el("option", { value: k, text: t }))); x.value = v == null ? "" : v; x.onchange = () => edit(() => on(x.value)); return x; };
+    const tick = (text, v, on, o) => tk(text, v, (x) => edit(() => on(x)), o);
     const people_ = P.cards.filter((x) => x.kind === "person" && !x.of);
-    if (c.kind === "person") return [lab("On these shots they are"), pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], u.voice ? "voice" : "", (v) => { if (v) u.voice = true; else delete u.voice; })];
-    if (!c.file) return [el("div", { class: "sm warn", text: "This card has no file yet. Add one below." })];
+    if (c.kind === "person") return [prow("They are", pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], u.voice ? "voice" : "", (v) => { if (v) u.voice = true; else delete u.voice; }))];
+    if (!c.file) return [el("div", { class: "note warn", text: "This card has no file yet." })];
     const change = (v) => {
       if (v === "own" && !u.is && !u.keep) {   // starts from what the last choice would have sent, to change
         const L = fileLines(u), how = howOf(u), w = (u.who || []).map(cardOf).filter(Boolean);
@@ -3190,88 +3195,80 @@
       }
       u.use = v;
     };
-    out.push(lab("On these shots it is for"), pick(USES[c.kind].filter(([k]) => (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k])))).map(([k, t]) => [k, t]), u.use, change));
-    if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([lab("Size H3 is handed"), pick(VSIZES, vidSize(u), (v) => { u.size = v; })]));
+    out.push(prow("It is for", pick(USES[c.kind].filter(([k]) => (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k])))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use])));
+    if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([prow("Size", pick(VSIZES, vidSize(u), (v) => { u.size = v; }), { tip: "The size H3 is handed it at." })]));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
-    const note = (text, warn) => el("div", { class: "sm " + (warn ? "warn" : "dim"), style: "margin-top:6px", text });
+    const note = (text, warn) => el("div", { class: "note" + (warn ? " warn" : ""), text });
+    const px = (label, k, min, max, step, v) => slider(label, { min, max, step, value: v, rest: MASK0[k], fmt: (x) => x + " px", set: (x) => edit(() => { u[k] = x; }) });   // the mask window's sliders: set on release
     const job = () => pick([["", "nothing"], ...JOBS.map((j) => [j, j]), ["video editing + audio reuse", "video editing + audio reuse"]], u.job || "", (v) => { u.job = v; });
     if (c.kind === "sound" && timed(u) && P.uses.includes(u)) {
       const begins = startsAt(), bl = blockLen;
       const bar = (begins.get(u.b) + bl(u.b) - begins.get(u.a)) / FPS, len = (+c.t1 || c.dur || 0) - (+c.t0 || 0);
-      if (len && len < bar - 0.05) out.push(note(`The recording runs out ${(bar - len).toFixed(1)} s before this bar ends: it is ${len.toFixed(1)} s, the bar ${bar.toFixed(1)} s. Shorten the bar or widen the part of it the card uses (its handles in the viewer).`, true));
+      if (len && len < bar - 0.05) out.push(note(`The recording runs out ${(bar - len).toFixed(1)} s before this bar ends (it is ${len.toFixed(1)} s, the bar ${bar.toFixed(1)} s). Shorten the bar, or widen the part the card uses.`, true));
     }
     if (u.use === "copy") {
-      out.push(lab("Who sings it (no one ticked = a soundtrack no one on screen sings)"), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
-        ...((x) => (u.quiet === false ? [x] : tier(2, x)))(tick("Where no one sings or speaks a line, say their mouths stay closed", u.quiet !== false, (v) => { u.quiet = v; })),
-        note("The recording itself is the sound on these shots, from the first one on, and the picture is drawn to fit it. Put the words sung in each shot in quotation marks: " + ((people_[0] || {}).name || "zara") + " sings “…”."));
-    } else if (u.use === "under") out.push(lab("Level against the scene, in dB (-8 = a bed under talk)"), field(Object.assign(u, { db: u.db == null ? -8 : u.db }), "db", "input", { type: "number", step: 1, min: -40, max: 12, style: "width:90px" }),
-      note("Laid in after rendering. H3 never hears it, and changing it renders nothing again."));
-    else if (u.use === "ref") out.push(lab("What to take from it"), field(u, "of", "textarea", { style: "min-height:60px", placeholder: "the song playing quietly from the jukebox across the diner: background music in the room" }),
-      tick("It runs along with the film (a song), instead of the whole recording for every shot (a sound to imitate)", u.along, (v) => { u.along = v; }));
+      out.push(el("div", { class: "subh", text: "Who sings it", title: "No one ticked: a soundtrack no one on screen sings." }), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
+        ...((x) => (u.quiet === false ? [x] : tier(2, x)))(tick("Mouths stay closed where no one sings or speaks", u.quiet !== false, (v) => { u.quiet = v; })),
+        note("In each shot's words: " + ((people_[0] || {}).name || "zara") + " sings “…”."));
+    } else if (u.use === "under") {
+      if (u.db == null) u.db = -8;
+      out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -8, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -8 = a bed under talk.", set: (v) => edit(() => { u.db = v; }) }));
+    } else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
+      tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
     else if (u.use === "swap") {
-      const ofBox = field(u, "of", "input", { type: "text", style: "width:100%", placeholder: "the man in the pirate hat" });
+      const ofBox = field(u, "of", "input", { type: "text", placeholder: "Say who they replace: the man in the pirate hat", title: "Say who they replace: the man in the pirate hat" });
       ofBox.onchange = () => draw();   // the remake-around tick needs it
-      out.push(lab("Who goes in"), who("no one yet"), lab("Who they replace"), ofBox,
+      out.push(prow("Who goes in", who("no one yet")), fld("Who they replace", ofBox, { cls: "cf" }),
         ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
-      const t = tick("Remake only around who they replace; the rest of each frame stays the video's own", masked(u), (v) => { u.masked = v; });
-      if (!oneLine(u.of)) { t.querySelector("input").disabled = true; t.title = "Say who they replace first"; }
+      const t = tick("Remake only around who they replace", masked(u), (v) => { u.masked = v; }, { tip: "The rest of each frame stays the video's own.", disabled: !oneLine(u.of) });
+      if (!oneLine(u.of)) t.title = "Say who they replace first";
       out.push(...(masked(u) ? [t] : tier(3, t)));
       if (masked(u)) {
         const m = maskOf(u);
-        const slide = (text, k, min, max, step) => {   // the mask window's sliders: set on release
-          const i = el("input", { type: "range", min, max, step, style: "flex:1" }), v = el("span", { class: "dim", style: "width:44px;text-align:right" });
-          i.value = m[k]; v.textContent = m[k] + " px"; i.oninput = () => { v.textContent = i.value + " px"; }; i.onchange = () => edit(() => { u[k] = +i.value; });
-          return el("div", { class: "row sm", style: "margin-top:6px;gap:6px" }, el("span", { style: "width:130px", text }), i, v);
-        };
-        out.push(slide("Widen the area by", "grow", 0, 64, 4), slide("Soften its edge over", "feather", 0, 64, 4),
-          tick("Keep who they replace as filmed and remake everything else", m.invert, (v) => { u.invert = v; }),
-          lab("In the video H3 is shown, the area remade is"), pick([["off", "as filmed"], ["blur", "blurred"], ["invert", "a negative"], ["blur_invert", "blurred, as a negative"]], m.hide, (v) => { u.hide = v; }));
-        if (m.hide === "blur" || m.hide === "blur_invert") out.push(slide("Blur it by", "blur", 1, 64, 1));
+        out.push(px("Widen by", "grow", 0, 64, 4, m.grow), px("Soften edge", "feather", 0, 64, 4, m.feather),
+          tick("Remake everything else instead", m.invert, (v) => { u.invert = v; }, { tip: "Keep who they replace as filmed and remake everything else." }),
+          prow("H3 is shown it", pick([["off", "as filmed"], ["blur", "blurred"], ["invert", "a negative"], ["blur_invert", "blurred, as a negative"]], m.hide, (v) => { u.hide = v; }), { tip: "In the video H3 is shown, the area remade is:" }));
+        if (m.hide === "blur" || m.hide === "blur_invert") out.push(px("Blur by", "blur", 1, 64, 1, m.blur));
       }
-      out.push(note("Each shot under the bar gets the stretch of the video that falls on it, from the bar's start."));
     } else if (u.use === "guide") {
-      out.push(lab("What steers the shots"), pick([["edges, people free", "its edges, with the people in it left out (drawn freely)"], ["edges", "its edges, people included"], ["as is", "the video itself: it is a guide already (edges, depth or a pose)"]], u.guide || "edges, people free", (v) => { u.guide = v; }),
-        lab("How hard it steers (1 = fully)"), (() => { const i = el("input", { type: "number", min: 0.05, max: 2, step: 0.05, style: "width:90px" }); i.value = u.strength ?? 1; i.onchange = () => edit(() => { u.strength = Math.min(2, Math.max(0.05, +i.value || 1)); }); return i; })(),
-        note("Each shot under the bar is steered by the stretch of the video that falls on it, from the bar's start. The words still say what is in it."));
+      out.push(prow("Steered by", pick([["edges, people free", "its edges, with the people in it left out (drawn freely)"], ["edges", "its edges, people included"], ["as is", "the video itself: it is a guide already (edges, depth or a pose)"]], u.guide || "edges, people free", (v) => { u.guide = v; })),
+        slider("Strength", { min: 0.05, max: 2, step: 0.05, value: u.strength ?? 1, rest: 1, fmt: (v) => v.toFixed(2), tip: "How hard it steers. 1 = fully.", set: (v) => edit(() => { u.strength = Math.min(2, Math.max(0.05, +v || 1)); }) }));
     }
     else if (u.use === "continue") {
-      const first = P.shots[0] && posMap().get(u.a) === 0;
       const sh0 = shotOf(u.a), fk = "tail:" + (sh0 || {}).id;
       const fitsTail = (v) => { if (v === (+u.tail || 22)) return true; if (clipFrames(c) && v > clipFrames(c)) return false; const o = u.tail, had = faults().has(fk); u.tail = v; const ok = had || !faults().has(fk); u.tail = o; return ok; };
-      const tl = [lab("How much of its end the shot starts on"), pick([[5, "5 frames"], [22, "22 frames (carries its pace)"], [39, "39 frames"]].filter(([v]) => fitsTail(v)), u.tail || 22, (v) => { u.tail = +v; })];
-      out.push(...(u.tail && +u.tail !== 22 ? tl : tier(3, tl)),
-        note("The shot the bar starts on opens on the video's last frames and goes on from there. Nothing is added to the words."));
+      const tl = [prow("Starts on", pick([[5, "5 frames"], [22, "22 frames (carries its pace)"], [39, "39 frames"]].filter(([v]) => fitsTail(v)), u.tail || 22, (v) => { u.tail = +v; }), { tip: "How much of its end the shot starts on." })];
+      out.push(...(u.tail && +u.tail !== 22 ? tl : tier(3, tl)));
     } else {
       const level = c.kind === "video" ? LEVELS : [["reference", "its qualities, not the recording itself"], ["fully_copy", "the recording itself, all of it"], ["partially_copy", "the recording itself, part of it"], ["weak_reference", "only a loose likeness"]];
-      out.push(lab("What it is"), field(u, "is", "textarea", { style: "min-height:60px", placeholder: c.kind === "video" ? "a storm seen from a window" : "rain on a tin roof" }),
-        lab("What to take from it"), field(u, "keep", "textarea", { style: "min-height:90px", placeholder: "only the rhythm of the lightning" }),
-        lab("H3 keeps (a line that names its own level goes by that)"), pick(level, u.level || (c.kind === "video" ? "weak_reference" : "reference"), (v) => { u.level = v; }),
-        lab("Kind of job on the summary's label"), job());
-      if (c.kind === "sound") out.push(lab("How H3 gets it"), pick([["whole", "the whole recording, for every shot"], ["roll", "the stretch that falls on each shot"], ["copy", "it is the shots' sound"]], u.how || "whole", (v) => { u.how = v; }));
+      out.push(fld("What it is", field(u, "is", "textarea", { placeholder: c.kind === "video" ? "a storm seen from a window" : "rain on a tin roof" }), { cls: "cf" }),
+        fld("What to take from it", field(u, "keep", "textarea", { placeholder: "only the rhythm of the lightning" }), { cls: "cf" }),
+        prow("H3 keeps", pick(level, u.level || (c.kind === "video" ? "weak_reference" : "reference"), (v) => { u.level = v; }), { tip: "A line that names its own level goes by that." }),
+        prow("Job", job(), { tip: "The kind of job on the summary's label." }));
+      if (c.kind === "sound") out.push(prow("H3 gets", pick([["whole", "the whole recording, for every shot"], ["roll", "the stretch that falls on each shot"], ["copy", "it is the shots' sound"]], u.how || "whole", (v) => { u.how = v; })));
       else {
-        out.push(lab("How H3 gets it"), pick([["whole", "the whole video, for every shot"], ...(u.a[0] === "s" ? [["roll", "the stretch that falls on each shot"]] : [])], u.how === "roll" ? "roll" : "whole", (v) => { u.how = v; }));
+        out.push(prow("H3 gets", pick([["whole", "the whole video, for every shot"], ...(u.a[0] === "s" ? [["roll", "the stretch that falls on each shot"]] : [])], u.how === "roll" ? "roll" : "whole", (v) => { u.how = v; })));
         if (c.hasAudio) out.push(tick("Its own sound is the shot's sound", u.sound, (v) => { u.sound = v; }));
       }
-      const more = el("details", {}, el("summary", { text: "More" }), lab("Added to the summary"), field(u, "sum", "textarea", { style: "min-height:50px" }), lab("In place of the soundscape"), field(u, "amb", "input", { type: "text", style: "width:100%" }));
-      more.open = !!(oneLine(u.sum) || oneLine(u.amb));   // anything set always shows
-      out.push(more);
+      out.push(sec("use:more", "More", [fld("Added to the summary", field(u, "sum", "textarea"), { cls: "cf" }), fld("In place of the soundscape", field(u, "amb", "input", { type: "text" }), { cls: "cf" })],
+        { force: !!(oneLine(u.sum) || oneLine(u.amb)) }));   // anything set always shows
     }
     if (c.kind === "video" && howOf(u) !== "frames" && howOf(u) !== "whole" && P.uses.includes(u) && u.b === sref(P.shots[P.shots.length - 1])) {
       const at = startsAt(), left = clipFrames(c) - (at.get(u.b) + blockLen(u.b) - at.get(u.a));
-      if (left >= 22) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `${secs(left)} of the video is past the last shot.` }),
-        el("button", { text: "Add shots to the end of the video", onclick: () => fillToVideo(u) })));
+      if (left >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(left)} of the video is past the last shot.` }),
+        el("button", { text: "Add shots to cover it", onclick: () => fillToVideo(u) })));
     }
     if (c.kind === "video" && howOf(u) !== "whole" && howOf(u) !== "frames" && P.uses.includes(u)) {
       const at = startsAt(), len = clipFrames(c), bar = at.get(u.b) + blockLen(u.b) - at.get(u.a);
-      if (len && bar > len + 1) out.push(note(`The video runs out ${secs(bar - len)} before this bar ends: from there each shot is handed its last frame. Shorten the bar, widen the part of it the card uses (its handles in the viewer), or match the shot to it.`, true));
+      if (len && bar > len + 1) out.push(note(`The video runs out ${secs(bar - len)} before this bar ends: from there each shot is handed its last frame. Shorten the bar, widen the part the card uses, or match the shot to it.`, true));
     }
     if (c.kind === "video" && howOf(u) !== "frames") {
       const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0), sh = u.a[0] === "s" && P.uses.includes(u) ? shotOf(u.a) : null, f = len ? GRID.filter((g) => g <= Math.round(len * FPS) + 2).pop() || GRID[0] : 0;
       // a shot's length is what is on screen (12-17): setting its rendered length did nothing. One shot under the bar, or the whole video handed over
       const one = sh && (u.a === u.b || howOf(u) === "whole"), can = one && f && rawOn(sh) !== f && fits(() => { sh.len = f; sh.trim = null; });
-      if (one && f && rawOn(sh) !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(rawOn(sh))}.` }),
-        el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its bridges overlap more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
-      if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Drag the handles in the viewer to a part that long.", true));
+      if (one && f && rawOn(sh) !== f) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(rawOn(sh))}.` }),
+        el("button", { text: "Match the shot", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its bridges overlap more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
+      if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Choose a part that long on the card.", true));
     }
     return out;
   }
@@ -3286,15 +3283,15 @@
   const kindOf = (what) => (what === "voice" || what === "sound" ? "sound" : what === "video" || what === "clip" ? "video" : "picture");
   async function applyFiles(c, what, got) {   // files now in Comfy's input folder, put on the card
     const info = got.length && (what === "sound" || what === "video") ? await probe({ kind: c.kind, file: got[0] }) : null;
-    if (got.length) edit(() => { if (what === "thumb") c.thumb = got[0]; else if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
+    if (got.length) edit(() => { if (what === "thumb") c.thumb = got[0]; else if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "media") { const v = got.vids || new Set(), ps = got.filter((g) => !v.has(g)), vs = got.filter((g) => v.has(g)); if (ps.length) c.pics = [...(c.pics || []), ...ps]; if (vs.length) c.clips = [...(c.clips || []), ...vs]; } else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
   }
   function pickFiles(c, what) {
     const inp = $("#file"); inp.value = "";
     const single = ["voice", "sound", "video", "picture", "thumb"].includes(what);
-    inp.accept = what === "voice" || what === "sound" ? "audio/*,video/*" : what === "video" || what === "clip" ? "video/*" : "image/*"; inp.multiple = !single;
+    inp.accept = what === "voice" || what === "sound" ? "audio/*,video/*" : what === "video" || what === "clip" ? "video/*" : what === "media" ? "image/*,video/*" : "image/*"; inp.multiple = !single;
     inp.onchange = async () => {
       const got = [];
-      for (const f of inp.files) { try { got.push(await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }
+      for (const f of inp.files) { try { const g = await upload(f); got.push(g); if (what === "media" && f.type.startsWith("video/")) (got.vids = got.vids || new Set()).add(g); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }   // media: pictures and videos together, each put where its kind goes
       applyFiles(c, what, got);
     };
     inp.click();

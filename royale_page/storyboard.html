@@ -252,6 +252,31 @@
   /* (kept apart from the next block) */
 
   /* ---------------- the card and bar panels */
+  .ph .th.nopic::after { content:""; width:15px; height:11px; border:1.5px solid currentColor; border-radius:2px; opacity:.55; }   /* no picture yet */
+  .ph div.th.pick { font-size:16px; }
+  .ph .ib + .sw { margin-left:-2px; }
+  /* a card's text boxes: as tall as what is in them (or what to write in them), up to a point */
+  #insp .fld.cf textarea { min-height:52px; max-height:320px; field-sizing:content; }
+  #insp .fld.draww .hl textarea { min-height:60px; max-height:320px; field-sizing:content; }
+  /* a section that opens on a text box: room inside the fold for the box's name, which sits above its edge */
+  #insp details.sec:has(> summary + .fld.cf, > summary + .fld.draww)::details-content { padding-top:11px; }
+  #insp details.sec > summary + .fld.cf, #insp details.sec > summary + .fld.draww { margin-top:0; }
+  .pics > .add > span { font-size:18px; line-height:1; }
+  .fld.draww .hl .back { background:var(--panel); }
+  .pics + .fld, .add.wide + .fld, .pics + .sec, .add.wide + .sec { margin-top:16px; }
+  .subh { color:var(--dim); font-size:12px; margin-top:12px; } .subh[title] { cursor:help; }
+  .cbtns { margin-top:8px; flex-wrap:wrap; }
+  .acts { margin-top:20px; padding-top:10px; border-top:1px solid var(--line); flex-wrap:wrap; }
+  .nb { margin-top:8px; } .nb > .note { margin-top:0; } .nb > button { flex:none; }
+  .mvpick { display:block; width:100%; margin-top:6px; }
+  .voice { margin-top:8px; } .voice audio { flex:1; min-width:0; height:32px; }
+  .sec > .add.wide:first-of-type { margin-top:4px; }
+  .lutname { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; }
+  .lutbtns { margin-top:6px; flex-wrap:wrap; }
+  .lutbrowse .lutfind { width:100%; }
+  .trio { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:6px; flex:1; min-width:0; }
+  .trio label { display:flex; flex-direction:column; gap:2px; font-size:10.5px; color:var(--dim); min-width:0; }
+  .trio input { width:100%; min-width:0; }
 
   /* (kept apart from the next block) */
 
