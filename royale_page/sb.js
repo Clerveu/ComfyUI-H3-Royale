@@ -208,7 +208,7 @@
   }
   const flows = () => P.shots.slice(0, -1).filter((s) => s.join.kind === "flow");
   const ENDS = [["both", "both shots"], ["start", "only the shot before (then a cut)"], ["end", "only the shot after (a cut in)"]];
-  const HOLDS = [[5, "5 frames"], [22, "22 frames (carries pace)"]];
+  const HOLDS = [[5, "Quick join (overlaps 5)"], [22, "Carry a movement through (overlaps 22, carry-through 17)"]];
   const holdPatch = (h) => ({ hin: h, hout: h, drop: h === 22 ? 17 : 0 });
   // ---- pictures locked on frames (pins): {id, file, where}. On a shot: "first" | "last" | a frame of it on screen. On a
   // flow: a frame it draws, from its first (the text counts the same way)
@@ -240,9 +240,9 @@
   }
   function faultWords(k) {   // why a change was taken back, from the key faults() gives it
     const t = k.split(":")[0];
-    return { short: "a shot would be shorter than what its flows hold of it.", snd: "a sound would run past the end of its recording.",
+    return { short: "a shot would be shorter than what its flows overlap of it.", snd: "a sound would run past the end of its recording.",
              tail: "a shot would be shorter than the clip it carries on from.", trim: "a trimmed, sped up, slowed, reversed or frozen shot can't have a flow on either side.",
-             own: "a flow would have no frames of its own after what it redraws.",
+             own: "a flow would have no frames of its own after its carry-through.",
              fade: "a fade goes at a cut or at the film's start or end, and fits in its shot.",
              dis: "a dissolve goes on a cut, up to the frames both shots have to spare." }[t] || "a block would be a length H3 can't make.";
   }
@@ -1266,7 +1266,7 @@
       const last = P.shots[P.shots.length - 1], ok = fits(() => { P.loop = true; last.join.kind = "flow"; });
       P.loop = false; derive();   // fits puts the shots back, not the film's own switch: their lengths again without the loop
       track.append(el("button", { id: "addloop", style: `left:${L.width + 76}px`, text: "Loop to shot 1", disabled: !ok,
-        title: ok ? "A flow after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a flow to hold its frames",
+        title: ok ? "A flow after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a flow to overlap",
         onclick: () => { edit(() => { P.loop = true; last.join.kind = "flow"; derive(); }); select("join", jref(last)); } }));
     }
     // lanes: the film's own (P.tl), named and ordered by the person, each with its rows in their order and rows grouped;
@@ -1664,45 +1664,55 @@
     return best;
   }
   function tlX(e) { const r = $("#tlin").getBoundingClientRect(); return e.clientX - r.left; }
-  function arms(L) {   // each flow's arms: what it holds of the shot before (that shot's last frames), what it redraws (the start of
-    // its own block), what it holds of the shot after (that shot's first frames). Each dragged by its grip
-    const keyf = KEYF();
+  function arms(L) {   // each flow's overlaps: the last frames of the shot before and the first of the shot after, on those
+    // shots in the flow's grey, each dragged by its grip, with a bracket under the shots from one to the other; and its
+    // carry-through, the frames the shot before renders past its end for it (never seen), as a tab on that shot's end
+    const keyf = KEYF(), track = $("#track");
     L.items.forEach((it, k) => {
       if (it.kind !== "join" || it.sh.join.kind !== "flow") return;
-      const j = it.sh.join, A = L.items[k - 1], Z = L.items[k + 1] || L.items[0];   // the flow back into shot 1 holds shot 1
+      const j = it.sh.join, A = L.items[k - 1], Z = L.items[k + 1] || L.items[0];   // the flow back into shot 1 overlaps shot 1
       const box = (x) => $(`.blk[data-ref="${x.ref}"]`), ea = box(A), ef = box(it), ez = box(Z);
       const scale = (x, b) => { const on = Math.max(1, onScreen(b)), W = x.w - 2; return { px: (f) => Math.round(f / on * W), per: W / on }; };
-      const sa = scale(A, A.sh), sf = scale(it, j), sz = scale(Z, Z.sh);
+      const sa = scale(A, A.sh), sz = scale(Z, Z.sh);
       const part = (e, cls) => { const d = el("div", { class: "arm " + cls + (keyf ? " fade" : "") }); e.append(d); return d; };
-      const parts = { held: part(ea, "held"), redo: part(ef, "redo"), out: part(ez, "out") }, grips = {};
+      const parts = { held: part(ea, "held"), out: part(ez, "out") }, grips = {};
+      const loop = Z.x < it.x, brs = (loop ? [0, 1] : [0]).map(() => { const d = el("div", { class: "fbr" }); track.append(d); return d; });
+      const tab = keyf || j.ends === "end" ? null : el("div", { class: "ctab" });
+      if (tab) ea.append(tab);
       const put = () => {
         const a = armIn(j), r = redraw(j), o = armOut(j), la = onScreen(A.sh);
         Object.assign(parts.held.style, { left: sa.px(la - a) + "px", width: sa.px(a) + "px" });
-        Object.assign(parts.redo.style, { left: "0px", width: sf.px(r) + "px" });
         Object.assign(parts.out.style, { left: "0px", width: sz.px(o) + "px" });
         if (grips.hin) grips.hin.style.left = sa.px(la - a) - 5 + "px";
-        if (grips.drop) grips.drop.style.left = Math.max(0, sf.px(r) - 5) + "px";
         if (grips.hout) grips.hout.style.left = sz.px(o) - 5 + "px";
+        const x0 = A.x + sa.px(la - a), x1 = Z.x + sz.px(o);
+        if (loop) { Object.assign(brs[0].style, { left: x0 + "px", width: it.x + it.w - 2 - x0 + "px" }); Object.assign(brs[1].style, { left: Z.x + "px", width: sz.px(o) + "px" }); }
+        else Object.assign(brs[0].style, { left: x0 + "px", width: Math.max(2, x1 - x0) + "px" });
+        if (tab) { tab.textContent = r ? `» ${r}` : "»"; tab.classList.toggle("zero", !r);
+          tab.title = r ? `Carry-through: shot ${it.i + 1} renders ${r} frames past its end for the flow, never seen, so a movement doesn't slow down at the join. Drag to change it`
+            : `Drag right to carry a movement through: shot ${it.i + 1} renders frames past its end for the flow, never seen, so the movement doesn't slow down at the join`; }
       };
-      const words = { hin: (v) => `holds ${v} of shot ${it.i + 1}`, drop: (v) => `redraws ${v} of shot ${it.i + 1}`, hout: (v) => `holds ${v} of shot ${Z.i + 1}` };
-      const grip = (key, on, sc, toLeft, cls, title) => {
-        const g = el("div", { class: "grip " + cls, title }); grips[key] = g; on.append(g);
+      const lit = (on) => { for (const x of [parts.held, parts.out, ...brs]) x.classList.toggle("lit", on); };
+      ef.addEventListener("mouseenter", () => lit(true)); ef.addEventListener("mouseleave", () => lit(false));
+      const words = { hin: (v) => `overlaps ${v} of shot ${it.i + 1}`, drop: (v) => v ? `carry-through ${v}` : "no carry-through", hout: (v) => `overlaps ${v} of shot ${Z.i + 1}` };
+      const drag = (g, key, sc, toLeft) => {   // in H3's steps of 17 frames, only to amounts a run takes
         g.onpointerdown = (e) => {
           if (e.button) return;
-          e.stopPropagation(); g.setPointerCapture(e.pointerId);
-          const x0 = e.clientX, v0 = +j[key] || 0, lo = key === "drop" ? 0 : 5, t = $(".t", ef), was = t.textContent; let v = v0;
+          e.stopPropagation(); g.setPointerCapture(e.pointerId); lit(true);
+          const x0 = e.clientX, v0 = +j[key] || 0, lo = key === "drop" ? 0 : 5; let v = v0;
           g.onpointermove = (m) => {
             const steps = Math.round((toLeft ? x0 - m.clientX : m.clientX - x0) / sc.per / 17);
             let c = Math.max(lo, v0 + 17 * steps);
             while (c !== v0 && !fits(() => { j[key] = c; })) c += c > v0 ? -17 : 17;
-            v = c; j[key] = c; put(); j[key] = v0; t.textContent = words[key](c);
+            v = c; j[key] = c; put(); j[key] = v0; say(words[key](c));
           };
-          g.onpointerup = () => { g.onpointermove = g.onpointerup = null; t.textContent = was; if (v !== v0) edit(() => { j[key] = v; }); else put(); };
+          g.onpointerup = () => { g.onpointermove = g.onpointerup = null; lit(false); say(""); if (v !== v0) edit(() => { j[key] = v; }); else put(); };
         };
       };
+      const grip = (key, on, sc, toLeft, title) => { const g = el("div", { class: "grip top", title }); grips[key] = g; on.append(g); drag(g, key, sc, toLeft); };
       if (!keyf) {
-        if (j.ends !== "end") { grip("hin", ea, sa, true, "top", `Drag to hold more of shot ${it.i + 1}`); grip("drop", ef, sf, false, "bot", `Drag to redraw more of shot ${it.i + 1}'s end`); }
-        if (j.ends !== "start") grip("hout", ez, sz, false, "top", `Drag to hold more of shot ${Z.i + 1}`);
+        if (j.ends !== "end") { grip("hin", ea, sa, true, `Drag to overlap more of shot ${it.i + 1}`); drag(tab, "drop", { per: Math.max(0.5, sa.per) }, false); }
+        if (j.ends !== "start") grip("hout", ez, sz, false, `Drag to overlap more of shot ${Z.i + 1}`);
       }
       put();
     });
@@ -1834,10 +1844,10 @@
     if (ref[0] === "s" && P.shots.indexOf(b) > 0 && b.keystone && b.keystone !== "film") put(`keystone ${b.keystone}`, () => { b.keystone = "film"; });
     if (b.kind === "flow" && !KEYF()) {
       const h = holdPatch(P.flowHold || 5), n = P.shots.findIndex((x) => x.join === b) + 1, next = n === P.shots.length ? 1 : n + 1;
-      if ((b.ends || "both") !== "both") put(b.ends === "start" ? "holds only the shot before" : "holds only the shot after", () => { b.ends = "both"; });
+      if ((b.ends || "both") !== "both") put(b.ends === "start" ? "overlaps only the shot before" : "overlaps only the shot after", () => { b.ends = "both"; });
       const hin = b.hin ?? 5, hout = b.hout ?? 5, drop = +b.drop || 0;
       if (hin !== h.hin || hout !== h.hout || drop !== h.drop)
-        put([hin !== h.hin ? `holds ${hin} of shot ${n}` : "", hout !== h.hout ? `holds ${hout} of shot ${next}` : "", drop !== h.drop ? `redraws ${drop}` : ""].filter(Boolean).join(", "), () => { Object.assign(b, h); });
+        put([hin !== h.hin ? `overlaps ${hin} of shot ${n}` : "", hout !== h.hout ? `overlaps ${hout} of shot ${next}` : "", drop !== h.drop ? `carry-through ${drop}` : ""].filter(Boolean).join(", "), () => { Object.assign(b, h); });
     }
     return out;
   }
@@ -2189,8 +2199,8 @@
       if (fl.length) {
         const x = el("select", {}, el("option", { value: "", text: "(each its own)" }), ...HOLDS.map(([v, t]) => el("option", { value: v, text: t })));
         x.onchange = () => { if (x.value) holdAll(fl, holdPatch(+x.value)); };
-        box.append(el("div", { class: "lab", text: "How much of each shot they hold" }), x);
-        all("ends", ENDS, "They hold on to");
+        box.append(el("div", { class: "lab", text: "How they join their shots" }), x);
+        all("ends", ENDS, "They overlap");
       }
       return;
     }
@@ -2235,6 +2245,12 @@
       }
       box.append(el("div", { class: "lab", text: "Volume" }), volumeRow(b));
       if (isShot) { const e = editsRow(b); if (e) box.append(el("div", { class: "lab", text: "Done to it after rendering" }), e); }
+      if (!isShot && !KEYF()) {   // the two ways a flow joins its shots; another mix of amounts is set under More
+        const cur = HOLDS.find(([h]) => { const x = holdPatch(h); return (b.hin ?? 5) === x.hin && (b.hout ?? 5) === x.hout && (+b.drop || 0) === x.drop; });
+        box.append(el("div", { class: "lab", text: "How it joins its shots" }), el("div", { class: "col", style: "gap:4px;display:flex;flex-direction:column;align-items:flex-start" },
+          ...HOLDS.map(([h, t]) => el("button", { class: cur && cur[0] === h ? "on" : "", text: t, disabled: !fits(() => { Object.assign(b, holdPatch(h)); }), onclick: () => edit(() => { Object.assign(b, holdPatch(h)); }) })),
+          cur ? null : el("div", { class: "dim sm", text: "Its own amounts, under More" })));
+      }
       const cardsHere = onAtRef(ref);
       box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
         ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } }));
@@ -2270,9 +2286,9 @@
         };
         const ends = el("select", {}, ...ENDS.map(([v, t]) => el("option", { value: v, text: t, disabled: v !== b.ends && !fits(() => { b.ends = v; }) })));
         ends.value = b.ends; ends.onchange = () => edit(() => { b.ends = ends.value; });
-        if (!KEYF()) more.append(...(b.ends !== "end" ? [...amount("hin", `How much of shot ${n} it holds`), ...amount("drop", `How much of shot ${n}'s end it redraws`)] : []),
-          ...(b.ends !== "start" ? amount("hout", `How much of shot ${isLoop ? 1 : n + 1} it holds`) : []));
-        more.append(el("div", { class: "lab", text: "It holds on to" }), ends);
+        if (!KEYF()) more.append(...(b.ends !== "end" ? [...amount("hin", `How much of shot ${n} it overlaps`), ...amount("drop", `Carry-through: frames shot ${n} renders past its end for it, never seen`)] : []),
+          ...(b.ends !== "start" ? amount("hout", `How much of shot ${isLoop ? 1 : n + 1} it overlaps`) : []));
+        more.append(el("div", { class: "lab", text: "It overlaps" }), ends);
       }
       more.append(ownBox(b, ref, isShot));
       box.append(more);
@@ -2486,8 +2502,8 @@
         const opts = [5, 22, 39, 56, 73].filter((v) => v === +b[key] || fits(() => { b[key] = v; }));
         return opts.length > 1 ? { id: key, label, type: "pick", opts: opts.map(String), cur: String(b[key]), frames: true, apply: (bb, v) => { bb[key] = +v; }, slot: (c, t) => { c[key] = t; }, set: () => {} } : null;
       };
-      if (b.ends !== "end") out.push(holdOf("hin", `how much of shot ${k + 1} it holds`));
-      if (b.ends !== "start") out.push(holdOf("hout", `how much of shot ${k === P.shots.length - 1 ? 1 : k + 2} it holds`));
+      if (b.ends !== "end") out.push(holdOf("hin", `how much of shot ${k + 1} it overlaps`));
+      if (b.ends !== "start") out.push(holdOf("hout", `how much of shot ${k === P.shots.length - 1 ? 1 : k + 2} it overlaps`));
     }
     out.push({ id: "words", label: "words", type: "words", cur: "", apply: (bb, v, r) => { bb.text = (bb.text || "").split(r.phrase).join(v); }, slot: () => {}, set: () => {} });
     return out.filter(Boolean);
@@ -2903,7 +2919,7 @@
       // a shot's length is what is on screen (12-17): setting its rendered length did nothing. One shot under the bar, or the whole video handed over
       const one = sh && (u.a === u.b || howOf(u) === "whole"), can = one && f && rawOn(sh) !== f && fits(() => { sh.len = f; sh.trim = null; });
       if (one && f && rawOn(sh) !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(rawOn(sh))}.` }),
-        el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its flows hold more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
+        el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its flows overlap more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
       if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Drag the handles in the viewer to a part that long.", true));
     }
     return out;
@@ -3166,7 +3182,7 @@
         g.fillStyle = t >= from && t <= to ? on : off; g.fillRect(x, m2 - top * hh / 2 * .92, 1, Math.max(1, top * hh * .92));
       }
       g.fillStyle = strip ? "#000a" : "#0008"; g.fillRect(0, 0, Math.max(0, X(from)), h); g.fillRect(X(to), 0, Math.max(0, w - X(to)), h);
-      g.fillStyle = "#ffb454"; for (const [t, d] of [[from, 0], [to, -1]]) { const x = X(t); g.fillRect(x - 1, 0, 2, h); g.fillRect(x + (d ? -10 : 0), mid - 16, 10, 32); }
+      g.fillStyle = "#c9cdd6"; for (const [t, d] of [[from, 0], [to, -1]]) { const x = X(t); g.fillRect(x - 1, 0, 2, h); g.fillRect(x + (d ? -10 : 0), mid - 16, 10, 32); }
       g.fillStyle = "#e4e6ea"; g.fillRect(X(med.currentTime), 0, 1, h);
       info.textContent = `from ${clock(from)} to ${clock(to)} · ${(to - from).toFixed(2)} s of ${clock(dur)}`;
       play.textContent = med.paused ? "▶ Play this part" : "❚❚ Pause";
@@ -4143,7 +4159,7 @@ void main() {
         const h = P.flowHold || 5, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
         x.onchange = () => { snap(); P.flowHold = +x.value; changed(); redrawSettings(); };
         const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h || (+s.join.drop || 0) !== holdPatch(h).drop).length;
-        box.append(el("div", { class: "f", "data-tier": 3, title: "How much of the shot on each side a flow holds. Every new flow starts with this; each flow can still have its own, under More." }, el("label", { text: "flows hold" }),
+        box.append(el("div", { class: "f", "data-tier": 3, title: "How a new flow joins its shots. Every new flow starts with this; each flow can still have its own." }, el("label", { text: "flows join" }),
           el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); redrawSettings(); } }))));
       }
       }));
