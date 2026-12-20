@@ -771,8 +771,42 @@ In this order:
 - Saved cards: any card kept outside its film and loaded into another, the way saved settings are, so a person, a place or a look is made once and reused. Built 12-19.
 - The frames a flow holds of each shot, shown on the flow's block as handles that are dragged to set the overlap, past 22 too. Built 12-17 (the paragraph above on lengths on screen).
 - More effects on a look card besides colour (the owner, 12-19): vignette, grain, and the like (colour fringing for a
-  VHS look, ghosting, lens distortion, curve presets). Each needs the same formula in the page's shader and the
-  engine's last stage; grain and other noise seeded per frame so the two match.
+  VHS look, ghosting, lens distortion, curve presets). Worked out further with the owner the same day:
+  - **A stock's own grain.** A checkbox, "use this stock's own grain", shown when the LUT picked is a film stock (a
+    grade has no stock to take it from); never forced. Each stock's grain from its published numbers, not guessed
+    from its ISO: Kodak and Fuji datasheets give RMS granularity for black and white and slide films (Tri-X about
+    17, T-Max 100 about 8, Velvia 50 about 8), Kodak's colour negatives a Print Grain Index (Portra 400 about 37), a
+    different scale needing a conversion; old Polaroid and Agfa stocks have patchier data. A physical model to
+    draw it from: Newson et al. 2017, a stochastic film grain model (grains as randomly placed crystals of a given
+    size), with published code; any resolution.
+  - **Film size.** Presets by gauge (8mm, 16mm, 35mm and the like), with lens distortion and other lens presets
+    beside them. The published grain numbers are measured on the film itself, so grain on screen scales with how
+    much the frame is enlarged: 16mm about twice as coarse as 35mm, 8mm more. The gauge does more of the work than
+    the lens; exact accuracy would need the lens and the film size, to be settled later.
+  - **Page and engine: the same randomness, not the same pattern (the owner).** The grain's size, strength and
+    character the same in the viewer and the export; the specks need not be the same ones. So the engine can use the
+    best (slow) method and the page a fast one in its shader, tuned to the same statistics; checked by measuring
+    grain strength and speck size on both, as the colour is checked by numbers. The page makes its grain at the
+    film's own resolution and scales it with the picture, or the viewer's grain changes with the window's size.
+  - **The order (the owner): the glass first, the film last.** In a real camera the lens acts on the light before
+    the film does. A soft picture with crisp grain on it reads as film; grain blurred with the picture reads as a
+    bad JPEG. In order:
+    1. The lens: softness, colour fringing, dark corners (vignette), glow around bright things.
+    2. Halation: a soft reddish halo around only the very brightest things, from light bouncing back off the film's
+       own backing; tighter than lens glow, which is wider and neutral. Inside the film, so before the stock's
+       colours. It differs by stock: most hold it back with an anti-halation layer.
+    3. The stock: the colour settings, then the LUT, as built.
+    4. Black and white, before the grain: a black and white stock's grain is grey, a colour stock's slightly
+       coloured (a grain per colour layer).
+    5. Grain, crisp, over everything above. Strongest in the midtones, fading in deep shadows and bright highlights
+       (the published numbers are measured at one density).
+    6. Gate weave (the small gauges' tell, the owner): the frame wobbles a little in the gate, more the smaller the
+       film; picture and grain move together. A part-pixel shift would soften the grain, so the picture is moved
+       before the grain goes on and the grain drawn at the same offset.
+    7. Fades and dissolves, as now: edits made after the film was shot.
+  - **Others' tools (the reviewer, from memory, not checked):** FilmConvert and Dehancer (commercial) pick a stock and
+    a film size and give that stock's grain; DaVinci Resolve's film grain has stock and gauge presets. No open or
+    Comfy one tied to real stock data is known; the Comfy grain nodes known are plain noise with a strength.
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.) The trim built 12-18; the rest of a video editor's tools not.
 
