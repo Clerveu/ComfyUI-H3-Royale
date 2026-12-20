@@ -4214,7 +4214,7 @@ void main() {
     return out;
   }
   // a cut inside a shot as it is sent ("[Shot 2] At 00:03.708, the shot cuts to"), back as it is typed ("at 3s cut to")
-  const cutsBack = (t, lead) => (t || "").replace(/\n?\[Shot \d+\] At (\d+):(\d+(?:\.\d+)?), the shot cuts to/g, (m0, mm, ss) => ` at ${+Math.max(0, 60 * +mm + +ss - lead / FPS).toFixed(2)}s cut to`).trim();
+  const cutsBack = (t, lead) => (t || "").replace(/\n?\[Shot \d+\] At (\d+):(\d+(?:\.\d+)?), the shot cuts to/g, (m0, mm, ss, at, str) => ` ${/(^|[.!?"”>])\s*$/.test(str.slice(0, at)) ? "At" : "at"} ${+Math.max(0, 60 * +mm + +ss - lead / FPS).toFixed(2)}s cut to`).trim();
   // a picture pinned in the text, as the page keeps it: the film's picture of that number, on the frame it names
   const pinsFrom = (p, pics, flow) => (p.pins || []).filter((g) => typeof g.what === "number" && pics[g.what - 1]).map((g) => {
     const f = /frame (-?\d+)/.exec(g.where || ""), w = g.where === "first" ? (flow ? 0 : "first") : g.where === "last" ? (flow ? null : "last") : f ? +f[1] : null;
