@@ -2199,6 +2199,88 @@
   }
 
   // ---- the panel on the right
+  // ---------------------------------------------------------------- the panels' kit: every panel is built from these
+  // A panel reads top to bottom: its heading (phead), what H3 needs of it (text boxes: fld), what it brings (files),
+  // what is done after rendering, what only some people set (sections: sec), and last what only this page shows.
+  // A long explanation is never on the panel: it is the hover text (tip) of the thing it explains.
+  const FOLDER = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M1.7 4.2c0-.7.5-1.2 1.2-1.2h2.8l1.4 1.6h6c.7 0 1.2.5 1.2 1.2v6c0 .7-.5 1.2-1.2 1.2H2.9c-.7 0-1.2-.5-1.2-1.2z"/></svg>';
+  // a heading: what is selected. o.left: a thumbnail; o.kind: what kind of thing, dim; o.right: at its right end
+  function phead(title, o = {}) {
+    return el("div", { class: "ph" }, o.left, typeof title === "string" ? el("div", { class: "ttl", text: title }) : title, o.kind ? el("span", { class: "kind", text: o.kind }) : null, o.right);
+  }
+  // a text box with its name set into its top edge. What to type is the box's own placeholder: it steps aside once
+  // something is typed. o.tip: the long explanation, on hovering the name; o.right: something on the edge's other end
+  function fld(caption, control, o = {}) {
+    const cap = el("span", { class: "cap", text: caption, title: o.tip || null });
+    if (o.right) o.right.classList.add("cap", "r");
+    return el("div", { class: "fld" + (o.cls ? " " + o.cls : ""), "data-tier": o.tier || null }, cap, o.right, control);
+  }
+  // a row: its name on the left, its control on the right. o.tip: on hovering the name
+  function prow(label, control, o = {}) {
+    return el("div", { class: "pr" + (o.cls ? " " + o.cls : ""), "data-tier": o.tier || null }, el("span", { class: "pl", text: label, title: o.tip || null }), el("div", { class: "pc" }, control));
+  }
+  // a section that folds, as it was left in this browser (key). o.open: open the first time; o.force: open whatever
+  // was left (something in it is set); o.act: at the right end of its heading; o.tip; o.tier
+  function sec(key, title, kids, o = {}) {
+    const d = el("details", { class: "sec", "data-sec": key, "data-tier": o.tier || null },
+      el("summary", { title: o.tip || null }, el("span", { class: "st", text: title }), o.act ? el("span", { class: "act", onclick: (e) => e.stopPropagation() }, o.act) : null), ...[kids].flat());
+    d.open = o.force || (lay.sec && key in lay.sec ? !!lay.sec[key] : !!o.open);
+    d.ontoggle = () => { lay.sec = Object.assign({}, lay.sec, { [key]: d.open }); keepLay(); if (o.toggled) o.toggled(d.open); };
+    return d;
+  }
+  // a part of a panel with a heading that doesn't fold
+  const part = (title, kids, o = {}) => el("div", { class: "sec", "data-tier": o.tier || null }, el("div", { class: "sh", title: o.tip || null }, el("span", { class: "st", text: title }), o.act ? el("span", { class: "act" }, o.act) : null), ...[kids].flat());
+  // a card shown by its name and colour; a click goes to it. o.warn: something about it needs a look (the tip says what)
+  function chip(c, o = {}) {
+    return el("span", { class: "chip" + (o.warn ? " warn" : ""), title: o.tip || null, onclick: o.onclick || (() => select("card", c.id)) }, el("i", { style: `background:${colOf(c) || kindHex(c.kind)}` }), cardName(c));
+  }
+  // a tick with what it does beside it. on(checked); o.tip, o.tier, o.disabled
+  function tk(text, checked, on, o = {}) {
+    const i = el("input", { type: "checkbox", disabled: !!o.disabled }); i.checked = !!checked; i.onchange = () => on(i.checked);
+    return el("label", { class: "tk", title: o.tip || null, "data-tier": o.tier || null }, i, el("span", { text }));
+  }
+  // a button with no words: a glyph, and its hover text
+  const ibtn = (glyph, tip, onclick, o = {}) => el("button", { class: "ib" + (o.cls ? " " + o.cls : ""), text: glyph, title: tip, disabled: !!o.disabled, onclick });
+  // adding a file: the button picks one from this computer, the folder beside it one already in Comfy's folders
+  function addBtn(text, pick, comfy, o = {}) {
+    const f = el("button", { class: "fb", title: "From Comfy's input or output folder", onclick: comfy }); f.innerHTML = FOLDER;
+    return el("span", { class: "seg fadd" }, el("button", { text, title: o.tip || "From this computer", onclick: pick }), comfy ? f : null);
+  }
+  // the same as a dashed tile, among a card's pictures; o.note: what to give, said in the tile while it is empty
+  function addTile(text, pick, comfy, o = {}) {
+    const f = comfy ? el("button", { class: "fb", title: "From Comfy's input or output folder", onclick: (e) => { e.stopPropagation(); comfy(); } }) : null; if (f) f.innerHTML = FOLDER;
+    return el("div", { class: "add" + (o.wide ? " wide" : ""), title: o.tip || "From this computer", onclick: pick }, el("span", { text }), f);
+  }
+  // a slider's track filled from where it rests to where it is, so it shows its own effect
+  function fillRange(r, rest) {
+    const lo = +r.min || 0, hi = +r.max || 100, p = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)), a = p(rest == null ? lo : rest), b = p(+r.value);
+    r.style.setProperty("--a", Math.min(a, b) + "%"); r.style.setProperty("--b", Math.max(a, b) + "%");
+  }
+  // a slider row. o: min, max, step, value, rest (where it rests: double-click puts it back there), fmt(v) for the
+  // number beside it, live(v) while it is dragged, set(v) on release, tip, disabled
+  function slider(label, o) {
+    const r = el("input", { type: "range", min: o.min, max: o.max, step: o.step || 1 }), t = el("span", { class: "pv" }), fmt = o.fmt || String;
+    const paint = () => { fillRange(r, o.rest); t.textContent = fmt(+r.value); };
+    r.value = o.value; r.disabled = !!o.disabled; paint();
+    r.oninput = () => { paint(); if (o.live) o.live(+r.value); };
+    r.onchange = () => o.set(+r.value);
+    if (o.rest != null) r.ondblclick = () => { r.value = o.rest; paint(); o.set(o.rest); };
+    const row = prow(label, [r, t], { tip: o.tip, tier: o.tier, cls: "sl" });
+    if (o.rest != null) r.title = "Double-click to put it back";
+    return row;
+  }
+  // a small list that opens under what was clicked: [[text, fn, {dot: colour}]]
+  function popMenu(btn, items) {
+    const old = $("#newmenu"); if (old) { old.remove(); if (old._for === btn) return; }
+    const r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(Math.min(r.left, innerWidth - 190))}px;top:${Math.round(r.bottom + 4)}px` },
+      ...items.filter(Boolean).map(([text, fn, o]) => el("div", { class: "it", onclick: () => { m.remove(); fn(); } }, o && o.dot ? el("i", { style: `background:${o.dot}` }) : null, text)));
+    m._for = btn; document.body.append(m);
+    setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
+  }
+  // a window's last row: what it does on the right, the main one last and filled; left: anything else, at the left
+  const dlgFoot = (left, ...btns) => el("div", { class: "dfoot" }, ...[left].flat().filter(Boolean), el("span", { class: "grow" }), ...btns.filter(Boolean));
+  // a window's heading, with its way out
+  const dlgHead = (title, close = closeDialog) => el("div", { class: "dhead" }, el("h2", { text: title }), ibtn("✕", "Close (Esc)", close));
   function field(obj, key, tag, attrs) {   // an input that writes straight into the project; one undo step per visit
     const { live, ...rest } = attrs || {};
     const e = el(tag, Object.assign({ "data-k": key }, rest));
@@ -2426,11 +2508,16 @@
   }
   // something set with an advanced control, in basic: in sight with a way to put it back
   const backBtn = (fn) => (basic() ? el("button", { text: "Put back", style: "margin-left:6px", onclick: () => edit(fn) }) : null);
+  let shownFor = null, freshT = 0;
   function drawInspector() {
     const box = $("#insp");
     const fold = (key) => advFold(box, key);
     if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
     box.textContent = "";
+    {   // what is selected changed: the panel comes in; drawn again for the same thing, it just changes
+      const now = sel.type + ":" + sel.ids.join(",");
+      if (now !== shownFor) { shownFor = now; box.classList.add("fresh"); box.scrollTop = 0; clearTimeout(freshT); freshT = setTimeout(() => box.classList.remove("fresh"), 220); }
+    }
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
     $("#toFilm").classList.toggle("on", !sel.type);
     if (!sel.type) { filmPanel(box); return; }
