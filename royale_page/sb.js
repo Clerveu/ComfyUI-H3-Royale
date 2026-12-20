@@ -1376,7 +1376,7 @@
           const outW = nx && it.sh.join.kind === "cut" && disOf(nx.sh) ? nx.dW || 0 : 0;
           if (inW || outW) { Object.assign(b.style, { paddingLeft: 7 + inW + "px", paddingRight: 7 + outW + "px" }); $(".dot", b).style.right = 5 + outW + "px"; }
         }
-        if (view !== "words") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", view); } }
+        if (view !== "words") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", "v-" + view); if (view === "pics") $(".t", b).textContent = secs(onScreen(it.kind === "shot" ? it.sh : it.sh.join)); } }
         shotPointer(b, it);
         shotEdits(b, it);
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
@@ -1399,7 +1399,7 @@
           el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `bridge ${secs(onScreen(j))}${marksOf(it.ref)}` : setHere(it.ref).length ? "~ ●" : "~", title: j.kind === "cut" ? "" : setsTitle(it.ref) }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
-        if (view !== "words" && j.kind === "flow") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", view); } }
+        if (view !== "words" && j.kind === "flow") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", "v-" + view); if (view === "pics") $(".t", b).textContent = secs(onScreen(it.kind === "shot" ? it.sh : it.sh.join)); } }
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
         if (j.kind === "cut" && P.shots[it.i + 1]) cutPointer(b, it);
         if (j.kind === "flow") {   // a card can go on a flow by itself: someone who arrives or leaves during it
