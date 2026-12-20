@@ -43,7 +43,7 @@ compiled into an ordinary Royale storyboard and queued through Comfy's API. The 
 - Stored shot times (a, b) and drawn times differ (drawn is rounded to the grid). Edges are dragged from stored values;
   suspect for jumps and stuck edges.
 - A full Render through the page: not yet watched end to end. Places, RefMod cast, several singers, keyframe bridges,
-  hold 22: never rendered from this page.
+  overlap 22: never rendered from this page.
 - Auto lyric lineup (`autoOffset`) is unsure on dense mixes; it says so and leaves the lyrics alone.
 - lrclib.net often lists one file many times (same timing under several albums); folding identical ones was offered,
   not built.
