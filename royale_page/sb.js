@@ -1682,6 +1682,7 @@
     // shots in the flow's grey, with a tab above each that is dragged by its outer edge; and its carry-through, the
     // frames the shot before renders past its end for it (never seen): the faint end of that shot's line below the
     // shots, under the start of the flow, dragged by its handle
+    if (basic()) return;   // holds and carry-through are shown in full only
     const keyf = KEYF(), track = $("#track");
     L.items.forEach((it, k) => {
       if (it.kind !== "join" || it.sh.join.kind !== "flow") return;
@@ -1877,7 +1878,7 @@
     for (const [f, m] of Object.entries(own.lside || {})) for (const [k, v] of Object.entries(m || {})) if (said(v))
       put(`LoRA ${loraShort(f)} ${k} ${v}`, () => { delete b.own.lside[f][k]; if (!Object.keys(b.own.lside[f]).length) delete b.own.lside[f]; });
     if (ref[0] === "s" && P.shots.indexOf(b) > 0 && b.keystone && b.keystone !== "film") put(`keystone ${b.keystone}`, () => { b.keystone = "film"; });
-    if (b.kind === "flow" && !KEYF()) {
+    if (b.kind === "flow" && !KEYF() && !basic()) {   // holds and carry-through: full only
       const h = holdPatch(P.flowHold || 5), n = P.shots.findIndex((x) => x.join === b) + 1, next = n === P.shots.length ? 1 : n + 1;
       if ((b.ends || "both") !== "both") put(b.ends === "start" ? "overlaps only the shot before" : "overlaps only the shot after", () => { b.ends = "both"; });
       const hin = b.hin ?? 5, hout = b.hout ?? 5, drop = +b.drop || 0;
@@ -2259,7 +2260,7 @@
       };
       box.append(el("h3", { text: `${js.length} joins` }), el("div", { class: "seg", style: "margin:6px 0" },
         ...[["flow", "Flow"], ["cut", "Cut"]].map(([k, t]) => el("button", { class: js.every((j) => j.kind === k) ? "on" : "", text: t, onclick: () => edit(() => { for (const j of js) if (fits(() => { j.kind = k; })) { j.kind = k; derive(); } }) }))));
-      if (fl.length) {
+      if (fl.length && !basic()) {
         const x = el("select", {}, el("option", { value: "", text: "(each its own)" }), ...HOLDS.map(([v, t]) => el("option", { value: v, text: t })));
         x.onchange = () => { if (x.value) holdAll(fl, holdPatch(+x.value)); };
         box.append(...tier(3, el("div", { class: "lab", text: "How they join their shots" }), x));
@@ -2289,6 +2290,15 @@
           return;
         }
       }
+      const cardsHere = onAtRef(ref);
+      box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
+        ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } }));
+      box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line. If no one should talk, say so here: “sits quietly”, “in silence”." }));
+      {
+        const cards = cardsHere;
+        box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
+          el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left, or stretch a bar over it." }));
+      }
       box.append(el("div", { class: "row", style: "margin:6px 0" }, el("span", { class: "state " + c, text: w }), el("span", { class: "grow" }),
         el("button", { class: "go", text: isShot ? "Render this shot" : "Render this join", disabled: !!job, onclick: () => render(ref) })));
       box.append(el("div", { class: "lab", text: "Length" }), lenRow(b));
@@ -2311,20 +2321,11 @@
       }
       box.append(el("div", { class: "lab", text: "Volume" }), volumeRow(b));
       if (isShot) { const e = editsRow(b); if (e) box.append(el("div", { class: "lab", text: "Done to it after rendering" }), e); }
-      if (!isShot && !KEYF()) {   // the two ways a flow joins its shots; another mix of amounts is set under More
+      if (!isShot && !KEYF() && !basic()) {   // the two ways a flow joins its shots; another mix of amounts is set under More (full only)
         const cur = HOLDS.find(([h]) => { const x = holdPatch(h); return (b.hin ?? 5) === x.hin && (b.hout ?? 5) === x.hout && (+b.drop || 0) === x.drop; });
         box.append(...tier(3, el("div", { class: "lab", text: "How it joins its shots" }), el("div", { class: "col", style: "gap:4px;display:flex;flex-direction:column;align-items:flex-start" },
           ...HOLDS.map(([h, t]) => el("button", { class: cur && cur[0] === h ? "on" : "", text: t, disabled: !fits(() => { Object.assign(b, holdPatch(h)); }), onclick: () => edit(() => { Object.assign(b, holdPatch(h)); }) })),
           cur ? null : el("div", { class: "dim sm", text: "Its own amounts, under More" }))));
-      }
-      const cardsHere = onAtRef(ref);
-      box.append(el("div", { class: "lab", text: isShot ? "What happens" : "What happens across the join" }),
-        ...wordsBox(b, cardsHere, { placeholder: isShot ? "She walks to the end of the pier." : "Optional. What carries one shot into the next.", live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } }));
-      box.append(el("div", { class: "dim sm", style: "margin-top:6px", text: "Words in quotation marks after “says” are spoken. Coloured = understood: a card's name, a spoken line. If no one should talk, say so here: “sits quietly”, “in silence”." }));
-      {
-        const cards = cardsHere;
-        box.append(el("div", { class: "lab", text: isShot ? "On this shot" : "On this join" }),
-          el("div", { class: "sm " + (cards.length ? "" : "dim"), text: cards.length ? cards.map(cardName).join(", ") + ". Their names in the words mean them." : "No cards. Drag one here from the left, or stretch a bar over it." }));
       }
       {
         const [list, add] = pinsRow(b), lab = el("div", { class: "lab", text: "Pictures on frames" });
@@ -2347,7 +2348,7 @@
         k.value = b.keystone; k.onchange = () => edit(() => { b.keystone = k.value; });
         more.append(el("div", { class: "lab", text: "Same opening as shot 1 (keystone)" }), k);
       }
-      if (!isShot) {
+      if (!isShot && !basic()) {
         // the same three amounts the flow's grips set, in H3's steps of 17 frames
         const amount = (key, label) => {
           const v = +b[key] || 0, lo = key === "drop" ? 0 : 5, can = (d) => v + 17 * d >= lo && fits(() => { b[key] = v + 17 * d; });
@@ -2450,8 +2451,8 @@
       box.append(el("div", { class: "lab", text: "What to keep from the pictures" }), field(c, "keep", "input", { type: "text", style: "width:100%", placeholder: c.kind === "person" ? "her appearance and clothing" : "left empty: as shown" }));
       const lv0 = c.of && !(c.pics || []).length && !(c.clips || []).length ? "partially_preserved" : "fully_preserved";
       const lv = el("select", { style: "margin-top:5px", title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: "keep " + t }))); lv.value = c.level || lv0; lv.onchange = () => edit(() => { c.level = lv.value; });
-      const lvSet = !!c.level && c.level !== lv0, lvRow = el("div", { class: "row" }, lv, lvSet ? backBtn(() => { delete c.level; }) : null);
-      if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(...(lvSet ? [lvRow] : tier(3, lvRow)));
+      const lvSet = !!c.level && c.level !== lv0 && c.kind !== "person", lvRow = el("div", { class: "row" }, lv, lvSet ? backBtn(() => { delete c.level; }) : null);
+      if ((c.pics || []).length || (c.clips || []).length || c.of) box.append(...(lvSet || c.kind === "person" ? [lvRow] : tier(3, lvRow)));
       if (c.kind === "place") {
         box.append(el("div", { class: "lab", text: "On the shots it is dragged onto, it is" }), framingPick(c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage", c, (v) => { c.framing = v; }));
         if (!inLib) box.append(...drawRow(c));
@@ -3993,10 +3994,13 @@ void main() {
   function textDialog() {
     const C = compile(), ta = el("textarea", {});
     ta.value = C.storyboard;
-    const sc = el("textarea", { style: "min-height:90px", readonly: true }); sc.value = C.prompt;
+    const sc = el("textarea", { style: "min-height:90px" }); sc.value = C.prompt;
+    const keep = el("button", { text: "Save the prompt", style: "display:none", title: "Every shot's words go into it from now on: the film's layout, written by hand",
+      onclick: () => { snap(); P.scene = sc.value; changed(); keep.style.display = "none"; say("Saved as the film's layout."); } });
+    sc.oninput = () => { keep.style.display = sc.value !== C.prompt ? "" : "none"; };
     dialog(el("h2", { text: "This film as text" }),
       el("p", { class: "dim sm", text: "The storyboard this film is written out as. Paste another one here and open it to replace the shots, joins and cards (pictures stay with cards of the same name; takes stay with this film)." }),
-      ta, C.prompt ? el("div", { class: "lab", text: "The prompt every shot's words go into" }) : null, C.prompt ? sc : null,
+      ta, C.prompt ? el("div", { class: "lab", text: "The prompt every shot's words go into" }) : null, C.prompt ? sc : null, C.prompt ? el("div", { class: "row", style: "margin-top:5px" }, keep) : null,
       el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("span", { class: "grow" }),
         el("button", { text: "Open this text", onclick: () => openText(ta.value) }), el("button", { text: "Close", onclick: closeDialog })));
   }
@@ -4207,8 +4211,8 @@ void main() {
       const tiers = fs.map((f) => TIER[f.key] || 3), tierOf = (f) => Math.min(3, TIER[f.key] || 3);
       const parts = adv ? [[fs.filter((f) => tierOf(f) === 1), body, g], [fs.filter((f) => tierOf(f) > 1), adv, g + "~"]] : [[fs, body, g]];
       for (const [list, into, id] of parts) {
-      if (!list.length && !(g === "long" && id !== g)) continue;
-      into.append(fsec(id, title, adv ? (into === adv ? 2 : 1) : Math.min(...tiers), (box) => {
+      if (!list.length) continue;
+      into.append(fsec(id, g === "size" ? "Aspect and size" : title, adv ? (into === adv ? 2 : 1) : Math.min(...tiers), (box) => {
       for (const f of list) {
         const v = S[f.key] === undefined ? f.default : S[f.key], c = el("div", { class: "c" });
         if (f.t === "combo") { const x = sel_(v, f.opts, (y) => set(f.key, y, true)); c.append(x);
@@ -4242,7 +4246,7 @@ void main() {
         else c.append(jsonBox(f));
         box.append(el("div", { class: "f", title: f.tip || "", "data-tier": TIER[f.key] || 3 }, el("label", { text: f.lab || f.key }), c));
       }
-      if (g === "long" && (!adv || id !== g)) {   // the film's own: what a new flow holds, and a way to give it to the ones there are
+      if (g === "long" && !basic()) {   // the film's own: what a new flow holds, and a way to give it to the ones there are
         const h = P.flowHold || 5, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
         x.onchange = () => { snap(); P.flowHold = +x.value; changed(); redrawSettings(); };
         const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h || (+s.join.drop || 0) !== holdPatch(h).drop).length;
