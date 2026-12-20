@@ -525,7 +525,8 @@ Things the page will need that are not being worked on now. Added to as they com
                             12-17: Queue and Stop for this film's job only; Export; From Comfy's folders, Use this frame), the way back into
                             the graph, saved cards and libraries, comparing settings from the page (those three done 12-19, below). In order of friction
 5  every feature still to come   what is listed below and not built, and anything new that comes up before 6. All of it
-                            lands before the polish (the owner, 12-19)
+                            lands before the polish (the owner, 12-19). Not the look's effects or frame interpolation
+                            (idea pile): polish after the fact, not needed for the beta (the owner, 12-20)
 6  the page's polish        the screen's physical setup: blocks, bars and boxes and how they are moved and handled, made
                             standard here first; with it, order or time once a song or reference video is on the timeline (11.5).
                             Holistic: done once everything that will be on the page is known (the owner, 12-19)
@@ -807,6 +808,8 @@ In this order:
   - **Others' tools (the reviewer, from memory, not checked):** FilmConvert and Dehancer (commercial) pick a stock and
     a film size and give that stock's grain; DaVinci Resolve's film grain has stock and gauge presets. No open or
     Comfy one tied to real stock data is known; the Comfy grain nodes known are plain noise with a strength.
+- Frame interpolation in Finish (the reviewer, 12-20): the film smoothed from 24 to 48 or 60 fps, beside the upscale,
+  as Comfy video work usually does it with a frame interpolation pack. After the beta, with the look's effects (the owner).
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a flow after the last shot that arrives at shot 1. A flow is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.) The trim built 12-18; the rest of a video editor's tools not.
 
