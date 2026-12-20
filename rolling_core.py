@@ -142,6 +142,7 @@ class VideoFile:
 
 
 def _load_audio(path, start, seconds):
+    """seconds None: to the end of the file."""
     import av
 
     with av.open(path) as c:
@@ -153,7 +154,7 @@ def _load_audio(path, start, seconds):
         if start > 0:
             c.seek(int(start * av.time_base), backward=True, any_frame=False)
         chunks, first_t = [], None
-        stop_t = start + seconds + 1.0
+        stop_t = start + seconds + 1.0 if seconds is not None else float("inf")
         for fr in c.decode(a):
             if first_t is None and fr.time is not None:
                 first_t = fr.time
@@ -171,7 +172,7 @@ def _load_audio(path, start, seconds):
         arr = arr[:, off:]
     elif off < 0:
         arr = np.pad(arr, ((0, 0), (-off, 0)))
-    n = int(round(seconds * sr))
+    n = int(round(seconds * sr)) if seconds is not None else arr.shape[1]
     arr = arr[:, :n]
     if arr.shape[1] < n:
         arr = np.pad(arr, ((0, 0), (0, n - arr.shape[1])))
