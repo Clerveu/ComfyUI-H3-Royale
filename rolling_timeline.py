@@ -504,7 +504,7 @@ def set_holds(pieces, hold, pin_mode):
         if (p["pin"] or pin_mode) != "mask":
             h, d, ho = PIN, 0, PIN
         if (h - 5) % 17 or h < 5 or d % 17 or d < 0 or (ho - 5) % 17 or ho < 5:
-            raise ValueError(f"{p['name']}: hold {h} / {ho} / drop {d}: hold is 5, 22, 39 ... and drop is a multiple of 17")
+            raise ValueError(f"{p['name']}: overlap {h} / {ho} / redraw {d}: overlap is 5, 22, 39 ... and redraw is a multiple of 17")
         ends = p.get("ends") or "both"
         p["hold"], p["hold_out"] = h, ho
         p["hin"], p["hout"] = (0 if ends == "end" else h), (0 if ends == "start" else ho)
@@ -613,7 +613,7 @@ def check_post(pieces):
         if p["kind"] != "shot":
             continue
         if any(k in q for k in ("speed", "reverse", "freeze")) and held:
-            raise ValueError(f"{nm}: speed, reverse and freeze are for a shot with a hard cut on both sides; a bridge holds its frames")
+            raise ValueError(f"{nm}: speed, reverse and freeze are for a shot with a hard cut on both sides; a bridge overlaps its frames")
         if "speed" in q and not 0.25 <= q["speed"] <= 4:
             raise ValueError(f"{nm}: speed {q['speed']:g} is outside 0.25 to 4")
         fi, fo = q.get("fade") or (0, 0)
@@ -631,7 +631,7 @@ def check_post(pieces):
         if fi + fo > outs[i]:
             raise ValueError(f"{nm}: its fades ({fi} and {fo} frames) are longer than the {outs[i]} frames it shows")
         if d + d_next + held > outs[i]:
-            raise ValueError(f"{nm}: its dissolves ({d} and {d_next} frames) and what its bridges hold ({held}) are more than the {outs[i]} frames it shows")
+            raise ValueError(f"{nm}: its dissolves ({d} and {d_next} frames) and its bridges' overlap ({held}) are more than the {outs[i]} frames it shows")
 
 
 _LUTS = {}   # (path, mtime, size) -> the table as grid_sample takes it, for this run
@@ -862,9 +862,9 @@ def check_lengths(pieces):
             if a < 0 or b < 0 or p["frames"] - a - b < 5:
                 raise ValueError(f"{p['name']}: trim {a} {b} leaves {p['frames'] - a - b} of its {p['frames']} frames; it keeps 5 or more")
             if (bridge_at(pieces, i - 1) or {}).get("hout") or (bridge_at(pieces, i + 1) or {}).get("hin"):
-                raise ValueError(f"{p['name']} is trimmed and a bridge holds its frames: trim a shot with a hard cut on both sides")
+                raise ValueError(f"{p['name']} is trimmed and a bridge overlaps its frames: trim a shot with a hard cut on both sides")
         if p["kind"] == "bridge":
-            need, why = p["hin"] + p["hout"] + p["drop"] + 5, f"holds {p['hin'] or p['hout']} frames at " + (
+            need, why = p["hin"] + p["hout"] + p["drop"] + 5, f"overlaps {p['hin'] or p['hout']} frames at " + (
                 "each end" if p["hin"] and p["hout"] else "one end") + (f" and re-makes {p['drop']}" if p["drop"] else "")
         else:
             before, nxt = bridge_at(pieces, i - 1), bridge_at(pieces, i + 1)
@@ -874,7 +874,7 @@ def check_lengths(pieces):
         if p["frames"] < need:
             nm = p["name"]
             raise ValueError(f"{nm} is {p['frames']} frames ({p['frames'] / FPS:.1f}s) and {why}: it needs at least "
-                             f"{align(need)} frames ({align(need) / FPS:.1f}s). Make it longer, or hold less on that bridge.")
+                             f"{align(need)} frames ({align(need) / FPS:.1f}s). Make it longer, or overlap less on that bridge.")
 
 
 def pre_checks(pieces, runup, solo=None):
@@ -897,7 +897,7 @@ def keystone_clash(pieces, runup):
         seen = [x for x in p["fpins"] if "aud" not in x]  # a pinned sound takes no picture's frame
         if p.get("key") and seen and seen[0]["frame"] == 0:
             raise ValueError(f"{p['name']}: {seen[0]['words']} is where the keystone goes when there is no "
-                             "run-up; turn one of them off")
+                             "head handle; turn one of them off")
 
 
 def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, False), shape=None, vlens=None):
@@ -998,8 +998,8 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
                                  f"the shot is {ln} frames, 0 to {ln - 1}") + (f", and the clip is {n}" if n > 1 else ""))
             if f + n > ln - drop:
                 raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the bridge after this shot draws its last {drop} "
-                                 f"frames itself{' (hold 22)' if (nxt.get('hold'), drop) == (22, 17) else ''}, so a pin there would never be "
-                                 f"seen. Pin frame {ln - drop - n} or earlier, or use hold 5 on that bridge")
+                                 f"frames itself{' (overlap 22 redraw 17)' if (nxt.get('hold'), drop) == (22, 17) else ''}, so a pin there would never be "
+                                 f"seen. Pin frame {ln - drop - n} or earlier, or use overlap 5 on that bridge")
             for k in range(f, f + n):
                 if k in at:
                     raise ValueError(f"{nm}: {at[k]} and {who} are both pinned at frame {k}"
@@ -1208,7 +1208,7 @@ def check_tiled(upscaler, n_pieces, edit):
         return
     if n_pieces > 1:
         raise ValueError("upscaler = tiled is for a single shot: the tiled sampler makes its own masks, so a bridge "
-                         "would lose the frames it holds of its two shots. Use 3d or 2d on a storyboard, or solo one shot")
+                         "would lose the frames it shares with its two shots. Use 3d or 2d on a storyboard, or solo one shot")
     if edit:
         raise ValueError("upscaler = tiled can't be used on an edit: the tiled sampler makes its own masks, and the "
                          "edit's mask would be lost. Use 3d or 2d")
@@ -1559,7 +1559,7 @@ def frame_label(n, pieces, starts):
     if i is None:
         return "", (255, 255, 255)
     shot = pieces[i]["kind"] == "shot"
-    return (f"{'SHOT' if shot else 'FLOW'} {pieces[i]['no']}  {n / FPS:.2f} s  f {n - own[i]}",
+    return (f"{'SHOT' if shot else 'BRIDGE'} {pieces[i]['no']}  {n / FPS:.2f} s  f {n - own[i]}",
             (255, 255, 255) if shot else (255, 165, 0))
 
 
@@ -2625,7 +2625,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     keystone_clash(pieces, runup)
     keyed_shots = [p["no"] for p in pieces if p["key"]]
     if keystone and not runup:
-        notes.append("keystone with no lead-in: a shot that gets it opens on shot 1's first frame, in view")
+        notes.append("keystone with no head handle: a shot that gets it opens on shot 1's first frame, in view")
 
     upscaler, up_model, tiler = None, None, None
     if upscale_pass:
@@ -2647,14 +2647,14 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             row += f", free {s + p['hin']}-{s + ln - p['hout'] - 1}"
             ho = p.get("hold_out", p["hold"])
             if (p["hold"], p["drop"] if p["hin"] else drop) != (hold, drop) or ho != p["hold"]:
-                row += (f" | holds {p['hold']}" if ho == p["hold"] else f" | holds {p['hold']} in, {ho} out") \
-                       + (f", re-makes the last {p['drop']} of the shot before" if p["drop"] else "")
+                row += (f" | overlap {p['hold']}" if ho == p["hold"] else f" | overlap {p['hold']} in, {ho} out") \
+                       + (f", redraws the shot before's {p['drop']}-frame tail handle" if p["drop"] else "")
             if not p["hout"]:
-                row += f" | holds {name(i - 1)} only: a hard cut to {name(after(pieces, i))}"
+                row += f" | overlaps {name(i - 1)} only: a hard cut to {name(after(pieces, i))}"
             if not p["hin"]:
-                row += f" | holds {name(after(pieces, i))} only: a hard cut in from {name(i - 1)}"
+                row += f" | overlaps {name(after(pieces, i))} only: a hard cut in from {name(i - 1)}"
             if pin_of(i) != pin_mode:
-                row += " | holds its shots " + ("as keyframe guides" if pin_of(i) != "mask" else "as their own frames")
+                row += " | joins its shots " + ("as keyframe guides" if pin_of(i) != "mask" else "as their own frames")
         elif i and pieces[i - 1]["kind"] == "shot":
             row += f" | a hard cut from {name(i - 1)}"
         if p["media"] not in (None, "all"):
@@ -2696,10 +2696,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             + (f" + {cuts} hard cut(s)" if cuts else "")
             + f" at {w}x{h} -> {F} frames ({F / FPS:.2f}s)"
             # how a bridge grips its two shots. Not called pins: a pin is a picture locked onto a frame (plan_pins)
-            + (f" | each bridge holds {hold} frames of the shot on each side"
+            + (f" | each bridge overlaps {hold} frames of the shot on each side"
                + ("" if pin_mode == "mask" else ", as keyframe guides") if B else "")
-            + (f" | each bridge re-makes the last {drop} frames of the shot before it" if drop and B else "")
-            + (f" | lead-in: every shot after the first renders {runup} extra frames at its start that aren't shown"
+            + (f" | each bridge redraws the {drop}-frame tail handle of the shot before it" if drop and B else "")
+            + (f" | head handle: every shot after the first renders {runup} extra frames at its start that aren't shown"
                if runup and P > 1 else "")
             + (" | a frame of shot 1 is an extra picture for every later piece whose prompt says {still}"
                if use_still else "")

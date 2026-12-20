@@ -204,7 +204,7 @@ Info (I)                             settings and prompt, beside the picture
 - The rating row under the pictures (0-10, thumbs, note) is for the side that moves; the side that stays is what you are rating against.
 - Overlay, where the wipe line sits, Same Seed and the playback speed are remembered in this browser.
 - Both sides run on one playhead: play, one frame back and forward (`,` `.`), speed, volume and a scrub bar.
-- **Joins.** For a take made of several pieces, the Join buttons and `[` and `]` jump to where the pieces join, and the scrub bar shows each piece and the frames a bridge holds from the shots it holds (one side only for a `hold start` or `hold end` bridge).
+- **Joins.** For a take made of several pieces, the Join buttons and `[` and `]` jump to where the pieces join, and the scrub bar shows each piece and the frames a bridge overlaps of its shots (one side only for an `overlap start` or `overlap end` bridge).
 - In side by side, click a picture to hear that side.
 - Number keys score the side that moves and `+` / `-` set its first thumb (see "Rate the takes" above).
 

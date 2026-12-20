@@ -214,12 +214,12 @@
   }
   function holdAll(js, patch) {   // the same holds on several flows: on the ones there is room for
     const left = [];
-    edit(() => { for (const j of js) { if (fits(() => Object.assign(j, patch))) { Object.assign(j, patch); derive(); } else left.push(`the flow after shot ${P.shots.indexOf(shotBefore(j)) + 1}`); } });
+    edit(() => { for (const j of js) { if (fits(() => Object.assign(j, patch))) { Object.assign(j, patch); derive(); } else left.push(`the bridge after shot ${P.shots.indexOf(shotBefore(j)) + 1}`); } });
     if (left.length) say(`Left as ${left.length > 1 ? "they were" : "it was"}, too short for it: ${listed(left)}.`);
   }
   const flows = () => P.shots.slice(0, -1).filter((s) => s.join.kind === "flow");
   const ENDS = [["both", "both shots"], ["start", "only the shot before (then a cut)"], ["end", "only the shot after (a cut in)"]];
-  const HOLDS = [[5, "Quick join (overlaps 5)"], [22, "Carry a movement through (overlaps 22, carry-through 17)"]];
+  const HOLDS = [[5, "Quick join (overlaps 5)"], [22, "Carry a movement through (overlaps 22, tail handle 17)"]];
   const holdPatch = (h) => ({ hin: h, hout: h, drop: h === 22 ? 17 : 0 });
   // ---- pictures locked on frames (pins): {id, file, where}. On a shot: "first" | "last" | a frame of it on screen. On a
   // flow: a frame it draws, from its first (the text counts the same way)
@@ -230,7 +230,7 @@
   const pinFrame = (p, b) => { const top = pinTop(b), lo = pinBottom(b); return Math.max(lo, p.where === "first" ? 0 : p.where === "last" ? top : Math.min(Math.round(+p.where || 0), top)); };
   const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= pinTop(b) ? "last" : Math.round(f));
   const pinWords = (p, b) => { const f = pinFrame(p, b); return isFlow(b) ? `frame ${f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
-  const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the flow` : f === 0 ? "first frame" : f === pinTop(b) ? "last frame" : `frame ${f} · ${secs(f)}`);
+  const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the bridge` : f === 0 ? "first frame" : f === pinTop(b) ? "last frame" : `frame ${f} · ${secs(f)}`);
   function tidyPins(b) {   // one picture a frame, whatever moved under them (a hold, a length): later ones step to the nearest free frame
     const ps = b.pins || [], taken = new Set(), lo = pinBottom(b), top = pinTop(b);
     for (const p of ps) { let f = pinFrame(p, b); if (taken.has(f)) { for (let d = 1; d < pinCount(b); d++) { const g = [f - d, f + d].find((x) => x >= lo && x <= top && !taken.has(x)); if (g != null) { f = g; break; } } p.where = pinWhere(f, b); } taken.add(f); }
@@ -251,11 +251,11 @@
   }
   function faultWords(k) {   // why a change was taken back, from the key faults() gives it
     const t = k.split(":")[0];
-    return { short: "a shot would be shorter than what its flows overlap of it.", snd: "a sound would run past the end of its recording.",
-             tail: "a shot would be shorter than the clip it carries on from.", trim: "a trimmed, sped up, slowed, reversed or frozen shot can't have a flow on either side.",
-             own: "a flow would have no frames of its own after its carry-through.",
+    return { short: "a shot would be shorter than what its bridges overlap of it.", snd: "a sound would run past the end of its recording.",
+             tail: "a shot would be shorter than the clip it carries on from.", trim: "a trimmed, sped up, slowed, reversed or frozen shot can't have a bridge on either side.",
+             own: "a bridge would have no frames of its own after it redraws the tail handle.",
              fade: "a fade goes at a cut or at the film's start or end, and fits in its shot.",
-             dis: "a dissolve goes on a cut, up to the frames both shots have to spare." }[t] || "a block would be a length H3 can't make.";
+             dis: "a dissolve goes on a cut, up to the frames both shots have to spare." }[t] || "a clip would be a length H3 can't make.";
   }
   // a video or sound file dropped on a shot from the computer: a card of its own, put on that shot
   function nameFrom(f, kind) {   // a card's name from a file's: one word, free in this film
@@ -715,9 +715,9 @@
         const before = P.shots[prev], j = before.join;
         if (j.kind === "flow") {
           const cs = cmpSlot && cmpSlot.b === j ? cmpSlot : {};
-          const tok = [`${cs.frames || j.frames}f`, `seed ${cs.seed || j.seed}`, KEYF() ? "hold 5" : `hold ${cs.hin || j.hin} ${cs.hout || j.hout}`];
+          const tok = [`${cs.frames || j.frames}f`, `seed ${cs.seed || j.seed}`, KEYF() ? "overlap 5" : `overlap ${cs.hin || j.hin} ${cs.hout || j.hout}`];
           if (redraw(j)) tok.push(`redraw ${redraw(j)}`);
-          if (j.ends !== "both") tok.push(`hold ${j.ends}`);
+          if (j.ends !== "both") tok.push(`overlap ${j.ends}`);
           tok.push(...ownTokens(j));
           for (const p of j.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, j)}`);
           if (opt.solo === jref(before)) tok.push("solo");
@@ -742,9 +742,9 @@
       prev = i;
       const lj = i === P.shots.length - 1 && flowAfter(sh);   // the flow back into shot 1: the film loops
       if (lj && (!opt.only || opt.only.has(0))) {
-        const tok = [`${lj.frames}f`, `seed ${lj.seed}`, KEYF() ? "hold 5" : `hold ${lj.hin} ${lj.hout}`];
+        const tok = [`${lj.frames}f`, `seed ${lj.seed}`, KEYF() ? "overlap 5" : `overlap ${lj.hin} ${lj.hout}`];
         if (redraw(lj)) tok.push(`redraw ${redraw(lj)}`);
-        if (lj.ends !== "both") tok.push(`hold ${lj.ends}`);
+        if (lj.ends !== "both") tok.push(`overlap ${lj.ends}`);
         for (const p of lj.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, lj)}`);
         tok.push(...ownTokens(lj), "loop");
         if (!opt.raw) tok.push(...postTokens(lj));
@@ -885,7 +885,7 @@
     if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); drawStates(); return; }
     let r;
     try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks() }); }
-    catch (e) { r = { error: "couldn't ask what each block is sent: " + e.message }; }
+    catch (e) { r = { error: "couldn't ask what each clip is sent: " + e.message }; }
     if (seq !== planSeq) return;
     plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error ? limitWords(r.error, C) : null, pics: C.pics, sounds: C.sounds, vids: C.vids,
              names: new Map(C.entries.map((e) => [e.name, e.card])), entryOf: new Map(C.entries.flatMap((e) => e.uses.map((u) => [u.id, e]))) };
@@ -1101,7 +1101,7 @@
     $("#bFilm").disabled = !P.shots.length;
     const left = unfinished().length, fin = $("#bFinish"), ok = canFinish(plan.refs);
     fin.disabled = !ok || !left; fin.textContent = left && plan.refs.length && left < plan.refs.length ? `Finish (${left})` : "Finish";
-    fin.title = !plan.refs.length ? "" : !left ? "Every block's take is finished" : ok ? "Upscale the picked take of every block not yet finished" : job ? "" : "Render what needs it first";
+    fin.title = !plan.refs.length ? "" : !left ? "Every clip's take is finished" : ok ? "Upscale the picked take of every clip not yet finished" : job ? "" : "Render what needs it first";
     $("#bStop").style.display = job ? "" : "none";
     const tot = plan.pieces.length ? null : 0;
     let frames = 0;
@@ -1332,8 +1332,8 @@
           addUse(id, shots); };
       } else {
         const j = it.sh.join;
-        b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A flow from one shot into the next. Click to change it" },
-          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `flow ${secs(onScreen(j))}${marksOf(it.ref)}` : setHere(it.ref).length ? "~ ●" : "~", title: j.kind === "cut" ? "" : setsTitle(it.ref) }),
+        b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A bridge from one shot into the next. Click to change it" },
+          el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `bridge ${secs(onScreen(j))}${marksOf(it.ref)}` : setHere(it.ref).length ? "~ ●" : "~", title: j.kind === "cut" ? "" : setsTitle(it.ref) }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
@@ -1360,7 +1360,7 @@
       const last = P.shots[P.shots.length - 1], ok = fits(() => { P.loop = true; last.join.kind = "flow"; });
       P.loop = false; derive();   // fits puts the shots back, not the film's own switch: their lengths again without the loop
       track.append(el("button", { id: "addloop", style: `left:${L.width + 76}px`, text: "Loop to shot 1", disabled: !ok,
-        title: ok ? "A flow after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a flow to overlap",
+        title: ok ? "A bridge after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a bridge to overlap",
         onclick: () => { edit(() => { P.loop = true; last.join.kind = "flow"; derive(); }); select("join", jref(last)); } }));
     }
     // lanes: the film's own (P.tl), named and ordered by the person, each with its rows in their order and rows grouped;
@@ -1370,7 +1370,7 @@
     // a LoRA's strength where a block has its own, on that block's stretch of the bar
     const ovr = (bar, file, a, z) => { for (const it of L.items) if (it.x >= a.x && it.x + it.w <= z.x + z.w) {
       const b = blockOf(it.ref), v = b && b.own && b.own.loras && b.own.loras[file];
-      if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x + Math.max(0, it.w - 36)}px;width:${Math.min(32, it.w - 4)}px`, text: String(+v), title: "This block's own strength" }));
+      if (said(v)) bar.append(el("span", { class: "ovr", style: `left:${it.x - a.x + Math.max(0, it.w - 36)}px;width:${Math.min(32, it.w - 4)}px`, text: String(+v), title: "This clip's own strength" }));
     } };
     // a row's name, what a click on it opens, and its bars (into a row, as ticks on a folded lane's title line, or
     // packed with a collapsed group's); null for a card with no bars
@@ -1406,7 +1406,7 @@
         for (const u of mine) {
           const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
           const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
-          const bar = el("div", { class: `bar ${c.kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${shy.has(id) ? " shy" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and flows; drag the middle to move it; hold Alt and drag for a copy" },
+          const bar = el("div", { class: `bar ${c.kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${shy.has(id) ? " shy" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and bridges; drag the middle to move it; hold Alt and drag for a copy" },
             ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
           bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
           row.append(bar);
@@ -1788,13 +1788,13 @@
         if (tail) {
           const w = Math.min(it.w - 2, sf.px(r));
           Object.assign(tail.style, { left: it.x + "px", width: w + "px", display: r ? "" : "none" });
-          if (nub) nub.style.left = it.x + w - 4 + "px", nub.title = r ? `Carry-through: shot ${it.i + 1} renders ${r} frames past its end for the flow, never seen, so a movement doesn't slow down at the join. Drag to change it`
-            : `Drag right to carry a movement through: shot ${it.i + 1} renders frames past its end for the flow, never seen, so the movement doesn't slow down at the join`;
+          if (nub) nub.style.left = it.x + w - 4 + "px", nub.title = r ? `Tail handle: shot ${it.i + 1} renders ${r} frames past its end for the bridge, never seen, so a movement doesn't slow down at the join. Drag to change it`
+            : `Drag right to carry a movement through: shot ${it.i + 1} renders a tail handle past its end for the bridge, never seen, so the movement doesn't slow down at the join`;
         }
       };
       const lit = (on) => { for (const x of [parts.held, parts.out, tabs.hin, tabs.hout]) if (x) x.classList.toggle("lit", on); };
       ef.addEventListener("mouseenter", () => lit(true)); ef.addEventListener("mouseleave", () => lit(false));
-      const words = { hin: (v) => `overlaps ${v} of shot ${it.i + 1}`, drop: (v) => v ? `carry-through ${v}` : "no carry-through", hout: (v) => `overlaps ${v} of shot ${Z.i + 1}` };
+      const words = { hin: (v) => `overlaps ${v} of shot ${it.i + 1}`, drop: (v) => v ? `tail handle ${v}` : "no tail handle", hout: (v) => `overlaps ${v} of shot ${Z.i + 1}` };
       const drag = (g, key, sc, toLeft) => {   // in H3's steps of 17 frames, only to amounts a run takes
         g.onpointerdown = (e) => {
           if (e.button) return;
@@ -1849,7 +1849,7 @@
   function pinMark(p, it, el_) {   // a picture on a frame, drawn where it lands on its block and dragged along it
     const b = it.kind === "shot" ? it.sh : it.sh.join, span = Math.max(1, it.w - 36), n = onScreen(b);
     const at = (f) => { const j = rawToShown(b, f); return 1 + Math.round((j == null ? (f < cutA(b) ? 0 : n - 1) : j) / Math.max(1, n - 1) * span); };
-    const m = el("div", { class: "pin" + (rawToShown(b, pinFrame(p, b)) == null ? " off" : ""), style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "flow" : "shot"} to move it` }, el("img", { src: picURL(p.file, 240), draggable: "false" }));
+    const m = el("div", { class: "pin" + (rawToShown(b, pinFrame(p, b)) == null ? " off" : ""), style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "bridge" : "shot"} to move it` }, el("img", { src: picURL(p.file, 240), draggable: "false" }));
     m.onpointerdown = (e) => {
       if (e.button) return;
       if (p.from) { e.stopPropagation(); select(it.kind, it.ref); return; }   // a place's framing: it opens the shot
@@ -1890,14 +1890,14 @@
       const num = el("input", { type: "number", min: flow ? 0 : Math.max(1, pinBottom(b)), max: flow ? pinTop(b) : pinTop(b) - 1, value: f, style: "width:64px" });
       num.onchange = () => { const g = freeFrame(b, Math.max(pinBottom(b), Math.min(pinTop(b), Math.round(+num.value || 0))), p); if (g != null) edit(() => { p.where = pinWhere(g, b); }); else drawInspector(); };
       out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: picURL(p.file, 240), title: "Crop, turn or size it", onclick: () => editPicture(p.file, (r) => edit(() => { p.file = r; })) }), flow ? el("span", { text: "frame" }) : where, kind === "frame" ? num : null,
-        kind === "frame" ? el("span", { class: "dim", text: flow ? `${secs(f)} into the flow` : secs(f) }) : null, el("span", { class: "grow" }),
+        kind === "frame" ? el("span", { class: "dim", text: flow ? `${secs(f)} into the bridge` : secs(f) }) : null, el("span", { class: "grow" }),
         el("button", { text: "Remove", onclick: () => edit(() => { b.pins = b.pins.filter((x) => x !== p); }) })));
     }
     const at = () => (flow ? Math.floor(pinCount(b) / 2) : (b.pins || []).some((p) => pinFrame(p, b) === pinBottom(b)) ? pinTop(b) : pinBottom(b));
     const add = el("div", {});
     add.append(el("div", { class: "row", style: "margin-top:5px" }, el("button", { text: "+ picture on a frame", onclick: () => pickPin(b, at()) }),
       el("button", { text: "From Comfy's folders", style: "margin-left:6px", onclick: () => fromComfy("picture", false, (got) => addPin(b, got[0], at())) })),
-      el("div", { class: "dim sm", style: "margin-top:4px", text: `Drag a picture's mark along the ${flow ? "flow" : "shot"} to move it. A picture file dropped on a ${flow ? "flow" : "shot"} lands on that frame.` }));
+      el("div", { class: "dim sm", style: "margin-top:4px", text: `Drag a picture's mark along the ${flow ? "bridge" : "shot"} to move it. A picture file dropped on a ${flow ? "bridge" : "shot"} lands on that frame.` }));
     return [out, add];
   }
   function pickPin(b, f) {
@@ -1965,7 +1965,7 @@
       if ((b.ends || "both") !== "both") put(b.ends === "start" ? "overlaps only the shot before" : "overlaps only the shot after", () => { b.ends = "both"; });
       const hin = b.hin ?? 5, hout = b.hout ?? 5, drop = +b.drop || 0;
       if (hin !== h.hin || hout !== h.hout || drop !== h.drop)
-        put([hin !== h.hin ? `overlaps ${hin} of shot ${n}` : "", hout !== h.hout ? `overlaps ${hout} of shot ${next}` : "", drop !== h.drop ? `carry-through ${drop}` : ""].filter(Boolean).join(", "), () => { Object.assign(b, h); });
+        put([hin !== h.hin ? `overlaps ${hin} of shot ${n}` : "", hout !== h.hout ? `overlaps ${hout} of shot ${next}` : "", drop !== h.drop ? `tail handle ${drop}` : ""].filter(Boolean).join(", "), () => { Object.assign(b, h); });
     }
     return out;
   }
@@ -2103,7 +2103,7 @@
       };
       let on = false, to = null, ghost = null, float = null, lit = null, offX = 0, offY = 0;
       const light = (b) => { if (lit && lit !== b) lit.classList.remove("over"); lit = b; if (b) b.classList.add("over"); };
-      const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the flow after shot ${pos.get(r).i + 1}`);
+      const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the bridge after shot ${pos.get(r).i + 1}`);
       bar.setPointerCapture(e.pointerId);
       bar.onpointermove = (m) => {
         if (!on && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
@@ -2120,7 +2120,7 @@
         if (blk) { const t = tb.find((i) => i.ref === blk.dataset.ref), pl = t && onBlock(t); if (pl && fitsAt(pl)) { to = pl; light(blk); } }
         else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) to = nearest(x - offX); }   // its start where the floating bar's left edge is
         if (to) put(ghost, to); else { ghost.remove(); closeSpares(); }
-        say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : "Drop it on a shot, a flow or the lanes below them");
+        say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : "Drop it on a shot, a bridge or the lanes below them");
       };
       bar.onpointerup = bar.onpointercancel = (m) => {
         bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
@@ -2271,13 +2271,13 @@
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
         if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
       }) })));
-    row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
+    row.append(el("button", { text: "New take", title: "Another roll of the dice for this clip. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
     row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Render 4 new takes", onclick: () => rollTakes(ref, 4) }));
     const loopFlow = ref === jref(P.shots[P.shots.length - 1]);
-    row.append(el("button", { "data-tier": 3, text: "Compare", disabled: !!job || loopFlow, title: loopFlow ? "The flow back into shot 1 renders with the whole film" : "Render this block once for each value of one setting, on its seed", onclick: () => compareDialog(ref) }));
+    row.append(el("button", { "data-tier": 3, text: "Compare", disabled: !!job || loopFlow, title: loopFlow ? "The bridge back into shot 1 renders with the whole film" : "Render this clip once for each value of one setting, on its seed", onclick: () => compareDialog(ref) }));
     if (picked(ref)) {
       const scope = scopeOf(ref), ok = canFinish(scope), done = !!finOf(ref);
-      row.append(el("button", { text: "Finish this take", disabled: !ok || done, title: done ? "It is finished" : ok ? "Upscale this take" + (scope.length > 1 ? ", with the blocks its run brings along" : "") : job ? "" : "Render it, and the blocks its run brings along, first",
+      row.append(el("button", { text: "Finish this take", disabled: !ok || done, title: done ? "It is finished" : ok ? "Upscale this take" + (scope.length > 1 ? ", with the clips its run brings along" : "") : job ? "" : "Render it, and the clips its run brings along, first",
         onclick: () => finishOne(ref) }));
     }
     if (picked(ref) && ts.length) row.append(el("button", { text: "✕", title: "Delete the take shown", onclick: () => dropTake(ref) }));
@@ -2320,7 +2320,7 @@
     const i = pid.indexOf(":"), k = i < 0 ? pid : pid.slice(0, i), n = pid.slice(i + 1);
     const c = k === "card" || k === "move" ? cardFromName(n) : null, kind = pid === "words" || pid === "prompt" ? "you" : c || k === "card" || k === "move" ? "card" : "page";
     const fixed = k === "fmt";   // H3's own form for something typed in the words: changed there
-    const what = pid === "words" ? `Your words in this ${ref[0] === "s" ? "shot" : "flow"}` : pid === "prompt" ? "Sent as written" : kind === "card" ? `From the card ${c ? cardName(c) : n}`
+    const what = pid === "words" ? `Your words in this ${ref[0] === "s" ? "shot" : "bridge"}` : pid === "prompt" ? "Sent as written" : kind === "card" ? `From the card ${c ? cardName(c) : n}`
       : fixed ? "Written by the page from your words: a cut, in H3's form" : `Written by the page: ${partName(pid)}${changed ? ", changed by hand" : ""}`;
     const s = el("span", { class: `sv-${kind}${changed ? " sv-changed" : ""}`, "data-pid": pid, title: what + ((kind === "page" && !fixed) || pid === "prompt" ? ". Click to change it" : ""),
       style: c ? `background-color:${colOf(c) || kindHex(c.kind)}38` : null });
@@ -2377,13 +2377,13 @@
     const put = (film) => { const v = toFilmTerms(ta.value.trim(), ref); closeDialog();
       edit(() => { if (film) { P.parts = Object.assign({}, P.parts, { [pid]: v }); if (b.parts) delete b.parts[pid]; } else b.parts = Object.assign({}, b.parts, { [pid]: v }); }); };
     dialog(el("h2", { text: "Change " + partName(pid) }), el("div", { class: "dim sm", style: "margin-bottom:6px", text: "Change the words, or empty the box to leave it out." }), ta,
-      el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("button", { class: "go", text: ref[0] === "s" ? "Change it on this shot" : "Change it on this flow", onclick: () => put(false) }),
+      el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("button", { class: "go", text: ref[0] === "s" ? "Change it on this shot" : "Change it on this bridge", onclick: () => put(false) }),
         el("button", { text: "Change it in the whole film", onclick: () => put(true) }), el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog })));
     ta.focus();
   }
   function asWritten(ref) {   // the whole block sent exactly as written
     const b = blockOf(ref), p = plan.pieces[plan.refs.indexOf(ref)] || {}, ta = el("textarea", { style: "min-height:50vh;font:12px/1.4 ui-monospace,Consolas,monospace" }); ta.value = p.prompt || "";
-    dialog(el("h2", { text: "Send it as written" }), el("div", { class: "dim sm", style: "margin-bottom:6px", text: `Write what this ${ref[0] === "s" ? "shot" : "flow"} is sent, exactly as H3 will get it.` }), ta,
+    dialog(el("h2", { text: "Send it as written" }), el("div", { class: "dim sm", style: "margin-bottom:6px", text: `Write what this ${ref[0] === "s" ? "shot" : "bridge"} is sent, exactly as H3 will get it.` }), ta,
       el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("button", { class: "go", text: "Save", onclick: () => { const v = toFilmTerms(ta.value.trim(), ref); closeDialog(); edit(() => { b.prompt = v; }); } }),
         el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog })));
     ta.focus();
@@ -2446,7 +2446,7 @@
         box.append(el("div", { class: "lab", text: label }), x);
       };
       box.append(el("h3", { text: `${js.length} joins` }), el("div", { class: "seg", style: "margin:6px 0" },
-        ...[["flow", "Flow"], ["cut", "Cut"]].map(([k, t]) => el("button", { class: js.every((j) => j.kind === k) ? "on" : "", text: t, onclick: () => edit(() => { for (const j of js) if (fits(() => { j.kind = k; })) { j.kind = k; derive(); } }) }))));
+        ...[["flow", "Bridge"], ["cut", "Cut"]].map(([k, t]) => el("button", { class: js.every((j) => j.kind === k) ? "on" : "", text: t, onclick: () => edit(() => { for (const j of js) if (fits(() => { j.kind = k; })) { j.kind = k; derive(); } }) }))));
       if (fl.length && !basic()) {
         const x = el("select", {}, el("option", { value: "", text: "(each its own)" }), ...HOLDS.map(([v, t]) => el("option", { value: v, text: t })));
         x.onchange = () => { if (x.value) holdAll(fl, holdPatch(+x.value)); };
@@ -2462,12 +2462,12 @@
       const ref = one, b = blockOf(ref), sh = shotOf(ref); if (!b) return;
       const n = P.shots.indexOf(sh) + 1, isShot = sel.type === "shot", [w, c] = STATE[stateOf(ref)];
       const isLoop = !isShot && n === P.shots.length;
-      box.append(el("h3", { text: isShot ? `Shot ${n}` : isLoop ? "Flow back to shot 1" : `Join after shot ${n}` }));
+      box.append(el("h3", { text: isShot ? `Shot ${n}` : isLoop ? "Bridge back to shot 1" : `Join after shot ${n}` }));
       if (isLoop) box.append(el("div", { class: "seg", style: "margin:6px 0" }, el("button", { class: "on", text: "Loop" }),
         el("button", { text: "End here", title: "The film ends on the last shot", onclick: () => { edit(() => { P.loop = false; }); select("shot", sref(sh)); } })));
       if (!isShot && !isLoop) {
         box.append(el("div", { class: "seg", style: "margin:6px 0" },
-          el("button", { class: b.kind === "flow" ? "on" : "", text: "Flow", title: "One shot runs into the next with no cut", disabled: b.kind !== "flow" && !fits(() => { b.kind = "flow"; }), onclick: () => edit(() => { b.kind = "flow"; }) }),
+          el("button", { class: b.kind === "flow" ? "on" : "", text: "Bridge", title: "One shot runs into the next with no cut", disabled: b.kind !== "flow" && !fits(() => { b.kind = "flow"; }), onclick: () => edit(() => { b.kind = "flow"; }) }),
           el("button", { class: b.kind === "cut" ? "on" : "", text: "Cut", title: "The next shot simply starts", onclick: () => edit(() => { b.kind = "cut"; }) })));
         if (b.kind === "cut") {
           const B = P.shots[n], d = B ? disOf(B) : 0;
@@ -2525,10 +2525,10 @@
       const more = basic() ? el("div", { "data-tier": 3 }) : el("details", {}, el("summary", { text: "More" })), set = setHere(ref);
       if (set.length) {   // anything set always shows: More opens itself, with what is set first
         more.open = true;
-        (basic() ? box : more).append(el("div", { class: "lab", text: isShot ? "Set on this shot in place of the film's" : "Set on this flow in place of the film's" }),
+        (basic() ? box : more).append(el("div", { class: "lab", text: isShot ? "Set on this shot in place of the film's" : "Set on this bridge in place of the film's" }),
           ...set.map((x) => el("div", { class: "row sm", style: "margin-top:3px" }, el("span", { class: "grow", text: x.label }), el("button", { text: "Put back", title: "Back to the film's", onclick: () => putBack(x.fn) }))));
       }
-      more.append(el("div", { class: "lab", text: "Seed (this block's roll of the dice)" }), field(b, "seed", "input", { type: "number", min: 0 }));
+      more.append(el("div", { class: "lab", text: "Seed (this clip's roll of the dice)" }), field(b, "seed", "input", { type: "number", min: 0 }));
       if (isShot && n > 1) {
         const k = el("select", {}, ...[["film", "as the film's settings say"], ["on", "on"], ["off", "off"]].map(([v, t]) => el("option", { value: v, text: t })));
         k.value = b.keystone; k.onchange = () => edit(() => { b.keystone = k.value; });
@@ -2543,7 +2543,7 @@
         };
         const ends = el("select", {}, ...ENDS.map(([v, t]) => el("option", { value: v, text: t, disabled: v !== b.ends && !fits(() => { b.ends = v; }) })));
         ends.value = b.ends; ends.onchange = () => edit(() => { b.ends = ends.value; });
-        if (!KEYF()) more.append(...(b.ends !== "end" ? [...amount("hin", `How much of shot ${n} it overlaps`), ...amount("drop", `Carry-through: frames shot ${n} renders past its end for it, never seen`)] : []),
+        if (!KEYF()) more.append(...(b.ends !== "end" ? [...amount("hin", `How much of shot ${n} it overlaps`), ...amount("drop", `Tail handle: frames shot ${n} renders past its end for it, never seen`)] : []),
           ...(b.ends !== "start" ? amount("hout", `How much of shot ${isLoop ? 1 : n + 1} it overlaps`) : []));
         more.append(el("div", { class: "lab", text: "It overlaps" }), ends);
       }
@@ -2680,7 +2680,7 @@
       const pick = (k, opts) => { const x = el("select", {}, el("option", { value: "", text: `${film[k]} (the film's)` }), ...(opts || []).map((v) => el("option", { value: v, text: v })));
         x.value = (b.own && b.own[k]) || ""; x.onchange = () => put(k, x.value); return x; };
       const row = (lab, c) => el("div", { class: "row sm", style: "margin-top:4px" }, el("span", { style: "width:90px", text: lab }), c);
-      wrap.append(el("div", { class: "lab", text: isShot ? "This shot's own settings (empty: the film's)" : "This flow's own settings (empty: the film's)" }),
+      wrap.append(el("div", { class: "lab", text: isShot ? "This shot's own settings (empty: the film's)" : "This bridge's own settings (empty: the film's)" }),
         row("steps", num("steps", 1, 200, 1)), row("sampler", pick("sampler", f("sampler_name").opts)), row("scheduler", pick("scheduler", f("scheduler").opts)),
         row("shift", num("shift", 0.01, 100, 0.5)), row("audio shift", num("audio_shift", 0.01, 100, 0.5)));
       const dials = (pn.dials || {})[said((b.own || {}).sampler) ? b.own.sampler : film.sampler] || {};   // only where its sampler has them
@@ -2782,7 +2782,7 @@
       if (x.type === "words") {
         const ph = r.area.querySelector("input").value, alts = r.area.querySelector("textarea").value.split("\n").map((t) => t.trim()).filter(Boolean);
         if (!ph) return "Type the words to replace.";
-        if (!(b.text || "").includes(ph)) return `“${ph}” isn't in this block's words.`;
+        if (!(b.text || "").includes(ph)) return `“${ph}” isn't in this clip's words.`;
         const bad = [ph, ...alts].find((t) => BAD_VAL.test(t)); if (bad) return `Words compared can't have ; | { or } in them: “${bad}”.`;
         r.phrase = ph; return [...new Set([ph, ...alts])];
       }
@@ -2808,16 +2808,16 @@
     const fill = (r) => {
       const x = list[+r.sel.value]; r.area.textContent = "";
       if (x.type === "pick") {
-        r.area.append(el("div", { class: "sm dim", text: `Tick the ones to try. This block's now: ${(x.show || String)(x.cur)}.` }),
+        r.area.append(el("div", { class: "sm dim", text: `Tick the ones to try. This clip's now: ${(x.show || String)(x.cur)}.` }),
           el("div", { style: "max-height:180px;overflow:auto;margin-top:4px;columns:2" }, ...x.opts.map((v) => { const i = el("input", { type: "checkbox", value: v }); if (String(v) === String(x.cur)) i.checked = true; i.onchange = check; return el("label", { class: "sm", style: "display:block" }, i, " " + (x.show || String)(v)); })));
       } else if (x.type === "words") {
         const ph = el("input", { type: "text", style: "width:100%", placeholder: "walks" }), alts = el("textarea", { rows: 3, style: "width:100%;margin-top:4px", placeholder: "runs\nstrolls" });
         ph.oninput = check; alts.oninput = check;
-        r.area.append(el("div", { class: "sm dim", text: "Type words from this block's words, then what to try in their place, one per line." }), ph, alts);
+        r.area.append(el("div", { class: "sm dim", text: "Type words from this clip's words, then what to try in their place, one per line." }), ph, alts);
       } else {
         const i = el("input", { type: "text", style: "width:100%", placeholder: x.type === "blocks" ? "0-24 25-49 0-9,40-49" : x.int ? "8 12 16" : "0.6 0.8 1" });
         i.value = String(x.cur); i.oninput = check;
-        r.area.append(el("div", { class: "sm dim", text: (x.type === "blocks" ? "Type the block ranges to try, separated by spaces." : "Type the values to try, separated by commas or spaces.") + ` This block's now: ${x.cur}.` }), i);
+        r.area.append(el("div", { class: "sm dim", text: (x.type === "blocks" ? "Type the block ranges to try, separated by spaces." : "Type the values to try, separated by commas or spaces.") + ` This clip's now: ${x.cur}.` }), i);
       }
       check();
     };
@@ -2844,7 +2844,7 @@
         try { b.text = was.split(wr.phrase).join(MARK); base = compile().storyboard; } finally { b.text = was; }
         for (const v of wr.vals) {
           let got; try { b.text = was.split(wr.phrase).join(v); got = compile().storyboard; } finally { b.text = was; }
-          if (got !== base.split(MARK).join(v)) { msg.className = "sm warn"; msg.textContent = `“${v}” can't be compared in one run: it changes more of what this block is sent than the words (a card's name, a spoken line). Leave those out of the words compared.`; go.disabled = false; return; }
+          if (got !== base.split(MARK).join(v)) { msg.className = "sm warn"; msg.textContent = `“${v}” can't be compared in one run: it changes more of what this clip is sent than the words (a card's name, a spoken line). Leave those out of the words compared.`; go.disabled = false; return; }
         }
       }
       const saved = P.shots.map((s) => [s, { ...s }, s.join, { ...s.join }]), before = faults();
@@ -2866,7 +2866,7 @@
       closeDialog();
       render(ref, { rows: R, combos, seeds: sd > 1, what: R.map((r) => r.x.label).join(" × ") });
     };
-    dialog(el("h2", { text: `Compare: ${namesOf(plan.refs)[plan.refs.indexOf(ref)] || "this block"}` }), rowsBox,
+    dialog(el("h2", { text: `Compare: ${namesOf(plan.refs)[plan.refs.indexOf(ref)] || "this clip"}` }), rowsBox,
       el("div", { class: "row sm", style: "margin-top:8px" }, el("button", { text: "+ another setting", onclick: () => { if (rows.length < list.length) addRow(); } })),
       el("div", { class: "row sm", style: "margin-top:10px;gap:8px" }, el("span", { text: "Seeds for each" }), seeds), msg,
       el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: closeDialog }), go));
@@ -3183,7 +3183,7 @@
       // a shot's length is what is on screen (12-17): setting its rendered length did nothing. One shot under the bar, or the whole video handed over
       const one = sh && (u.a === u.b || howOf(u) === "whole"), can = one && f && rawOn(sh) !== f && fits(() => { sh.len = f; sh.trim = null; });
       if (one && f && rawOn(sh) !== f) out.push(el("div", { class: "row", style: "margin-top:8px" }, el("span", { class: "dim sm grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(rawOn(sh))}.` }),
-        el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its flows overlap more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
+        el("button", { text: "Match the shot to it", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its bridges overlap more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
       if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Drag the handles in the viewer to a part that long.", true));
     }
     return out;
@@ -3549,7 +3549,7 @@ void main() {
     const N = t ? (t.snap && t.snap.on) || rawOn(b) : rawOn(b), rev = shot && !!b.rev;
     return { ref, b, shot, at, out: onScreen(b), d: alone ? 0 : disOf(b), file, url: file ? (rev ? revURL(file) : takeURL(file)) : null,
              a, k, sp: spd(b), rev, f1, f2, core: shot ? coreLen(b) : k, N, base: rev ? N - a - k : a, tints: looksOn(ref).slice(0, 4),
-             fade: fadeOf(b), gain: gainOf(b), state: stateOf(ref), label: shot ? `shot ${P.shots.indexOf(shotOf(ref)) + 1}` : `flow after shot ${P.shots.indexOf(shotOf(ref)) + 1}` };
+             fade: fadeOf(b), gain: gainOf(b), state: stateOf(ref), label: shot ? `shot ${P.shots.indexOf(shotOf(ref)) + 1}` : `bridge after shot ${P.shots.indexOf(shotOf(ref)) + 1}` };
   }
   function filmProgram() {
     const at = screenAt(), out = [];
@@ -4113,7 +4113,7 @@ void main() {
   const fileName = (t) => (t || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "film";
   function exportDialog() {
     const name = fileName(P.name), blocks = [], missing = [], takes = [];
-    P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (hasJoin(i) && sh.join.kind === "flow") blocks.push([jref(sh), `flow ${i + 1}-${i + 2 > P.shots.length ? 1 : i + 2}`]); });
+    P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (hasJoin(i) && sh.join.kind === "flow") blocks.push([jref(sh), `bridge ${i + 1}-${i + 2 > P.shots.length ? 1 : i + 2}`]); });
     blocks.forEach(([ref, nm], k) => { const t = picked(ref), as = `${String(k + 1).padStart(2, "0")} ${nm}`; if (t) takes.push({ file: clipOf(ref), as, dl: `${name} - ${as}` }); else missing.push(nm); });
     const ready = !plan.error && plan.refs.length && plan.refs.every((r) => stateOf(r) === "ok");
     // the film as seen: put together first when it is out of date (from the cache: nothing renders)
@@ -4129,8 +4129,8 @@ void main() {
     dialog(el("h2", { text: "Export" }),
       el("div", { class: "lab", text: "The film" }),
       film.length ? both(film) : el("div", { class: "dim sm", text: "Render the whole film first: Render what needs it." }),
-      el("div", { class: "lab", style: "margin-top:12px", text: `Each block's picked take, one file each (${takes.length})` }),
-      takes.length ? both(takes) : el("div", { class: "dim sm", text: "No block has a take yet." }),
+      el("div", { class: "lab", style: "margin-top:12px", text: `Each clip's picked take, one file each (${takes.length})` }),
+      takes.length ? both(takes) : el("div", { class: "dim sm", text: "No clip has a take yet." }),
       takes.length && missing.length ? el("div", { class: "sm warn", text: `No take yet: ${listed(missing)}.` }) : null,
       el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
   }
@@ -4477,8 +4477,8 @@ void main() {
         const h = P.flowHold || 5, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
         x.onchange = () => { snap(); P.flowHold = +x.value; changed(); redrawSettings(); };
         const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h || (+s.join.drop || 0) !== holdPatch(h).drop).length;
-        box.append(el("div", { class: "f", "data-tier": 3, title: "How a new flow joins its shots. Every new flow starts with this; each flow can still have its own." }, el("label", { text: "flows join" }),
-          el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} flows have it` : `Set all ${n} flows to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); redrawSettings(); } }))));
+        box.append(el("div", { class: "f", "data-tier": 3, title: "How a new bridge joins its shots. Every new bridge starts with this; each bridge can still have its own." }, el("label", { text: "bridges join" }),
+          el("div", { class: "c" }, x, el("button", { text: n && !off ? `All ${n} bridges have it` : `Set all ${n} bridges to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); redrawSettings(); } }))));
       }
       }));
       }

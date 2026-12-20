@@ -804,7 +804,7 @@ function runDims() {
   const add = (id, name, val) => { const vs = new Set(A.map((a) => JSON.stringify(val(a)))); if (vs.size > 1) out.push({ id, name, val }); };
   // width and height follow megapixels and the aspect ratio; they are a setting of their own only as an exact size
   const skip = new Set(["seeds", "pins", "slots", "loras", "width", "height", "exact"]);
-  const names = { mp: "megapixels", hold: "bridge hold", upscale: "upscale pass", upscale_mp: "upscale megapixels", sparse: "sparse attention", aspect: "aspect ratio" };
+  const names = { mp: "megapixels", hold: "bridge overlap", upscale: "upscale pass", upscale_mp: "upscale megapixels", sparse: "sparse attention", aspect: "aspect ratio" };
   for (const k of Object.keys(base)) { if (skip.has(k)) continue; const val = (a) => a.settings[k]; add("s:" + k, nameFrom(val, names[k] || k.replace(/_/g, " ")), val); }
   if (A.some((a) => a.settings.exact)) add("s:size", "size", (a) => `${a.settings.width}x${a.settings.height}`);
   const nl = Math.max(0, ...A.map((a) => (a.settings.loras || []).length));
@@ -822,17 +822,17 @@ function runDims() {
   }
   const sk = [...new Set(A.flatMap((a) => Object.keys(a.settings.slots || {})))].sort();
   // a slot that stands for a block's setting in the storyboard (steps {z:8}, lora "file" {z:0.8}, the words) is named by
-  // that setting; one that is a block's length goes unnamed beside the setting it follows (a flow's hold)
+  // that setting; one that is a block's length goes unnamed beside the setting it follows (a bridge's overlap)
   const slotName = (k) => {
     const sb = man.storyboard || "", m = new RegExp(`\\{${k}(?::[^{}]*)?\\}(f?)`).exec(sb); if (!m) return `words {${k}}`;
     if (m[1]) return "";
     const line = sb.slice(sb.lastIndexOf("\n", m.index) + 1, m.index).replace(/\{[a-z]:([^{}]*)\}/g, "$1"), lora = [...line.matchAll(/lora\s+"([^"{]+)"/g)].pop();
     const ln = lora ? "LoRA " + lora[1].split(/[\\/]/).pop().replace(/\.safetensors$/, "") : "LoRA";
     if (!/^\s*[>~]/.test(line)) return "words";
-    const w = /(steps|sampler|scheduler|audio shift|shift|eta|s noise|pin hold sound|pin hold|seed|keystone|picture|sound|words|blocks|hold \d+|hold|lora "|lora "[^"]+")\s*$/.exec(line);
+    const w = /(steps|sampler|scheduler|audio shift|shift|eta|s noise|pin hold sound|pin hold|seed|keystone|picture|sound|words|blocks|overlap \d+|overlap|hold \d+|hold|lora "|lora "[^"]+")\s*$/.exec(line);
     if (!w) return `words {${k}}`;
     const t = w[1];
-    return t === 'lora "' ? ln + " file" : t.startsWith("lora") ? ln : ["picture", "sound", "words", "blocks"].includes(t) ? `${ln} ${t}` : t === "hold" ? "hold in" : t.startsWith("hold ") ? "hold out" : t;
+    return t === 'lora "' ? ln + " file" : t.startsWith("lora") ? ln : ["picture", "sound", "words", "blocks"].includes(t) ? `${ln} ${t}` : t === "hold" || t === "overlap" ? "overlap in" : t.startsWith("hold ") || t.startsWith("overlap ") ? "overlap out" : t;
   };
   for (const k of sk) { const val = (a) => (a.settings.slots || {})[k] ?? null; add("w:" + k, slotName(k), val); }
   return (man._dims = out);
@@ -1323,7 +1323,7 @@ function scrubHTML() {
   for (const p of q.P) {
     const l = p.start / q.total * 100, w = p.frames / q.total * 100;
     h += `<div class="seg ${p.kind}" style="left:${l}%;width:${w}%" title="${esc(p.name)}: ${p.frames} frames"></div>`;
-    if (p.kind === "bridge") { const hw = (n) => Math.min(p.frames / 2, n == null ? (p.hold || hold) : n) / q.total * 100, a = hw(p.hin), b = hw(p.hout); if (a) h += `<div class="seg held" style="left:${l}%;width:${a}%" title="frames this bridge holds from the shot before"></div>`; if (b) h += `<div class="seg held" style="left:${l + w - b}%;width:${b}%" title="frames this bridge holds from the shot after"></div>`; }
+    if (p.kind === "bridge") { const hw = (n) => Math.min(p.frames / 2, n == null ? (p.hold || hold) : n) / q.total * 100, a = hw(p.hin), b = hw(p.hout); if (a) h += `<div class="seg held" style="left:${l}%;width:${a}%" title="frames this bridge overlaps of the shot before"></div>`; if (b) h += `<div class="seg held" style="left:${l + w - b}%;width:${b}%" title="frames this bridge overlaps of the shot after"></div>`; }
     h += `<div class="lb" data-pi="${q.P.indexOf(p)}" style="left:calc(${l}% + 5px)">${esc(p.name)}</div>`;
   }
   return h + `<div class="head"></div>`;
@@ -1745,10 +1745,10 @@ function piecesHTML(x) {
       // out of the media loader, by its numbers, each handed to H3 whole
       if ((s.loader_videos || []).length) got.push("from the loader: " + s.loader_videos.map((n) => `video ${n}`).join(", "));
       if ((s.loader_sounds || []).length) got.push((s.loader_videos || []).length ? s.loader_sounds.map((n) => `audio ${n}`).join(", ") : "from the loader: " + s.loader_sounds.map((n) => `audio ${n}`).join(", "));
-      got.push(`rendered as ${s.rendered} frames${s.runup ? ` (${s.runup} of them a run-up that isn't shown)` : ""}`);
+      got.push(`rendered as ${s.rendered} frames${s.runup ? ` (${s.runup} of them a head handle that isn't shown)` : ""}`);
     }
     for (const g of p.pins || []) locked.push(`frame ${g.frame + 1}: ${g.picture != null ? `<Picture ${g.picture + 1}>` : g.source ? `${g.source[1]} frames of the source video from its frame ${g.source[0] + 1}` : `the sound ${g.sound}`}`);
-    if (p.kind === "bridge" && p.hold) { const a = p.hin == null ? p.hold : p.hin, b = p.hout == null ? p.hold : p.hout; locked.push(a && b ? `${p.hold} frames held from the shot before and from the shot after` : a ? `${a} frames held from the shot before; a hard cut to the shot after` : `a hard cut in from the shot before; ${b} frames held from the shot after`); }
+    if (p.kind === "bridge" && p.hold) { const a = p.hin == null ? p.hold : p.hin, b = p.hout == null ? p.hold : p.hout; locked.push(a && b ? `overlaps ${p.hold} frames of the shot before and of the shot after` : a ? `overlaps ${a} frames of the shot before; a hard cut to the shot after` : `a hard cut in from the shot before; overlaps ${b} frames of the shot after`); }
     return `<details data-pi="${i}"${openPiece === i ? " open" : ""}><summary>${esc(p.name)} &middot; ${p.frames} frames</summary>
       ${s ? `<pre>${esc(s.words)}</pre>` + (figs.length ? `<div class="ln">handed:</div><div class="pics">${figs.join("")}</div><div class="ln">${esc(got.join("; "))}</div>` : `<div class="ln">handed: ${esc(got.join("; "))}</div>`) : `<div class="ln same">${man.words ? "What this piece was sent wasn't written down for this run." : "words not kept"}</div>`}
       <div class="ln">locked into it: ${locked.length ? esc(locked.join("; ")) : "nothing"}</div></details>`;

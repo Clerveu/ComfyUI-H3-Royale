@@ -62,19 +62,19 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                      (after a hard cut)
      volume -6       its sound 6 dB down (a bridge too); mute: silent
    On a bridge only:
-     hold 5          this bridge holds 5 frames of each neighbour
-     hold 22         ... 22 frames of each neighbour (5, 22, 39, 56 ...: 17 more each step)
-     hold 22 5       22 frames of the shot before, 5 of the shot after (the first number is the way in,
+     overlap 5       this bridge shares 5 frames with each neighbour
+     overlap 22      ... 22 frames with each neighbour (5, 22, 39, 56 ...: 17 more each step)
+     overlap 22 5    22 frames of the shot before, 5 of the shot after (the first number is the way in,
                      the second the way out)
-     redraw 17       the bridge draws the last 17 frames of the shot before itself, after the frames it holds
-                     (0, 17, 34 ...; none without it). hold 22 redraw 17 carries pace across the join
-   Without hold a bridge uses the node's bridge_hold setting (22 frames there is hold 22 redraw 17). It applies
-   to that one bridge only.
-     hold start      this bridge holds the shot before it only, and ends on a hard cut to the next shot
-     hold end        ... the shot after it only: a hard cut in from the shot before
-   Without either a bridge holds both. Goes with hold 5 / hold 22 (hold 22 hold end).
+     redraw 17       the bridge draws the shot before's 17-frame tail handle itself, after its overlap
+                     (0, 17, 34 ...; none without it). overlap 22 redraw 17 carries pace across the join
+   Without overlap a bridge uses the node's bridge_overlap setting (22 frames there is overlap 22 redraw 17). It
+   applies to that one bridge only.
+     overlap start   this bridge overlaps the shot before it only, and ends on a hard cut to the next shot
+     overlap end     ... the shot after it only: a hard cut in from the shot before
+   Without either a bridge overlaps both. Goes with overlap 5 / overlap 22 (overlap 22 overlap end).
      pin image 3 frame 30    a picture on a frame the bridge draws itself, counted from the first one it draws
-                             (the frames it holds are its shots' own: a picture there goes on the shot)
+                             (the frames it overlaps are its shots' own: a picture there goes on the shot)
    On a shot after the first only:
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
      keystone off    this shot doesn't
@@ -222,9 +222,9 @@ SETTINGS = [
     ("reverse", re.compile(r"\[?reverse\]?(?=[\s,]|$)")),
     ("mute", re.compile(r"\[?mute\]?(?=[\s,]|$)")),
     ("draft", re.compile(r"\[?draft\]?(?=[\s,]|$)")),
-    ("hold", re.compile(r"\[?hold\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
+    ("hold", re.compile(r"\[?(?:overlap|hold)\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("redraw", re.compile(r"\[?redraw\s+(\d+)\]?(?=[\s,]|$)")),
-    ("ends", re.compile(r"\[?hold\s+(start|end)\]?(?=[\s,]|$)")),
+    ("ends", re.compile(r"\[?(?:overlap|hold)\s+(start|end)\]?(?=[\s,]|$)")),
     ("keystone", re.compile(r"\[?keystone\s+(on|off)\]?(?=[\s,]|$)")),
 ]
 IMAGE_LINE = re.compile(r"(?i)^\s*images?\s+(\d+(?:\s*,\s*(?:images?\s+)?\d+)*)\s*:\s*(.*)$")
@@ -468,7 +468,7 @@ JOBS = ("video editing", "video continuation", "reference generation", "keyframe
 COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_timeline gives it the number after those it is
 # a card's name can't be a word the storyboard already reads, or a slot the prompt already has
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
-            "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
+            "overlap", "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
             "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise",
             "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
@@ -1780,16 +1780,16 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             if p["kind"] == "bridge":
                 out["hold"] = p["hold"]
             else:
-                notes.append(f"{where}: \"hold\" is a bridge setting (it says how a ~ line grips its two shots); "
+                notes.append(f"{where}: \"overlap\" is a bridge setting (how many frames a ~ line shares with its two shots); "
                              "on a shot it does nothing")
         if "redraw" in p and (p["kind"] != "bridge" or "hold" not in p):
-            notes.append(f"{where}: \"redraw\" goes with hold on a bridge (hold 22 redraw 17); here it does nothing")
+            notes.append(f"{where}: \"redraw\" goes with overlap on a bridge (overlap 22 redraw 17); here it does nothing")
         if "ends" in p:
             if p["kind"] == "bridge":
                 out["ends"] = p["ends"]
             else:
-                notes.append(f"{where}: \"hold {p['ends']}\" is a bridge setting (which of its two shots a ~ line "
-                             "holds); on a shot it does nothing")
+                notes.append(f"{where}: \"overlap {p['ends']}\" is a bridge setting (which of its two shots a ~ line "
+                             "overlaps); on a shot it does nothing")
         if "keystone" in p:
             if p["kind"] == "shot" and i > 0:
                 out["keystone"] = p["keystone"]

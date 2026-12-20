@@ -30,7 +30,7 @@ What it does not do: no timeline to drag things on, no trimming, no loops, no st
 
 https://github.com/user-attachments/assets/0ee637ae-1e98-4204-a992-8fc59c5cca1a
 
-**No wear over a long run** (16 shots and 15 bridges of 5 seconds each, one prompt, 2 minutes 34 seconds). The picture at the end looks like the picture at the start, which is what this one is here to show. It was made before the 22-frame holds existed, so her pace wanders from piece to piece. What fixed that is under [Misc development notes](#misc-development-notes).
+**No wear over a long run** (16 shots and 15 bridges of 5 seconds each, one prompt, 2 minutes 34 seconds). The picture at the end looks like the picture at the start, which is what this one is here to show. It was made before the 22-frame overlaps existed, so her pace wanders from piece to piece. What fixed that is under [Misc development notes](#misc-development-notes).
 
 [![The 16-shot run through the upscale pass, with a label on every piece](https://img.youtube.com/vi/zM0mxxwC2h8/hqdefault.jpg)](https://youtube.com/shorts/zM0mxxwC2h8)
 
@@ -47,14 +47,14 @@ A shot straight after a shot (`>` then `>`) is a hard cut, in picture and sound.
 - A **bridge** is rendered afterwards, between two finished shots. Its first frames are the real last frames of the shot before it and its last frames are real frames of the shot after it, locked in place. H3 fills in everything between. So it leaves one shot and arrives in the next without a cut.
 - **A bridge is only rendered once both of its shots exist, and nothing is ever rendered from a bridge.** That is what stops degradation: no render is ever copied forward a second time, so nothing builds up. The order is shot 1, shot 2, bridge 1, shot 3, bridge 2 and so on, so the finished video fills in from the front.
 - Both kinds are real stretches of video with their own action. In the chalkboard clip the writing happens in the bridges.
-- **How a bridge holds a shot's frames.** With `bridge method` on `mask`, the shot's own latent frames, and the matching stretch of its sound, are written straight into the bridge's starting latent and masked off, so the sampler leaves them alone. They decode as very nearly the same frames (within a couple of brightness levels in my test), which is why the joins can be plain cuts. On `keyframe` they are handed to H3 as guides instead, and each join is a 5-frame crossfade.
-- **Hard cuts.** Two shots in a row share nothing: the second starts on the frame after the first ends, and the sound cuts with the picture. A bridge can also hold one of its shots only (`hold start`, `hold end` on its line): the other side is a hard cut, with no shared frames, no crossfade and no colour easing at that end, and that shot plays to its last frame.
+- **How a bridge overlaps a shot's frames.** With `bridge method` on `mask`, the shot's own latent frames, and the matching stretch of its sound, are written straight into the bridge's starting latent and masked off, so the sampler leaves them alone. They decode as very nearly the same frames (within a couple of brightness levels in my test), which is why the joins can be plain cuts. On `keyframe` they are handed to H3 as guides instead, and each join is a 5-frame crossfade.
+- **Hard cuts.** Two shots in a row share nothing: the second starts on the frame after the first ends, and the sound cuts with the picture. A bridge can also overlap one of its shots only (`overlap start`, `overlap end` on its line): the other side is a hard cut, with no shared frames, no crossfade and no colour easing at that end, and that shot plays to its last frame.
 - **Lengths come in H3's steps**: 17 frames at a time plus 5, at 24 frames a second. So a piece is 22, 39, 56 frames and so on, and 22 is the shortest. A length you type is moved onto one of those, and the plan says so when it does.
 
 Two things H3 does at a join, and what the pack does about each:
 
-- **A bridge arrives 17 frames into the next shot, not on its first frame.** H3 does not always start a clip in motion: the first few frames of a fresh render can hesitate. Nobody sees that at the head of a clip watched by itself, but a bridge that has to arrive on those frames slows into them and then jumps. So every shot after the first renders 17 extra frames at its start that are never shown, and the bridge arrives on the frames after them, where the shot is in full motion (`lead-in on later shots`, on by default). The number behind it: across the 15 joins of one run, the first frame-to-frame step of a freshly rendered shot was often a held frame, moving as little as 0.08 of the normal amount, sometimes with a second one at frames 5 to 6.
-- **A bridge's colours are eased onto its two shots** (`bridge colour easing`, on by default). Inside a bridge, where the frames H3 drew meet the frames locked in from a shot, there is a small step in brightness: 2.95 levels out of 255 at the arriving end, measured on one join. The easing fits a colour curve at each end of the bridge and blends between them, which took that step to 0.6. If one end of a bridge shows a clearly different picture from its shot, that end is left alone.
+- **A bridge arrives 17 frames into the next shot, not on its first frame.** H3 does not always start a clip in motion: the first few frames of a fresh render can hesitate. Nobody sees that at the head of a clip watched by itself, but a bridge that has to arrive on those frames slows into them and then jumps. So every shot after the first renders a 17-frame head handle at its start that is never shown, and the bridge arrives on the frames after it, where the shot is in full motion (`head handle on later shots`, on by default). The number behind it: across the 15 joins of one run, the first frame-to-frame step of a freshly rendered shot was often a held frame, moving as little as 0.08 of the normal amount, sometimes with a second one at frames 5 to 6.
+- **A bridge's colours are eased onto its two shots** (`colour match`, on by default). Inside a bridge, where the frames H3 drew meet the frames locked in from a shot, there is a small step in brightness: 2.95 levels out of 255 at the arriving end, measured on one join. The easing fits a colour curve at each end of the bridge and blends between them, which took that step to 0.6. If one end of a bridge shows a clearly different picture from its shot, that end is left alone.
 
 ## The simplest use
 
@@ -96,7 +96,7 @@ Bare lowercase words right after the marker, before the text.
 
 ```
 > 7s She fills the kettle at the tap and sets it on the stove.
-~ 11s hold 22 redraw 17 She walks across the kitchen to the shelf and takes a mug down.
+~ 11s overlap 22 redraw 17 She walks across the kitchen to the shelf and takes a mug down.
 > take 2 She pours the hot water into the mug and stirs it.
 ```
 
@@ -106,11 +106,11 @@ Bare lowercase words right after the marker, before the text.
 take 2                    another roll of this piece only (a shot or a bridge)
 seed 5001                 this exact seed for this piece
 solo                      render only this piece (a bridge brings its two shots)
-hold 5 / hold 22          on a bridge: how much of its two shots it holds (5, 22, 39, 56 ...)
-hold 5 22                 on a bridge: 5 of the shot before, 22 of the shot after
-redraw 17                 on a bridge: it draws the last 17 frames of the shot before again itself (0, 17, 34 ...)
-hold start                on a bridge: it holds the shot before only, and ends on a hard cut to the next shot
-hold end                  on a bridge: a hard cut in from the shot before; it holds the shot after only
+overlap 5 / overlap 22    on a bridge: how many frames of its two shots it overlaps (5, 22, 39, 56 ...)
+overlap 5 22              on a bridge: 5 of the shot before, 22 of the shot after
+redraw 17                 on a bridge: the shot before renders a 17-frame tail handle, and the bridge draws it again itself (0, 17, 34 ...)
+overlap start             on a bridge: it overlaps the shot before only, and ends on a hard cut to the next shot
+overlap end               on a bridge: a hard cut in from the shot before; it overlaps the shot after only
 image 2                   start handing picture 2 over, from this piece on
 -image 1                  stop handing picture 1 over, from this piece on
 video 2 / -video 2        the same for a video in the media loader (it brings its paired soundtrack)
@@ -132,7 +132,7 @@ The full list, with the lines for describing your pictures once so the box write
 
 ### Change one piece without rendering the rest
 
-Every piece is kept in a cache. A shot depends on its own words, length, pictures and seed, and on the model and settings it was rendered with; a bridge on those plus the shots it holds (both, unless its line says `hold start` or `hold end`). Change one shot and run again: that shot and the bridges that hold it render, the rest comes back at once. The box's report says, for each take, how many pieces were rendered and how many came from the cache; the results page shows the same on the take.
+Every piece is kept in a cache. A shot depends on its own words, length, pictures and seed, and on the model and settings it was rendered with; a bridge on those plus the shots it overlaps (both, unless its line says `overlap start` or `overlap end`). Change one shot and run again: that shot and the bridges that overlap it render, the rest comes back at once. The box's report says, for each take, how many pieces were rendered and how many came from the cache; the results page shows the same on the take.
 
 The same cache serves every arm: a piece two arms share renders once.
 
@@ -188,10 +188,10 @@ place_seed = -1     the run's seed; any other number is that seed
 
 ### Choose how hard a bridge grips: 5 frames or 22
 
-`bridge_hold` on the box, or `hold 5` / `hold 22 redraw 17` on one bridge's line, or `hold = 5 | 22` as an arm to see both (22 there is `hold 22 redraw 17`).
+`bridge_overlap` on the box, or `overlap 5` / `overlap 22 redraw 17` on one bridge's line, or `overlap = 5 | 22` as an arm to see both (22 there is `overlap 22 redraw 17`).
 
-- **5 frames**: the bridge holds the last 5 frames of the shot before it and 5 frames of the shot after it. That fixes where things are at the join, but 5 frames is too little for H3 to read how fast they are moving, so the pace can change from one piece to the next.
-- **22 frames**: it holds 22 at each end, enough for H3 to pick up the motion and carry the same pace across the join. It also starts 17 frames before the shot's end and draws that ending itself, because the last frames of a clip tend to be stiff.
+- **5 frames**: the bridge overlaps the last 5 frames of the shot before it and 5 frames of the shot after it. That fixes where things are at the join, but 5 frames is too little for H3 to read how fast they are moving, so the pace can change from one piece to the next.
+- **22 frames**: it overlaps 22 at each end, enough for H3 to pick up the motion and carry the same pace across the join. It also starts 17 frames before the shot's end and draws that ending itself (the shot's tail handle), because the last frames of a clip tend to be stiff.
 
 Held frames come out of what a piece adds to the video. With 22, a 5 second bridge adds about 3.3 seconds of its own, and no shot or bridge can be much shorter than 3 seconds; the box stops with a message naming the piece if one is.
 
@@ -212,12 +212,12 @@ Under "Long scenes" in the Royale panel, with the line an arm uses to change eac
 ```
 shots                     how many shots, when the storyboard has no pieces (0: one shot, or with a reference video as many as fill it)
 bridge_seconds            a bridge's length when its line doesn't give one (5)       arm: bridge seconds = 3 | 5
-bridge_hold               5 frames / 22 frames                                       arm: hold = 5 | 22
+bridge_overlap            5 frames / 22 frames                                       arm: overlap = 5 | 22
 keystone                  off / on                                                   arm: keystone = on | off
 same_seed                 off: shot N uses seed + N - 1 and bridges count up from seed + 50000
                           on: every shot and bridge renders on the take's seed       arm: same seed = on | off
-lead-in on later shots    on: 17 hidden frames ahead of every later shot             arm: lead in = on | off
-bridge colour easing      on: a bridge's colours are eased onto its two shots        arm: bridge colour = on | off
+head handle on later shots on: 17 hidden frames ahead of every later shot            arm: head handle = on | off
+colour match              on: a bridge's colours are eased onto its two shots        arm: colour match = on | off
 bridge method             mask: the shots' own frames, plain cuts
                           keyframe: guides, and a 5-frame crossfade at each join     arm: bridge method = mask | keyframe
 ```
@@ -239,7 +239,7 @@ place, place_prompt, place_seed, more places      under "The place"
 - **An odd shot can be the seed, not the words.** Every shot is a fresh render, so now and then one opens on a bad frame or picks its own tempo. Re-roll that one shot (`take 2` on its line, with `solo` to render only it) before rewriting anything.
 - **Dialogue inside a shot works**, with `<d>[English] ...</d>` in the piece's text.
 
-**How much a bridge holds: 5 frames, then 22.** The same four shots of a run. First clip: bridges holding 5 frames. Second clip: only the bridges rendered again, each holding 22. Shots 1, 2 and 4 are the same footage in both; shot 3 was re-rolled for the second, because the original ran slow on its own from its first frame. For continuous movement like this, 22 is the one to use.
+**How much a bridge overlaps: 5 frames, then 22.** The same four shots of a run. First clip: bridges overlapping 5 frames. Second clip: only the bridges rendered again, each overlapping 22. Shots 1, 2 and 4 are the same footage in both; shot 3 was re-rolled for the second, because the original ran slow on its own from its first frame. For continuous movement like this, 22 is the one to use.
 
 https://github.com/user-attachments/assets/62d54fe1-e925-4860-9c72-f95f684e1957
 
@@ -249,10 +249,10 @@ https://github.com/user-attachments/assets/850a3040-8ac4-43b3-b3c5-6fea8c98048a
 
 https://github.com/user-attachments/assets/406c9ef6-9f9d-4e9b-b216-98f544d8d3b2
 
-**A motion reference, with 5-frame holds** (5 pieces, 25 seconds). Before the 22-frame holds, the way to steady the pace was a short looping clip of a plain mannequin running, given to every piece as `<Video 1>`. It took most of the pace change out, not all of it, and a reference video makes every piece slower to render. The 22-frame holds do more of this job for less.
+**A motion reference, with 5-frame overlaps** (5 pieces, 25 seconds). Before the 22-frame overlaps, the way to steady the pace was a short looping clip of a plain mannequin running, given to every piece as `<Video 1>`. It took most of the pace change out, not all of it, and a reference video makes every piece slower to render. The 22-frame overlaps do more of this job for less.
 
 https://github.com/user-attachments/assets/47e4372d-9444-4cbc-a911-220240a6fd14
 
-**A motion reference on top of the 22-frame holds** (4 shots, 3 bridges, 28 seconds). The two stacked: the holds carry the pace across each join, and the reference gives every piece the same stride to follow.
+**A motion reference on top of the 22-frame overlaps** (4 shots, 3 bridges, 28 seconds). The two stacked: the overlaps carry the pace across each join, and the reference gives every piece the same stride to follow.
 
 https://github.com/user-attachments/assets/0f1075dc-0db4-4c43-9941-6660f2996585

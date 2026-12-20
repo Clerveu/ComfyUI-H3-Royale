@@ -251,7 +251,7 @@ cached and reviewed exactly as in Part 1; this part is what is added.
 
 ## Layout
 - A take goes shot, bridge, shot, bridge, shot; a shot straight after a shot is a hard cut (picture and sound). Each shot is rendered by itself from the pictures and its own words.
-  Each bridge is rendered once both of its shots exist: it holds the last frames of the shot before it and frames of
+  Each bridge is rendered once both of its shots exist: it overlaps the last frames of the shot before it and frames of
   the shot after it, and draws what happens between. Nothing is rendered from a bridge.
 - Pieces render in this order: shot 1, shot 2, bridge 1, shot 3, bridge 2 …
 - A bridge sits between two shots, and the list starts and ends on a shot; anything else is refused with the piece named.
@@ -269,8 +269,8 @@ cached and reviewed exactly as in Part 1; this part is what is added.
 - **Per-piece settings** are bare lowercase words right after the marker: a length (`7s`, `158f`), `image N` /
   `-image N` (start / stop handing over `picture_N`, from this piece on), `video N` / `-video N` and `audio N` /
   `-audio N` (the same for the media loader's videos and sounds, by its numbers; a video brings its paired
-  soundtrack, and `-audio N` on a paired soundtrack drops only the sound), `take N`, `seed N`, `solo`, `hold 5` /
-  `hold 22`, `hold 5 22` (the way in, then the way out) and `hold start` / `hold end` (hold one shot only, a hard cut on the other side) on a bridge, `keystone on` / `keystone off` on a shot after the first, and on a shot, pins
+  soundtrack, and `-audio N` on a paired soundtrack drops only the sound), `take N`, `seed N`, `solo`, `overlap 5` /
+  `overlap 22`, `overlap 5 22` (the way in, then the way out) and `overlap start` / `overlap end` (overlap one shot only, a hard cut on the other side) on a bridge, `keystone on` / `keystone off` on a shot after the first, and on a shot, pins
   (`pin image 3 first`, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference) and `mix audio 4 -8` (laid under the finished take's own sound, never handed to H3). Music: `copy audio N` above the first piece is the whole take's sound with the picture drawn to fit (a music video: the lyrics typed into the pieces their times fall in, `fully_copy` retention, soundscape "<Audio N> only, copied exactly as the complete final audio track"; a soundtrack: the same with "her mouth stays closed"); `mix` when anyone talks; `roll` makes H3 cover the song, so not for music to be heard (STORYBOARD_GUIDE.md, Music). **Cards**, above the first
   piece, name a thing once: `person zara: image 1, 2` (or `place`, or `thing` for a prop or creature, with or without a
   picture), with `is:` and `keep:` lines under it and, for a person, `voice: audio 3, hoarse` (a sample handed over only
@@ -295,18 +295,18 @@ cached and reviewed exactly as in Part 1; this part is what is added.
 ## Lengths
 H3 makes lengths of 17k + 5 frames at 24 fps (22, 39, 56 …). A length in seconds snaps to the nearest; a length in
 frames rounds up to the next. `shot_seconds` and `bridge_seconds` are the defaults for pieces that don't give one. A
-piece too short for the frames its bridges hold is refused with the piece named.
+piece too short for the frames its bridges overlap is refused with the piece named.
 
 ## Joins
 These are keys in `settings`. Each can also be an arm line, to compare two ways of joining on the same seeds.
 ```
-bridge_hold     "5 frames" | "22 frames"   how much of each neighbour a bridge holds; 22 also redraws the last 17
-                                           frames of the shot before it                    arm: hold = 5 | 22
-lead_in         true                       every shot after the first renders 17 extra frames at its start that
-                                           are never shown; the bridge lands after them    arm: lead in = on | off
+bridge_hold     "5 frames" | "22 frames"   how many frames of each neighbour a bridge overlaps; 22 also redraws
+                                           the shot before's 17-frame tail handle          arm: overlap = 5 | 22
+lead_in         true                       every shot after the first renders a 17-frame head handle at its start,
+                                           never shown; the bridge lands after it          arm: head handle = on | off
 bridge_method   "mask" | "keyframe"        mask: the shots' own frames are held, plain cuts; keyframe: the shots
                                            are guides, 5-frame crossfades                  arm: bridge method = …
-bridge_color    true                       a bridge's colours are eased onto its two shots  arm: bridge colour = on | off
+bridge_color    true                       a bridge's colours are eased onto its two shots  arm: colour match = on | off
 ```
 
 ## What each piece is sent
@@ -325,7 +325,7 @@ Each shot is drawn fresh and has not seen the others, so a place that only exist
   say `{still}`.
   `{still N}`: `picture_N` stands in for it in shot 1 and is not handed over after that.
 - `keystone` (`settings`, or `keystone on` / `off` on one shot's line): shot 1's first frame is locked into the hidden
-  start of every later shot. It needs `lead_in` on to stay hidden.
+  start of every later shot. It needs `lead_in` (the head handle) on to stay hidden.
 - **A place the model draws.** `"place": true` with `place_prompt` (and `place_seed`, `more_places`): before any take,
   the place is drawn from those words alone and handed to every piece of every arm as one more picture, under
   the picture number after the last picture (a place is drawn with every loaded picture, so a run with a

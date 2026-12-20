@@ -157,7 +157,7 @@ All of it is changed under **settings** at the bottom of the results page: each 
 The idea behind the long-scene side, rendering fresh clips and filling the gap between two of them with a clip locked to both, is not unique to this pack. Other people arrived at the same place by their own routes, and two things here came directly from their work. No code from any of these projects is in this pack.
 
 - **chanon**, [comfyui-obvpm-timeline](https://github.com/chanon/comfyui-obvpm-timeline): a timeline editor with extend, prepend, bridge and loop from saved latents.
-- **roycho87**, [Geiru Context Suite](https://github.com/roycho87/geiru_context_suite) and [NerdNotes](https://github.com/roycho87/NerdNotes): Context, Anchoring, Keystone and the 17-frame block rules. The masked hold in this pack follows his nodes' method, the 22-frame holds come from his feedback on this pack, and the keystone setting is his Keystone idea.
+- **roycho87**, [Geiru Context Suite](https://github.com/roycho87/geiru_context_suite) and [NerdNotes](https://github.com/roycho87/NerdNotes): Context, Anchoring, Keystone and the 17-frame block rules. The masked hold in this pack follows his nodes' method, the 22-frame overlaps come from his feedback on this pack, and the keystone setting is his Keystone idea.
 - **drozbay** ([MaskVidExperiments](https://github.com/drozbay/MaskVidExperiments)) and **seitanism** ([Motion-Context-MultiRef](https://github.com/seitanism/ComfyUI-H3-Motion-Context-MultiRef)) for the masked-latent method itself, and **kijai** for ComfyUI's H3 support.
 - The [Minimax H3 Latent Upscaler](https://github.com/LBH-123-AI/Comfyui_Minimax_h3_latent_Upscaler) used by the upscale pass.
 

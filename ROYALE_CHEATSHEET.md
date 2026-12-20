@@ -102,7 +102,7 @@ Picked on the box beside the model (`text encoder`, `video VAE`, `audio VAE`); l
 - A video's switch in the loader: `paired` its soundtrack goes with it, as an `<Audio N>` of its own; `alone` its sound is a sound on its own; `off` no sound
 - H3 takes 9 pictures, 3 videos and 3 sounds on their own in one shot or bridge. More is refused before rendering, with what to type
 - With nothing said in the storyboard, every piece gets everything loaded. Cards say which by name: `person zara: image 1, 2` above the first shot, then `zara` / `-zara` on a shot's line (also `place`, `thing`, `look`, `soundscape`, `music`, `sound`, `song`, `video`; `voice: audio 3` under a person). By number, for anything on no card: `start: image 1, video 1, audio 2`, then `image 12`, `-video 1`, `audio 4` on a shot's line (see the storyboard cheat sheet)
-- The storyboard page, `/h3royale/storyboard` on your Comfy: a film as shots, joins and cards on a timeline, rendered one block at a time or all that needs it
+- The storyboard page, `/h3royale/storyboard` on your Comfy: a film as shots, joins and cards on a timeline, rendered one clip at a time or all that needs it
 - `pin audio 4 frame 48` on a shot's line: sound 4, from its start, is anchored from that frame of the shot on. H3 is steered to it there and still makes the sound itself (`pin hold sound` is how firmly)
 - `copy audio 4` on a shot's line: sound 4 is the sound from that shot on, the recording itself, from the shot's first frame, and the picture is drawn to fit it. It runs on through the pieces after it until it ends (then H3 makes the rest) or `-audio 4` stops it: a musical number mid-scene. Trim it in the loader for one shot. Above the first shot, on a line of its own: from the take's start
 - `roll audio 4` on a shot's line: sound 4 runs along the take from there, each piece handed its own stretch of it as a reference (`<Audio 4>`), timed to the frames it renders. Above the first shot: from the start. `-audio 4` stops it. H3 makes the sound itself from it: a song comes back as its own version, so not for music you want heard
@@ -203,4 +203,4 @@ A pin is a row on the node: a picture, a stretch of the source video or a sound,
 - `left right` in a bracket: pick the winner
 
 ## Several shots in one take
-Storyboards, bridges, hold, keystone and `{still}` have their own sheet: the H3 Storyboard How To box, `STORYBOARD_GUIDE.md` in the pack.
+Storyboards, bridges, overlap, keystone and `{still}` have their own sheet: the H3 Storyboard How To box, `STORYBOARD_GUIDE.md` in the pack.

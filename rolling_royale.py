@@ -7,7 +7,7 @@ cache all behave exactly as they do there.
 
 The arms box
   one arm per line; several changes on a line are separated by  ;
-      hold = 22
+      overlap = 22
       lora 2 = on; lora 1 = off; steps = 8
   a sweep: several values separated by  |  make one arm each
       lora 1 strength = 0.6 | 0.8 | 1.0
@@ -36,14 +36,14 @@ What a line can change
   mp = 0.6                                (megapixels; the size is worked out from mp and aspect, as on the node)
   aspect = 9:16                           (any unique part of an aspect ratio's name)
   size = 1024x576                         (an exact size instead)
-  shot seconds = 7        bridge seconds = 3        hold = 5 | 22
+  shot seconds = 7        bridge seconds = 3        overlap = 5 | 22
   upscale = on | off      upscale mp = 1.5     upscale steps = 2     upscale denoise = 0.4
   pictures = match | max
   keystone = on | off                     (shot 1's first frame locked into frame 0 of every later shot; a storyboard
                                            shot can say keystone on / keystone off for itself)
-  lead in = on | off                      (every shot after the first renders 17 frames ahead of the ones shown)
-  bridge colour = on | off                (each bridge's free frames eased onto its shots' colours after decoding)
-  bridge method = mask | keyframe         (how a bridge holds its two shots: their own frames locked in, or guides)
+  head handle = on | off                  (every shot after the first renders a 17-frame head handle before the frames shown)
+  colour match = on | off                 (each bridge's free frames eased onto its shots' colours after decoding)
+  bridge method = mask | keyframe         (how a bridge joins its two shots: their own frames locked in, or guides)
   same seed = on | off                    (on: every shot and bridge renders on the take's seed; off: shot N uses
                                            seed + N - 1 and bridge N seed + 50000 + N - 1)
   attention = kitchen | default           (kitchen = Comfy's INT8 attention, as Seed Hunter runs; default = the model as loaded)
@@ -331,10 +331,10 @@ def apply_change(S, key, value, unets, loras, slots):
         S["shot_seconds"] = float(value.rstrip("s"))
     elif key in ("bridge seconds", "bridge"):
         S["bridge_seconds"] = float(value.rstrip("s"))
-    elif key in ("hold", "bridge hold"):
+    elif key in ("overlap", "bridge overlap", "hold", "bridge hold"):
         h = int(value.split()[0])
         if h not in HOLDS:
-            raise ValueError("hold is 5 or 22")
+            raise ValueError("overlap is 5 or 22")
         S["hold"] = h
     elif key in ("upscale", "upscale pass"):
         S["upscale"] = _onoff(value)
@@ -350,9 +350,9 @@ def apply_change(S, key, value, unets, loras, slots):
         S["ref_image_size"] = value
     elif key == "keystone":
         S["keystone"] = _onoff(value)
-    elif key in ("lead in", "lead-in", "lead_in"):
+    elif key in ("head handle", "head handles", "lead in", "lead-in", "lead_in"):
         S["lead_in"] = _onoff(value)
-    elif key in ("bridge colour", "bridge color", "bridge_color"):
+    elif key in ("colour match", "color match", "bridge colour", "bridge color", "bridge_color"):
         S["bridge_color"] = _onoff(value)
     elif key in ("bridge method", "bridge_method"):
         S["bridge_method"] = rolling_timeline.read_bridge_method(value)
@@ -910,7 +910,7 @@ def diff_lines(S, base):
             out.append(f"lora {i}: {nm} @ {a['strength']:g}")
         elif an and bn and float(a["strength"]) != float(b["strength"]):
             out.append(f"{nm} @ {a['strength']:g}")
-    for key, word in (("steps", "steps"), ("sampler", ""), ("scheduler", ""), ("hold", "hold"),
+    for key, word in (("steps", "steps"), ("sampler", ""), ("scheduler", ""), ("hold", "overlap"),
                       ("shot_seconds", "shots"), ("bridge_seconds", "bridges"), ("ref_image_size", "pictures"),
                       ("upscale_mp", "upscale MP"), ("upscale_steps", "upscale steps"), ("upscale_denoise", "upscale denoise")):
         if S[key] != base[key]:
@@ -931,9 +931,9 @@ def diff_lines(S, base):
     if S.get("same_seed", False) != base.get("same_seed", False):
         out.append("same seed on" if S.get("same_seed") else "same seed off")
     if S.get("lead_in", True) != base.get("lead_in", True):
-        out.append("lead-in on" if S.get("lead_in", True) else "lead-in off")
+        out.append("head handle on" if S.get("lead_in", True) else "head handle off")
     if S.get("bridge_color", True) != base.get("bridge_color", True):
-        out.append("bridge colour on" if S.get("bridge_color", True) else "bridge colour off")
+        out.append("colour match on" if S.get("bridge_color", True) else "colour match off")
     if S.get("bridge_method", "mask") != base.get("bridge_method", "mask"):
         out.append(f"bridge method {S.get('bridge_method', 'mask')}")
     if S.get("attention", "default") != base.get("attention", "default"):

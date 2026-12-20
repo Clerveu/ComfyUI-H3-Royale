@@ -24,11 +24,11 @@ place room.both: image 4
 
 > 7s {teacher} (S1) stands at the left end of the chalkboard, points at the writing with her right hand and says, <d>[English] Nobody warned me. So I am warning you.</d> She lowers her hand.
 
-~ 10s hold 22 {teacher} paces slowly along the front of the chalkboard, from its left end to its right end and back.
+~ 10s overlap 22 {teacher} paces slowly along the front of the chalkboard, from its left end to its right end and back.
 
 > 10s take 2 {teacher} paces slowly back and forth in front of the chalkboard.
 
-~ 10s hold 22 {teacher} paces slowly back and forth in front of the chalkboard.
+~ 10s overlap 22 {teacher} paces slowly back and forth in front of the chalkboard.
 
 > 10s {teacher} paces slowly back and forth in front of the chalkboard, then stops in front of the writing and holds still for a beat.
 
@@ -37,7 +37,7 @@ place room.both: image 4
 > 4s room
 {teacher} puts the eraser back in the chalk tray and claps the chalk dust from her hands.
 
-~ hold 22 {teacher} walks back to the lectern and stands behind it.
+~ overlap 22 {teacher} walks back to the lectern and stands behind it.
 
 > 6s {teacher} (S1) stands behind the lectern with both hands on its top, looks at the camera and says, <d>[English] Any questions?</d> She holds still for a beat.
 

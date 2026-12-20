@@ -170,11 +170,11 @@ upscaler = 3d | 2d | tiled
 Long scenes (see [Long scenes and storyboards](long-scenes.md)).
 
 ```
-hold = 5 | 22
+overlap = 5 | 22
 keystone = on | off
 same seed = on | off
-lead in = on | off
-bridge colour = on | off
+head handle = on | off
+colour match = on | off
 bridge method = mask | keyframe
 ```
 
@@ -214,7 +214,7 @@ For review            frame_labels
 What to compare       Arms, seeds_per_arm, mode
 Pins: lock a frame    pin rows, how hard a pin holds (picture / sound)
 Audio                 the file gets sound, volume
-Storyboard Scenes     shots, bridge_seconds, bridge_hold, keystone, same_seed, lead-in, bridge colour easing, bridge method
+Storyboard Scenes     shots, bridge_seconds, bridge_overlap, keystone, same_seed, head handle on later shots, colour match, bridge method
 Places                place, place_prompt, place_seed, more places
 Long rolling reference video / continuation
                       reference video file and its sound, source video file and its sound, source video, structure lock

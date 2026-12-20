@@ -268,7 +268,7 @@
         for (const n of have || []) if (!want.has(n)) cards.push("-" + n);
         have = want;
         castNow = o.cast || [];
-      } else if (p.hold === 22) tok.push("hold 22");
+      } else if (p.hold === 22) tok.push("overlap 22");
       if (d.take > 1) tok.push(`take ${d.take}`);
       const words = sung[j], singers = (d.sing || []).filter((id) => byId.has(id));
       const where = p.kind === "shot" ? "shot " + p.index : "the bridge after shot " + p.index;

@@ -123,7 +123,7 @@ async function tplChange(fn) {
 
 // ---------------------------------------------------------------- arms: text <-> table
 const ARM_SETTINGS = ["steps", "shift", "audio shift", "sampler", "scheduler", "eta", "s noise", "model", "mp", "aspect", "size",
-  "shot seconds", "bridge seconds", "hold", "keystone", "same seed", "lead in", "bridge colour", "bridge method", "upscale", "upscale mp", "upscale steps", "upscale denoise",
+  "shot seconds", "bridge seconds", "overlap", "keystone", "same seed", "head handle", "colour match", "bridge method", "upscale", "upscale mp", "upscale steps", "upscale denoise",
   "upscaler", "pictures", "attention", "sparse attention", "pin hold", "pin hold sound", "audio", "audio 2", "sound", "volume", "source",
   "lock", "model kind", "encoder", "refmod pictures", "refmod 1", "refmod 1 look", "refmod 1 voice", "loras sound", "seeds",
   "a", "b", "c", "control"];

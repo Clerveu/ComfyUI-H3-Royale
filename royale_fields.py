@@ -182,11 +182,11 @@ FIELDS = [
        "Length of a bridge that doesn't give its own, including the frames it shares with the shot on each side. "
        "Snapped to the nearest length H3 can make.",
        min=0.9, max=15.0, step=0.25),
-    _f("bridge_hold", "combo", "bridge_hold", "5 frames", "long",
-       "How much of its two neighbours a bridge holds. 5 frames: the last 5 of the shot before and 5 of the shot "
+    _f("bridge_hold", "combo", "bridge_overlap", "5 frames", "long",
+       "How many frames a bridge shares with its two neighbours. 5 frames: the last 5 of the shot before and 5 of the shot "
        "after; good for short storyboard transitions. 22 frames: 22 at each end, about a second of real motion to "
        "match, so pace carries across the join; shots and bridges then need to be about 3 seconds or longer. One "
-       "bridge can say 'hold 5' or 'hold 22' on its storyboard line.", opts=list(BRIDGE_HOLDS)),
+       "bridge can say 'overlap 5' or 'overlap 22' on its storyboard line.", opts=list(BRIDGE_HOLDS)),
     _f("keystone", "bool", "keystone", False, "long",
        "Geiru Keystone, from roycho87's Geiru Context Suite: shot 1's first frame, the only frame from before any "
        "drift, is locked into the hidden first frame of every later shot, so each shot starts from shot 1's place, "
@@ -194,16 +194,16 @@ FIELDS = [
     _f("same_seed", "bool", "same_seed", False, "long",
        "On: every shot and bridge renders on the take's seed, so only the words and what is locked into a piece "
        "make it different. Off: shot N uses seed + N - 1 and bridge N seed + 50000 + N - 1."),
-    _f("lead_in", "bool", "lead-in on later shots", True, "long",
-       "Every shot after the first renders 17 extra frames at its start that are never shown, so the bridge before "
+    _f("lead_in", "bool", "head handle on later shots", True, "long",
+       "Every shot after the first renders a 17-frame head handle at its start that is never shown, so the bridge before "
        "it arrives on the shot already in motion. Off: a later shot is rendered from its first shown frame."),
-    _f("bridge_color", "bool", "bridge colour easing", True, "long",
+    _f("bridge_color", "bool", "colour match", True, "long",
        "After decoding, each bridge's free frames are eased onto the colours of the shot on each side, which takes "
        "out a brightness step where they meet. Changes nothing that is rendered."),
     _f("bridge_method", "combo", "bridge method", "mask", "long",
-       "How a bridge holds its two shots. mask: the shots' own frames are written into the bridge and locked, so "
+       "How a bridge joins its two shots. mask: the shots' own frames are written into the bridge and locked, so "
        "the joins are plain cuts. keyframe: they are handed over as guides, the bridge draws its own copy of them "
-       "and each join is a 5-frame crossfade (a keyframe bridge holds 5 frames whatever bridge_hold says).",
+       "and each join is a 5-frame crossfade (a keyframe bridge overlaps 5 frames whatever bridge_overlap says).",
        opts=["mask", "keyframe"]),
     _f("place", "bool", "place (H3 draws it)", False, "place",
        "Before any take, the node renders one 3-second clip from place_prompt alone, with the baseline's settings "

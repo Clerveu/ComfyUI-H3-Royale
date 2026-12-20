@@ -62,7 +62,7 @@ The node hands each piece the pictures of the cards that are on and writes their
 
 ARMS_TIP = """The node's own settings are the baseline. Each line here is one more arm and only says what is different.
 
-  hold = 22
+  overlap = 22
   lora 2 = on; lora 1 = off; steps = 8          several changes on one line:  ;
   lora 1 strength = 0.6 | 0.8 | 1.0             a sweep, one arm per value:  |
   lora grain = 0.6                              a LoRA row by any part of its file name that only it has
@@ -86,8 +86,8 @@ ARMS_TIP = """The node's own settings are the baseline. Each line here is one mo
   # a note
 
 Settings: model, lora N (on / off / a strength; 0 is off), lora N strength, lora N file, lora N sound, loras sound, steps, sampler, scheduler,
-mp (megapixels), aspect (9:16), size (an exact 1024x576), shot seconds, bridge seconds, hold (5 / 22), upscale (on / off), upscale mp, upscale steps,
-upscale denoise, upscaler, pictures (match / max), keystone, same seed, lead in (on / off), bridge colour (on / off),
+mp (megapixels), aspect (9:16), size (an exact 1024x576), shot seconds, bridge seconds, overlap (5 / 22), upscale (on / off), upscale mp, upscale steps,
+upscale denoise, upscaler, pictures (match / max), keystone, same seed, head handle (on / off), colour match (on / off),
 bridge method (mask / keyframe), attention, sparse attention, shift, audio shift, eta, s noise,
 pin hold, pin hold sound, lora N picture, lora N words, lora N blocks, audio, audio 2, sound, volume, encoder (the text encoder file), video vae, audio vae,
 refmod pictures (every 4th / all), refmod N (on / off / a weight), refmod N look, refmod N voice,
