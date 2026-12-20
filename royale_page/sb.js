@@ -32,6 +32,9 @@
   const HIDE = new Set([...OWN, "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed", "upscale_pass"]);
   // settings that change no piece (so a block rendered before stays rendered)
   const FREE = new Set([...OWN, "sound", "volume", "frame_labels", "bridge_color"]);
+  // of those, the ones that change the clip a take is kept from (labels drawn on it, its sound, colour across a join):
+  // a take is current only with the values it was kept with
+  const KEPT = ["sound", "volume", "frame_labels", "bridge_color"];
   // how finishing is done: the upscale pass's own settings. A finished take is finished with these; a change marks it
   // as needing finishing again and leaves drafts alone. Renders are drafts: the pass's tick is the page's, not on its settings page
   const UPS = ["upscaler", "upscale_model", "upscale_megapixels", "upscale_steps", "upscale_denoise"];
@@ -542,7 +545,7 @@
         return dot + "\n" + M("fmt:cut", `[Shot ${++n}] At ${clockH3(((lead || 0) + shownToRaw(b, f)) / FPS)}, the shot cuts to`);
       }))).join("").replace(/^\n+/, "");
     }
-    return out;
+    return out.replace(/\{(look|music|task|summary|soundscape|beat)\}/gi, "$1");
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
     const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
@@ -598,6 +601,11 @@
   }
   // a shot that starts on the last frames of a video: a bar for "carry on from where it ends" that starts on it
   const carriesOnAt = (sh) => { const u = sh && P.uses.find((x) => x.a === sref(sh) && x.use === "continue" && (cardOf(x.card) || {}).kind === "video" && (cardOf(x.card) || {}).file); return u ? { u, c: cardOf(u.card) } : null; };
+  // Typed words as the storyboard reads them: a > or ~ standing alone would start a piece, and words that start
+  // with a setting's word ("solo violin", "5s later") would be read as that setting. A no-break space before
+  // the mark, and ahead of a block's words, keeps them words; the engine strips it from the words it sends
+  const noMark = (t) => (t || "").replace(/(^|[ \t])([>~])(?=[ \t\r\n]|$)/gm, (m0, a, b) => "\u00a0" + b);
+  const asWords = (t) => (t ? "\u00a0" + noMark(t) : t);
   // opt.only: a set of shot numbers (from 0) to write, the rest left out; opt.solo: the block a run is for
   function compile(opt = {}) {
     tidy();   // a setting (bridge method, keystone, lead-in) can change what a block renders and where its pictures can go
@@ -619,8 +627,8 @@
       if (isFile(c)) continue;
       if (isLora(c)) {   // a LoRA of its own: on the blocks that name it, or wherever the card it goes with is seen
         if (!c.file || c.file === "none") continue;
-        head.push(`lora ${nm}: ${c.file}, ${strengthOf(c)}`);
-        for (const k of ["picture", "sound", "words"]) if (said(c[k]) && +c[k] !== 1) head.push(`  ${k}: ${+c[k]}`);
+        head.push(`lora ${nm}: ${c.file}, ${numW(strengthOf(c))}`);
+        for (const k of ["picture", "sound", "words"]) if (said(c[k]) && +c[k] !== 1) head.push(`  ${k}: ${numW(+c[k])}`);
         if (oneLine(c.blocks)) head.push(`  blocks: ${oneLine(c.blocks)}`);
         const t = c.follows && cardOf(c.follows);
         if (t) head.push(`  goes with: ${cardName(t)}`);
@@ -669,7 +677,7 @@
       if (L.sum) head.push(`  summary: ${wrapNames(L.sum, e.card)}`);
       if (L.amb) head.push(`  soundscape: ${wrapNames(L.amb, e.card)}`);
     }
-    const lines = [], refs = [], heard = new Map(), going = new Set();
+    const lines = [], refs = [], heard = new Map(), going = new Map();   // going: a file's way of use that is on -> the bar it is on by
     let on = [], prev = -1;
     const step = (ref) => {   // the cards on a block, and what its line says to get there from the block before
       // one variant of a person or place at a time: of two on the same block, the one written last
@@ -685,7 +693,7 @@
       });
       for (const w of lw) if (!on.includes(w)) { names.push(w); on.push(w); }
       const shot = ref[0] === "s", here = entries.filter((e) => e.uses.some((u) => all.uses.includes(u)));
-      for (const e of [...going]) if (!here.includes(e) && (shot || e.how !== "under")) {   // a mixed sound stops on a shot, gliding over the flow before it
+      for (const [e, u0] of [...going]) if ((!here.includes(e) && (shot || e.how !== "under")) || (shot && here.includes(e) && !e.uses.some((u) => u === u0 && all.uses.includes(u)))) {   // a mixed sound stops on a shot, gliding over the flow before it; on another bar of it, it starts again
         names.push("-" + e.name); going.delete(e);
         if (e.snd) names.push("-audio " + trackNo(e.n));
       }
@@ -694,7 +702,7 @@
         if (u && shot) names.push(`continue ${e.name} ${+u.tail || 22}`);
       }
       for (const e of here) if (!going.has(e) && e.how !== "frames") {
-        going.add(e);
+        going.set(e, e.uses.find((u) => all.uses.includes(u)));
         names.push(e.how === "under" ? `mix ${e.name} ${e.db}` : e.how === "roll" ? `roll ${e.name}` : e.how === "guide" ? `guide ${e.name} ${+(e.like.strength ?? 1)}` : e.name);
         if (masked(e.like)) names.push(`edit ${e.name}`);
         if (e.snd) names.push("copy audio " + trackNo(e.n));
@@ -716,7 +724,7 @@
           if (!opt.raw) tok.push(...postTokens(j));
           if (opt.drafts && opt.drafts.has(jref(before))) tok.push("draft");
           const [jcards, jnames] = step(jref(before));
-          lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(j, jcards, null, opt.marks)}`.trim());
+          lines.push(`~ ${tok.join(" ")}${jnames}\n${asWords(sendable(j, jcards, null, opt.marks))}`.trim());
           refs.push(jref(before));
         }
       }
@@ -729,19 +737,20 @@
       if (opt.drafts && opt.drafts.has(sref(sh))) tok.push("draft");
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
-      lines.push(`> ${tok.join(" ")}${names}\n${sendable(sh, cards, null, opt.marks, refs.length && P.settings.lead_in !== false ? 17 : 0)}`.trim());
+      lines.push(`> ${tok.join(" ")}${names}\n${asWords(sendable(sh, cards, null, opt.marks, refs.length && P.settings.lead_in !== false ? 17 : 0))}`.trim());
       refs.push(sref(sh));
       prev = i;
       const lj = i === P.shots.length - 1 && flowAfter(sh);   // the flow back into shot 1: the film loops
       if (lj && (!opt.only || opt.only.has(0))) {
         const tok = [`${lj.frames}f`, `seed ${lj.seed}`, KEYF() ? "hold 5" : `hold ${lj.hin} ${lj.hout}`];
         if (redraw(lj)) tok.push(`redraw ${redraw(lj)}`);
+        if (lj.ends !== "both") tok.push(`hold ${lj.ends}`);
         for (const p of lj.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, lj)}`);
         tok.push(...ownTokens(lj), "loop");
         if (!opt.raw) tok.push(...postTokens(lj));
         if (opt.drafts && opt.drafts.has(jref(sh))) tok.push("draft");
         const [jcards, jnames] = step(jref(sh));
-        lines.push(`~ ${tok.join(" ")}${jnames}\n${sendable(lj, jcards, null, opt.marks)}`.trim());
+        lines.push(`~ ${tok.join(" ")}${jnames}\n${asWords(sendable(lj, jcards, null, opt.marks))}`.trim());
         refs.push(jref(sh));
       }
     });
@@ -755,7 +764,10 @@
     const media = pics.map((r) => refItem("picture", r))
       .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...v.set })))
       .concat(sounds.map((r, k) => (trims.has(k) ? { kind: "audio", file: r, name: r.split("/").pop(), enabled: true, ...(trimOf(trims.get(k)) ? { trim: trimOf(trims.get(k)) } : {}) } : refItem("audio", r))));
-    return { entries, vids, tracks: vids.map((v) => v.snd), soundKeys: sounds.map((f, k) => (trims.has(k) ? fileKey(trims.get(k)) : f)), sounds, prompt: (P.scene || "").trim() || layoutText(), storyboard: (head.length ? head.join("\n") + "\n\n" : "") + lines.join("\n\n"), media, pics, refs };
+    // start: with nothing after it: nothing loaded is handed over by default. Everything the page loads is on a card
+    // or pinned, and goes only where that says; a pinned picture of a block left out of a partial run stays a pin
+    head.unshift("start:");
+    return { entries, vids, tracks: vids.map((v) => v.snd), soundKeys: sounds.map((f, k) => (trims.has(k) ? fileKey(trims.get(k)) : f)), sounds, prompt: (P.scene || "").trim() || layoutText(), storyboard: noMark(head.join("\n")) + "\n\n" + lines.join("\n\n"), media, pics, refs };
   }
   function postTokens(b) {   // what is done to a block after rendering, as the text says it (storyboard.py)
     const t = [];
@@ -787,6 +799,7 @@
                    ["eta", "eta"], ["s_noise", "s noise"], ["pin_hold", "pin hold"], ["pin_hold_sound", "pin hold sound"]];
   const SIDES = ["picture", "sound", "words"];
   const said = (v) => v != null && v !== "";
+  const numW = (v) => { const x = +v; return Math.abs(x) < 1e-6 ? 0 : +x.toFixed(6); };   // a number as the storyboard reads it (never 1e-7)
   const hasOwn = (b) => !!b.own && ownTokens(b).length > 0;
   // while a comparison is written out: { b, own: {key: slot}, loras: {file: {strength, file, picture, sound, words, blocks: slot}},
   // keystone, hin, hout, frames, seed: slot }, that block's settings given as the run's slots
@@ -808,10 +821,10 @@
   }
   function ownTokens(b) {
     const c = cmpSlot && cmpSlot.b === b ? cmpSlot : null, o = Object.assign({}, b.own || {}, c ? c.own : {});
-    const t = OWN_SET.filter(([k]) => said(o[k])).map(([k, w]) => `${w} ${o[k]}`);
+    const t = OWN_SET.filter(([k]) => said(o[k])).map(([k, w]) => `${w} ${typeof o[k] === "number" ? numW(o[k]) : o[k]}`);
     const L = ownLoras(b, c), on = Object.keys(L).length ? lorasOn(refOf(b)) : new Map();
     for (const [f, x] of Object.entries(L)) {
-      const s = said(x.strength) ? x.strength : (on.get(f) || { s: 1 }).s, num = (v) => (typeof v === "number" ? +v : v);
+      const s = said(x.strength) ? x.strength : (on.get(f) || { s: 1 }).s, num = (v) => (typeof v === "number" ? numW(v) : v);
       const tail = SIDES.filter((k) => said(x[k])).map((k) => ` ${k} ${num(x[k])}`).join("") + (said(x.blocks) ? ` blocks ${String(x.blocks).replace(/,/g, "+")}` : "");
       if (said(x.file)) t.push(`lora "${f}" 0`, `lora "${x.file}" ${num(s)}${tail}`);   // another file in its place: this one off, that one on
       else t.push(`lora "${f}" ${num(s)}${tail}`);
@@ -874,20 +887,27 @@
     try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks() }); }
     catch (e) { r = { error: "couldn't ask what each block is sent: " + e.message }; }
     if (seq !== planSeq) return;
-    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error || null, pics: C.pics, sounds: C.sounds, vids: C.vids,
-             names: new Map(C.entries.map((e) => [e.name, e.card])) };
+    plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error ? limitWords(r.error, C) : null, pics: C.pics, sounds: C.sounds, vids: C.vids,
+             names: new Map(C.entries.map((e) => [e.name, e.card])), entryOf: new Map(C.entries.flatMap((e) => e.uses.map((u) => [u.id, e]))) };
     sigs = new Map();
     if (!plan.error) {
       const still = /\{still/.test(C.prompt + C.storyboard), first = C.refs[0];
       const media = (p) => (p.media || []).map((m) => (/^picture_(\d+)$/.test(m) ? C.pics[+m.slice(8) - 1] : /^sound_(\d+)$/.test(m) ? C.soundKeys[+m.slice(6) - 1] : /^(clip|track)_/.test(m) ? m[0] + ":" + C.vids[+m.split("_")[1] - 1].key : m));
       // what its words don't show: a sound that runs along the film, by the stretch of it that falls here, and a carried-on clip
-      const sigMap = (S, begins, cuts) => {
+      const sigMap = (S, begins, cuts, fx) => {
+        // what the words and media don't show either: its pinned pictures, and how each video on it is handed over
+        // (its size, what a guide steers by and how hard, who an edit makes again)
+        const looks = (k) => { const ref = C.refs[k], b = blockOf(ref) || {};
+          const pins = (b.pins || []).filter((p) => p.file).map((p) => [p.file, pinWords(p, b)]);
+          const vids = onAtRef(ref).uses.filter((u) => (cardOf(u.card) || {}).kind === "video" && cardOf(u.card).file).map((u) => [fileKey(cardOf(u.card)), howOf(u), vidSize(u),
+            howOf(u) === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, masked(u) ? [oneLine(u.of), maskWords(u)] : 0]);
+          return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };
         const out = new Map();
         const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && cardOf(u.card).file)
           .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? +(u.db == null ? -8 : u.db) : 0, begins.get(ref) - begins.get(u.a)]);
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
-        const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k)]; };
+        const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k), ...looks(k)]; };
         C.refs.forEach((ref, k) => { if (ref[0] === "s") {
           const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
           out.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? out.get(first) : 0, ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
@@ -895,17 +915,38 @@
         C.refs.forEach((ref, k) => { if (ref[0] === "j") out.set(ref, hash([own(k), out.get(C.refs[k - 1]), out.get(C.refs[k + 1] || C.refs[0])])); });
         return out;
       };
-      sigs = sigMap(hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k) && !UPS.includes(k) && k !== "upscale_pass").sort()), startsAt(), false);
+      const S0 = hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k) && !UPS.includes(k) && k !== "upscale_pass").sort());
+      const kept = KEPT.filter((k) => P.settings[k] !== undefined).map((k) => [k, P.settings[k]]);
+      sigs = sigMap(kept.length ? hash([S0, kept]) : S0, startsAt(), false, true);
+      // takes kept before pins, videos and the kept clip's settings were part of what a take is: taken as made with
+      // what the block has now, once
+      if ((P.sigv || 0) < 3) {
+        const plain = sigMap(S0, startsAt(), false, false);
+        for (const [ref, o] of plain) for (const t of P.takes[ref] || []) if (t.sig === o && o !== sigs.get(ref)) t.sig = sigs.get(ref);
+        P.sigv = 3; save();
+      }
       // takes made before the upscale settings became finishing's own, and before a trim was done after rendering:
       // the same render under its new name (it comes from the same pieces)
       const was = new Map(); let f = 0;
       P.shots.forEach((x) => { was.set(sref(x), f); f += rawOn(x) - cutA(x) - cutB(x); was.set(jref(x), f); if (flowAfter(x)) f += rawOn(x.join); });
-      const old = sigMap(hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k)).sort()), was, true);
+      const old = sigMap(hash(Object.entries(P.settings).filter(([k]) => !FREE.has(k)).sort()), was, true, false);
       let moved = false;
       for (const [ref, o] of old) for (const t of P.takes[ref] || []) if (t.sig === o && o !== sigs.get(ref) && !(t.snap && t.snap.trim)) { t.sig = sigs.get(ref); moved = true; }   // a trimmed one's clip is cut short: it is made again, from the cache
       if (moved) save();
     }
     drawStates();
+  }
+  // more on a block than H3 takes, said with what the page shows (the storyboard's own words for it tell someone
+  // typing the text how to write around it)
+  function limitWords(err, C) {
+    const m = /^(.+?) is handed (\d+) (pictures|videos|sounds) \(([^)]*)\) and H3 takes (\d+) at a time/.exec(err);
+    if (!m) return err;
+    const base = (f) => refFile(f || "").split("/").pop(), nT = C.vids.filter((v) => v.snd).length;
+    const what = m[4].split(", ").map((x) => { const n = +x.split(" ").pop();
+      return m[3] === "pictures" ? base(C.pics[n - 1]) : m[3] === "videos" ? base((C.vids[n - 1] || {}).file)
+        : n <= nT ? `the sound of ${base(C.vids.filter((v) => v.snd)[n - 1].file)}` : base(C.sounds[n - nT - 1]); });
+    const one = { pictures: "a card with a picture", videos: "a video bar", sounds: "a sound bar or a voice" }[m[3]];
+    return `${m[1][0].toUpperCase() + m[1].slice(1)} would be handed ${m[2]} ${m[3]} (${what.join(", ")}); H3 takes ${m[5]}. Take ${one} off it.`;
   }
   function checks() {   // the film's settings a run checks the storyboard against before rendering
     const S = P.settings;
@@ -2222,7 +2263,7 @@
         P.picks[ref] = t.id; const b = blockOf(ref); if (!t.snap) return;
         const { on, skip, v, trim, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit (what is done after rendering stays)
         const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
-        if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text });
+        if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
         if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
       }) })));
     row.append(el("button", { text: "New take", title: "Another roll of the dice for this block. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
@@ -2354,7 +2395,8 @@
       const snds = (p.media || []).filter((m) => /^clip_/.test(m)).map((m) => `<Video ${m.slice(5)}> = ${base(V[+m.slice(5) - 1].file)}`)
         .concat((p.media || []).filter((m) => /^track_/.test(m)).map((m) => `<Audio ${tk(+m.slice(6))}> = the sound of ${base(V[+m.slice(6) - 1].file)}`))
         .concat((p.media || []).filter((m) => /^sound_/.test(m)).map((m) => `<Audio ${nT + +m.slice(6)}> = ${base(plan.sounds[+m.slice(6) - 1] || m)}`))
-        .concat(onAtRef(sel.ids[0]).uses.filter((u) => timed(u) && cardOf(u.card).file && (cardOf(u.card).kind === "sound" ? howOf(u) !== "roll" : keepsSound(u))).map((u) => (howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording: ${base(cardOf(u.card).file)}`)))
+        .concat(onAtRef(sel.ids[0]).uses.filter((u) => timed(u) && cardOf(u.card).file && (cardOf(u.card).kind === "sound" ? howOf(u) !== "roll" : keepsSound(u))).map((u) => { const e = (plan.entryOf || new Map()).get(u.id), n = e && e.n ? (cardOf(u.card).kind === "sound" ? e.n : tk(e.n)) : 0;
+          return howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording${n ? `, <Audio ${n}>` : ""}: ${base(cardOf(u.card).file)}`; }))
         .concat(sel.ids[0][0] === "s" && carriesOnAt(shotOf(sel.ids[0])) ? [`Starts on the last ${carryTail(shotOf(sel.ids[0]))} frames of ${base(carriesOnAt(shotOf(sel.ids[0])).c.file)}`] : []);
       pre.append(el("div", { class: "svkey sm" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
         el("div", { class: "dim sm svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }),
@@ -2682,7 +2724,8 @@
   }
   // Compare: the block rendered once per combination of the values of one or more of its settings, as one run of the
   // block alone. Each setting is written as a slot of the run, an arm per combination; the first one is the baseline's
-  const snapOf = (b) => ({ v: 2, seed: b.seed, frames: b.frames, len: b.len, on: rawOn(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : {}) });
+  const snapOf = (b) => ({ v: 2, seed: b.seed, frames: b.frames, len: b.len, on: rawOn(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : { keystone: b.keystone }),
+                            own: b.own ? JSON.parse(JSON.stringify(b.own)) : null, pins: (b.pins || []).map((p) => ({ ...p })) });
   const MARK = "\u0001";   // where the compared words sit while the block is written out
   const BAD_VAL = /[;|{}\n]/;
   function compareList(ref, pn) {
@@ -3760,7 +3803,8 @@ void main() {
     if (ref && ref === jref(P.shots[P.shots.length - 1])) ref = null;   // the flow back into shot 1: with the whole film (the rest from the cache)
     if (ref) {
       const i = P.shots.indexOf(shotOf(ref));
-      const needsFirst = P.settings.keystone || P.shots.some((s) => s.keystone === "on") || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join(""));
+      const needsFirst = P.settings.keystone || P.shots.some((s) => s.keystone === "on") || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join(""))
+        || !!(cmp && cmp.rows.some((r) => r.x.id === "keystone"));   // comparing it: the keystone is shot 1's, so shot 1 comes along
       // these need shot 1 beside them; with a sound running along, everything before as well, or it would be the wrong stretch
       const along = onAtRef(ref).uses.some((u) => timed(u) && u.a !== ref), upto = ref[0] === "s" ? i : i + 1;
       if (needsFirst && i > 0) opt.only = new Set(along ? Array.from({ length: upto + 1 }, (_, k) => k) : ref[0] === "s" ? [0, i] : [0, i, i + 1]);
@@ -3798,7 +3842,7 @@ void main() {
     job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, key: filmKey(C, S), cmp: cmp ? Object.assign({ ref }, cmp) : null,
             finish: !!how.finish, up: upSig(), film: how.film ? how : null,
             busy: new Set(how.film ? [] : want.filter((r) => r && (r === ref || stateOf(r) !== "ok" || how.finish))),
-            snaps: new Map(C.refs.map((r) => { const b = blockOf(r); return [r, { v: 2, seed: b.seed, frames: b.frames, len: b.len, on: rawOn(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : {}) }]; })) };
+            snaps: new Map(C.refs.map((r) => [r, snapOf(blockOf(r))])) };
     say(how.film ? "Putting the film together…" : "In Comfy's queue…");
     drawTimeline(); drawInspector();
     poll();
@@ -4149,13 +4193,40 @@ void main() {
   const OWN_WORDS = /\s*(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
   const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/ says in an off-screen voiceover:/g, " says in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
     .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
+  // a block's own settings as the storyboard reads them, in the page's shape: a LoRA's strength in loras, its
+  // sides and blocks in lside, another file in its place (written as this one at 0, that one on) in lfile
+  function ownFrom(o) {
+    if (!o) return null;
+    const out = Object.assign({}, o), L = o.loras || {}, fs = Object.keys(L);
+    if (!fs.length) return out;
+    const known = new Set([...(P.settings.loras || []).map((l) => l.file), ...P.cards.filter(isLora).map((l) => l.file)]);
+    out.loras = {}; out.lside = {}; out.lfile = {};
+    for (let k = 0; k < fs.length; k++) {
+      const f = fs[k], v = L[f], x = typeof v === "number" ? { strength: v } : Object.assign({}, v), nx = fs[k + 1];
+      if (+x.strength === 0 && nx && !known.has(nx) && known.has(f)) {   // this one off, that one on: that one in its place
+        out.lfile[f] = nx; const y = typeof L[nx] === "number" ? { strength: L[nx] } : Object.assign({}, L[nx]); Object.assign(x, y); k++;
+      }
+      if (said(x.strength)) out.loras[f] = +x.strength;
+      const sd = Object.fromEntries(Object.entries(x).filter(([q]) => SIDES.includes(q) || q === "blocks"));
+      if (Object.keys(sd).length) out.lside[f] = sd;
+    }
+    for (const q of ["loras", "lside", "lfile"]) if (!Object.keys(out[q]).length) delete out[q];
+    return out;
+  }
+  // a cut inside a shot as it is sent ("[Shot 2] At 00:03.708, the shot cuts to"), back as it is typed ("at 3s cut to")
+  const cutsBack = (t, lead) => (t || "").replace(/\n?\[Shot \d+\] At (\d+):(\d+(?:\.\d+)?), the shot cuts to/g, (m0, mm, ss) => ` at ${+Math.max(0, 60 * +mm + +ss - lead / FPS).toFixed(2)}s cut to`).trim();
+  // a picture pinned in the text, as the page keeps it: the film's picture of that number, on the frame it names
+  const pinsFrom = (p, pics, flow) => (p.pins || []).filter((g) => typeof g.what === "number" && pics[g.what - 1]).map((g) => {
+    const f = /frame (-?\d+)/.exec(g.where || ""), w = g.where === "first" ? (flow ? 0 : "first") : g.where === "last" ? (flow ? null : "last") : f ? +f[1] : null;
+    return w == null ? null : { id: uid(), file: pics[g.what - 1], where: w };
+  }).filter(Boolean);
   async function openText(text) {
     let r;
     try { r = await post("/h3royale/sb/read", { text }); } catch (e) { r = { error: e.message }; }
     if (r.error) { await ask(r.error, { only: true }); return; }
     const pieces = r.pieces || [];
     if (!pieces.length) { await ask("There is no shot in that text. A shot starts with > on a line.", { only: true }); return; }
-    const known = new Map(compile().entries.map((e) => [e.name, e]));   // the ways this film already uses its files
+    const C0 = compile(), known = new Map(C0.entries.map((e) => [e.name, e]));   // the ways this film already uses its files
     edit(() => {
       const old = new Map(P.cards.map((c) => [cardName(c), c])), cards = [], byName = new Map(), ways = new Map(), byNo = new Map();
       for (const [name, c] of Object.entries(r.cards || {})) {
@@ -4198,12 +4269,12 @@ void main() {
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
-          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: p.own || null, vol: p.volume || null, mute: !!p.mute });
+          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
           last.flowed = true;
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
-          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(p.text, byName), seed: p.seed || newSeed(),
-                                                keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: p.own || null,
+          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(p.text, byName), shots.length && P.settings.lead_in !== false ? 17 : 0), seed: p.seed || newSeed(),
+                                                keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
                                                 trim: p.trim || null, speed: p.speed || null, rev: !!p.reverse, frz: p.freeze || null, fade: p.fade || null, dis: p.dissolve || null, vol: p.volume || null, mute: !!p.mute });
           shots.push(sh);
         }

@@ -1980,22 +1980,31 @@ def gated_db(wf, sr):
     return None if loud.numel() == 0 else float(10 * torch.log10(loud.mean()))
 
 
-def mix_under(out, sr, pieces, starts, refs, tag=""):
-    """Lay the storyboard's mixed sounds under the take's finished sound, in place. Each runs from the shot that
-    started it (or the take's first frame), at its level below the take's own sound (measured over the whole take,
-    one gain, no ducking). A level change or a stop glides across the bridge before the shot it is on."""
+def mix_events(pieces, starts):
+    """The storyboard's mixed sounds, from the whole timeline, before a solo run cuts it down: {(j, n): [(what, db,
+    glide, at)]}, the frames counted on the whole timeline. A level change or a stop glides across the bridge before
+    the shot it is on."""
+    events = {}
+    for i, p in enumerate(pieces):
+        for j, n, what, db, where in p.get("mix") or ():
+            at = 0 if where == "take" else starts[i]
+            glide = starts[i - 1] if (where != "take" and i and pieces[i - 1]["kind"] == "bridge") else at
+            events.setdefault((j, n), []).append((what, db, glide, at))
+    return events
+
+
+def mix_under(out, sr, events, refs, tag="", shift=0):
+    """Lay the storyboard's mixed sounds (mix_events) under the take's finished sound, in place. Each runs from the
+    shot that started it (or the take's first frame), at its level below the take's own sound (measured over the
+    whole take, one gain, no ducking), until it stops; started again later, it plays again from its own start.
+    shift: the frame of the whole timeline this take starts on (a solo run's piece), so a sound started before it
+    comes in at the point it has reached there."""
     scene = gated_db(out, sr)
     if scene is None:
         scene = -20.0
         print(f"{tag} mix: the take's own sound is all but silent; mixed sounds are set against -20 dB")
     spf = sr / FPS
     T = out.shape[-1]
-    events = {}
-    for i, p in enumerate(pieces):
-        for j, n, what, db, where in p.get("mix") or ():
-            at = 0 if where == "take" else starts[i]
-            glide = starts[i - 1] if (where != "take" and i and pieces[i - 1]["kind"] == "bridge") else at
-            events.setdefault((j, n), []).append((what, db, round(glide * spf), round(at * spf)))
     for (j, n), evs in events.items():
         snd = refs["sounds"][j]
         wf, ssr = snd["waveform"][0].float(), int(snd["sample_rate"])
@@ -2008,37 +2017,47 @@ def mix_under(out, sr, pieces, starts, refs, tag=""):
         if own is None:
             print(f"{tag} mix: audio {n} is all but silent; left out")
             continue
-        gain = torch.zeros(T)   # in dB under the scene; -inf where the sound isn't playing
-        gain[:] = float("-inf")
-        s0, cur, pos = None, None, 0
+        S = lambda f: round((f - shift) * spf)   # a frame of the whole timeline -> a sample of this take
+        gain = torch.full((T,), float("-inf"))   # in dB under the scene; -inf where the sound isn't playing
+        def put(a, b, v):   # gain over samples a..b of the take (either may fall outside it); v a value or a ramp
+            lo, hi = max(0, a), min(T, b)
+            if hi > lo:
+                gain[lo:hi] = v if not torch.is_tensor(v) else v[lo - a:hi - a]
+        runs, s0, cur, pos = [], None, None, 0
         for what, db, g0, a in evs:
-            g0, a = max(0, min(T, g0)), max(0, min(T, a))
+            g0, a = S(g0), S(a)
             if what == "start":
+                if s0 is not None:
+                    put(pos, a, cur)
+                    runs.append((s0, a))
                 s0, cur, pos = a, db, a
                 continue
             if s0 is None:
                 continue
-            gain[pos:g0] = cur
+            put(pos, g0, cur)
             new = db if what == "level" else -60.0
             if a > g0:
-                gain[g0:a] = torch.linspace(cur, new, a - g0)
+                put(g0, a, torch.linspace(cur, new, a - g0))
             if what == "stop":
-                gain[a:] = float("-inf")
-                s0 = None
-                pos = a
-                break
+                runs.append((s0, a))
+                s0, pos = None, a
+                continue
             cur, pos = new, a
         if s0 is not None:
-            gain[pos:] = cur
-        start = next(a for what, _, _, a in evs if what == "start")
-        end = min(T, start + wf.shape[-1])
-        if end <= start:
-            continue
-        lin = 10 ** ((gain[start:end] + scene - own) / 20)
-        lin[torch.isinf(gain[start:end])] = 0
-        out[0, :, start:end] += wf[:, : end - start] * lin
-        print(f"{tag} mix: audio {n} under the take from {start / sr:.2f}s, the take at {scene:.1f} dB, "
-              f"audio {n} at {own:.1f} dB, set {evs[0][1]:+g} dB under it" + (" (levels change along the take)" if len(evs) > 1 else ""))
+            put(pos, T, cur)
+            runs.append((s0, T))
+        laid = []
+        for r0, r1 in runs:   # each run plays the sound from its own start
+            lo, hi = max(0, r0), min(T, r1, r0 + wf.shape[-1])
+            if hi <= lo:
+                continue
+            lin = 10 ** ((gain[lo:hi] + scene - own) / 20)
+            lin[torch.isinf(gain[lo:hi])] = 0
+            out[0, :, lo:hi] += wf[:, lo - r0:hi - r0] * lin
+            laid.append(f"{lo / sr:.2f}s")
+        if laid:
+            print(f"{tag} mix: audio {n} under the take from {', '.join(laid)}, the take at {scene:.1f} dB, "
+                  f"audio {n} at {own:.1f} dB, set {evs[0][1]:+g} dB under it" + (" (levels change along the take)" if len(evs) > 1 else ""))
 
 
 def sound_slice(sound, f0, n, loop_frames=None):
@@ -2056,6 +2075,8 @@ def sound_slice(sound, f0, n, loop_frames=None):
         return {"waveform": wf[..., torch.arange(s0, s1) % L].clone(), "sample_rate": sr}
     if wf.shape[-1] - s0 < SOUND_MIN * sr:
         return None
+    if s0 < 0:   # starts before the sound does: silence until it does
+        return {"waveform": torch.nn.functional.pad(wf[..., :max(0, s1)], (-s0, 0)).clone(), "sample_rate": sr}
     return {"waveform": wf[..., s0:s1].clone(), "sample_rate": sr}
 
 
@@ -2225,10 +2246,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         p["snd"] = sound_slice(p["cps"], p["cat"], p["render"]) if p["cps"] is not None else None
         # roll: a loader sound running along the take from the take's start or from the shot that named it. This
         # piece is handed the stretch that goes with the frames it renders, its run-up and held frames included,
-        # in place of the whole sound: a plain reference, which the words say what to do with
+        # in place of the whole sound: a plain reference, which the words say what to do with. From a shot, the
+        # sound starts on that shot's first frame on screen, as a copied one does: its hidden run-up is silent
         p["rolled"] = {}
         for j, o, n in ([] if image else p.get("roll") or ()):
-            o0 = 0 if o == "take" else starts[o] - pieces[o]["lead"]
+            o0 = 0 if o == "take" else starts[o]
             if not refs or j >= len(refs["sounds"]):
                 raise ValueError(f"{p['name']}: roll audio {n}: the media loader has no such sound")
             off = p["astart"] - o0
@@ -2561,6 +2583,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     # place in the whole timeline (seed, run-up, slice of the reference video), so what it renders is exactly
     # what the full run would, and the full run then finds it in the piece cache.
     solo_line = ""
+    mix_ev, mix_shift = mix_events(pieces, starts), 0   # from the whole timeline: a solo piece under a mixed sound gets its stretch
     if solo is not None and 0 <= solo < P and pieces[solo].get("loop"):
         notes.append(f"solo: {name(solo)} goes back into {name(0)}, so the whole film renders (the rest comes from the cache)")
         solo = None
@@ -2570,6 +2593,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         solo_line = f"solo: only {name(solo)} of the {P} pieces" + (" (with its two shots)" if on_bridge else "")
         if any(p["still"] for p in pieces[a:b + 1]):
             solo_line += "; {still} isn't available in a solo run and was left out"
+        mix_shift = starts[a]
         pieces = pieces[a:b + 1]
         for p in pieces:
             p["still"] = False
@@ -2637,7 +2661,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             got = [f"picture_{j + 1}" for j in p["pics"]] + ["video"] * p["video"] + [("audio", "audio_2")[k] for k in p["auds"]]
             row += f" | media: {', '.join(got) or 'none'}"
         for j, (sl, off, n) in sorted((p.get("rolled") or {}).items()):
-            row += f" | audio {n} rolls along: its stretch from {ts(off)}"
+            row += f" | audio {n} rolls along: its stretch from {ts(off)}" if off >= 0 else f" | audio {n} rolls along from here, from its start"
         for j, off in sorted((p.get("vrolled") or {}).items()):
             row += f" | video {j + 1} runs along: its stretch from its frame {off}"
         for j, n in sorted((p.get("vsize") or {}).items()):
@@ -3570,14 +3594,14 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     settle(F)
     vol = read_volume(volume)
-    if sound and refs and any(p.get("mix") for p in pieces):
+    if sound and refs and mix_ev:
         # level rides the scene's own sound first and the mixed song goes in after, so nothing pulls the song
         # down under a line; then one gain for the whole file (match), the same loudness level would have given
         if vol == "level":
             from .rolling_core import ride_sound
             st["audio"] = ride_sound(st["audio"], st["sr"])
             vol = "match"
-        mix_under(st["audio"], st["sr"], pieces, starts, refs, tag)
+        mix_under(st["audio"], st["sr"], mix_ev, refs, tag, mix_shift)
     if has_post(pieces):   # the film as it is shown: trims, speed, reverse, freeze, colour, fades, dissolves, volume
         st["sink"], st["audio"], F = post_film(st["sink"], st["audio"], st["sr"], pieces, starts, stream_to, tag)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None

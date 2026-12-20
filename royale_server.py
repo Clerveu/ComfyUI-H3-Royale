@@ -594,8 +594,10 @@ def register(routes):
             return _json({"error": str(e)})
         except (TypeError, AttributeError, OverflowError):
             return _fail("the request isn't in the shape expected")
-        for p in built["pieces"]:   # a copied sound's tag, numbered as the engine will
-            tag = f"<Audio {sum(m[:5] in ('track', 'sound') for m in p['media']) + 1}>"
+        for p in built["pieces"]:   # a copied sound's tag, by its number in the media loader like every other tag here
+            if not p.get("copy"):
+                continue
+            tag = f"<Audio {p['copy']['audio']}>"
             p["prompt"] = p["prompt"].replace(storyboard.COPIED, tag)
             if p.get("marked"):
                 p["marked"] = p["marked"].replace(storyboard.COPIED, tag)

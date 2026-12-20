@@ -1330,9 +1330,11 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             text = _insert_under(text, "retention_analysis:", keeps)
         elif re.search(r"(?mi)^[ \t]*detailed_description:[ \t]*$", text):
             text = _insert_under(text, "retention_analysis:", keeps, before="detailed_description:")
-        else:  # no sections of its own: straight after the definitions
+        elif defs:  # no sections of its own: straight after the definitions
             end = text.index(defs[-1]) + len(defs[-1])
             text = text[:end] + "\n\nretention_analysis:\n" + "\n".join(keeps) + text[end:]
+        else:   # nor any definitions: at the end
+            text = text.rstrip() + "\n\nretention_analysis:\n" + "\n".join(keeps)
     for kind, header in (("soundscape", "overall_soundscape:"), ("music", "non_diegetic_music:")):
         if said[kind]:
             if re.search(rf"(?mi)^[ \t]*{header}[ \t]*$", text):
@@ -1730,6 +1732,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 marked = compose(c_args[0], b_ if marked is not None else c_args[1], *c_args[2:], more, marks=True, parts=my_parts, **c_kw)
                 notes.extend(x for x in more if x not in notes)
                 said_plain = strip_marks(marked)
+        if copying is not None and copying[0] not in my_audio:   # the copied sound by its loader number, as the page shows it: the one it copies
+            said_plain = said_plain.replace(f"<Audio {copying[0]}>", COPIED)
+            marked = marked and marked.replace(f"<Audio {copying[0]}>", COPIED)
         out = {"kind": p["kind"], "final": True,
                "prompt": said_plain,
                "media": [f"picture_{loaded.index(n) + 1}" for n in mine]
