@@ -942,9 +942,14 @@
     const m = /^(.+?) is handed (\d+) (pictures|videos|sounds) \(([^)]*)\) and H3 takes (\d+) at a time/.exec(err);
     if (!m) return err;
     const base = (f) => refFile(f || "").split("/").pop(), nT = C.vids.filter((v) => v.snd).length;
+    const ofVid = (n) => { const e = C.entries.find((x) => x.card.kind === "video" && x.n === n), c = !e && P.cards.find((x) => (x.clips || []).some((f) => refFile(f) === (C.vids[n - 1] || {}).file));
+      return e ? cardName(e.card) : c ? `${cardName(c)}'s video` : base((C.vids[n - 1] || {}).file); };
     const what = m[4].split(", ").map((x) => { const n = +x.split(" ").pop();
-      return m[3] === "pictures" ? base(C.pics[n - 1]) : m[3] === "videos" ? base((C.vids[n - 1] || {}).file)
-        : n <= nT ? `the sound of ${base(C.vids.filter((v) => v.snd)[n - 1].file)}` : base(C.sounds[n - nT - 1]); });
+      if (m[3] === "pictures") { const c = P.cards.find((x) => (x.pics || []).includes(C.pics[n - 1])); return c ? cardName(c) : "a pinned picture"; }
+      if (m[3] === "videos") return ofVid(n);
+      if (n <= nT) return `the sound of ${ofVid(C.vids.findIndex((v, k) => v.snd && C.vids.slice(0, k + 1).filter((w) => w.snd).length === n) + 1)}`;
+      const e = C.entries.find((x) => x.card.kind === "sound" && x.n === n), v = !e && P.cards.find((x) => x.kind === "person" && x.voice === C.sounds[n - nT - 1]);
+      return e ? cardName(e.card) : v ? `${cardName(v)}'s voice` : base(C.sounds[n - nT - 1]); });
     const one = { pictures: "a card with a picture", videos: "a video bar", sounds: "a sound bar or a voice" }[m[3]];
     return `${m[1][0].toUpperCase() + m[1].slice(1)} would be handed ${m[2]} ${m[3]} (${what.join(", ")}); H3 takes ${m[5]}. Take ${one} off it.`;
   }
