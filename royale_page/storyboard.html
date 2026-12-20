@@ -429,6 +429,12 @@
   .blk.join.cut { background:transparent; border-style:dashed; color:var(--dim); }
   .blk.moving { opacity:.5; }
   .blk .t, .blk .w { position:relative; z-index:2; }
+  /* pictures on the timeline: frames of the block's take along it; its words over them on a tint, or left off */
+  .blk canvas.film { position:absolute; left:0; top:0; width:100%; height:100%; z-index:0; pointer-events:none; }
+  .blk.join canvas.film { top:4px; height:calc(100% - 4px); }   /* a bridge keeps a band of its own grey above its pictures */
+  .blk.pic .t, .blk.pic .w { width:fit-content; max-width:100%; margin-left:-3px; padding:0 4px; border-radius:3px; background:#0b0d10b8; color:var(--text); }
+  .blk.pic .w { margin-top:2px; } .blk.pic .w:empty, .blk.pic.pics .w { display:none; }
+  #tlhead .shotsrow { display:flex; align-items:center; gap:4px; padding:50px 6px 0 10px; } #tlhead .shotsrow span { flex:1; }
   /* a flow's arms: the frames it holds of each shot (on the shots' blocks), the end of the shot before it redraws (on its own) */
   .blk .arm { position:absolute; top:0; bottom:0; pointer-events:none; z-index:0; }
   .blk .arm.held, .blk .arm.out { background:var(--bridge); opacity:.55; border-top:3px solid #8b92a0; box-sizing:border-box; }

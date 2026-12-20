@@ -1296,8 +1296,71 @@
     });
     return { items, width: Math.max(0, x) };
   }
+  // ---- pictures on the timeline: each block shows frames of its picked take along its length, as the film shows it
+  // (its trim, speed, backwards and held frames included; a look's black and white too, its colours and LUT not).
+  // Read one at a time from the take's scrubbing copy, where any frame is there at once, and kept. Three ways, kept
+  // in this browser: words (as it was), pictures, pictures with the words over them
+  const TL_VIEWS = [["words", "their words", "pictures"], ["pics", "pictures", "pictures with their words"], ["both", "pictures with their words", "their words"]];
+  const tlView = () => (TL_VIEWS.some(([k]) => k === lay.tlView) ? lay.tlView : "words");
+  const TL_ICON = { words: '<path d="M2.5 4.5h11M2.5 8h11M2.5 11.5h7"/>', pics: '<rect x="1.8" y="3.2" width="12.4" height="9.6" rx="1.4"/><path d="M5.9 3.2v9.6M10.1 3.2v9.6"/>',
+                    both: '<rect x="1.8" y="3.2" width="12.4" height="9.6" rx="1.4"/><path d="M4.2 6.6h7.6M4.2 9.4h5"/>' };
+  const THUMB_H = 128, THUMB_STEP = 4, THUMB_MAX = 1500;   // a kept frame's height; frames are kept every 4th; how many are kept
+  const thumbs = new Map(), thumbWant = new Map(), thumbBad = new Set();   // "url#frame" -> its picture; what is still to read; copies that can't be read
+  let thumbVid = null, thumbUrl = "", thumbBusy = false, strips_ = [];
+  async function thumbWork() {
+    if (thumbBusy) return; thumbBusy = true;
+    const v = thumbVid || (thumbVid = Object.assign(document.createElement("video"), { muted: true, preload: "auto" }));
+    while (thumbWant.size) {
+      let key = null;   // the clip that is open first, so one clip is read through before the next is opened
+      for (const k of thumbWant.keys()) if (k.startsWith(thumbUrl + "#")) { key = k; break; }
+      if (key == null) key = thumbWant.keys().next().value;
+      const { url, f, cbs } = thumbWant.get(key); thumbWant.delete(key);
+      if (thumbBad.has(url)) continue;
+      try {
+        if (url !== thumbUrl) { thumbUrl = ""; await new Promise((ok, no) => { v.onloadeddata = ok; v.onerror = no; v.src = url; setTimeout(no, 90000); }); thumbUrl = url; }
+        const t = Math.min((f + 0.5) / FPS, Math.max(0, (v.duration || 1e9) - 0.01));
+        if (Math.abs(v.currentTime - t) > 1e-4) await new Promise((ok) => { v.onseeked = ok; v.currentTime = t; setTimeout(ok, 3000); });
+        if (!v.videoWidth) throw new Error("no picture");
+        const c = el("canvas", { width: Math.max(8, Math.round(THUMB_H * v.videoWidth / v.videoHeight)), height: THUMB_H }); c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+        thumbs.set(key, c); if (thumbs.size > THUMB_MAX) thumbs.delete(thumbs.keys().next().value);
+        for (const cb of cbs) cb();
+      } catch (e) { thumbUrl = ""; thumbBad.add(url); }
+    }
+    thumbBusy = false;
+  }
+  // a block's pictures: one per frame's width along it, each the frame the film shows where the picture starts
+  function filmStrip(it) {
+    const g = segOf(it.ref, 0, true); if (!g.url || thumbBad.has(pxOf(g.url))) return null;
+    const url = pxOf(g.url), W = Math.max(1, it.w - 2), H = 64, dpr = Math.min(2, window.devicePixelRatio || 1);
+    const cv = el("canvas", { class: "film", width: Math.round(W * dpr), height: Math.round(H * dpr) }), cx = cv.getContext("2d");
+    const tw = Math.max(24, Math.round(H * (filmShape() || 16 / 9))), n = Math.ceil(W / tw);
+    if (looksOn(it.ref).some((t) => t.bw)) cv.style.filter = "grayscale(1)";
+    const frameAt = (k) => { const f = clipFrame(g, Math.min(g.out - 1, Math.floor(k * tw / W * g.out))); return k ? Math.min(g.N - 1, Math.round(f / THUMB_STEP) * THUMB_STEP) : f; };
+    const near = (f) => { for (let d = THUMB_STEP; d <= THUMB_STEP * 8; d += THUMB_STEP) for (const x of [f - d, f + d]) { const c = thumbs.get(url + "#" + Math.round(x / THUMB_STEP) * THUMB_STEP); if (c) return c; } return null; };
+    const paint = () => {
+      if (!cv.isConnected) return;
+      const r = cv.getBoundingClientRect(), sc = $("#tlscroll").getBoundingClientRect();
+      for (let k = 0; k < n; k++) {
+        const f = frameAt(k), key = url + "#" + f, x0 = r.left + k * tw, seen = x0 + tw > sc.left - tw && x0 < sc.right + tw;
+        let c = thumbs.get(key);
+        if (c) { thumbs.delete(key); thumbs.set(key, c); }   // used: kept longest
+        else if (seen) { const w = thumbWant.get(key); if (w) w.cbs.add(paint); else thumbWant.set(key, { url, f, cbs: new Set([paint]) }); c = near(f); }
+        if (!c) continue;
+        const s = Math.max(tw * dpr / c.width, H * dpr / c.height), dw = c.width * s, dh = c.height * s;   // filling its place, cut to fit
+        cx.save(); cx.beginPath(); cx.rect(k * tw * dpr, 0, tw * dpr, H * dpr); cx.clip();
+        cx.drawImage(c, k * tw * dpr + (tw * dpr - dw) / 2, (H * dpr - dh) / 2, dw, dh); cx.restore();
+      }
+      if (thumbWant.size) thumbWork();
+    };
+    strips_.push(paint); requestAnimationFrame(paint);   // once it is on the page
+    return cv;
+  }
+  let stripsSoon = 0;
+  $("#tlscroll").addEventListener("scroll", () => { clearTimeout(stripsSoon); stripsSoon = setTimeout(() => { for (const p of strips_) p(); }, 120); }, { passive: true });
   function drawTimeline() {
     derive();
+    thumbWant.clear(); strips_ = [];   // what the last drawing still wanted is asked for again by this one, if it is still in sight
+    const view = tlView();
     const L = lastL = layout(), track = $("#track"), ruler = $("#ruler"), lanes = $("#lanes");
     track.textContent = ""; ruler.textContent = ""; lanes.textContent = ""; $("#gridmarks").textContent = "";
     $("#tlin").style.width = L.width + 140 + "px";
@@ -1313,6 +1376,7 @@
           const outW = nx && it.sh.join.kind === "cut" && disOf(nx.sh) ? nx.dW || 0 : 0;
           if (inW || outW) { Object.assign(b.style, { paddingLeft: 7 + inW + "px", paddingRight: 7 + outW + "px" }); $(".dot", b).style.right = 5 + outW + "px"; }
         }
+        if (view !== "words") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", view); } }
         shotPointer(b, it);
         shotEdits(b, it);
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
@@ -1335,6 +1399,7 @@
           el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `bridge ${secs(onScreen(j))}${marksOf(it.ref)}` : setHere(it.ref).length ? "~ ●" : "~", title: j.kind === "cut" ? "" : setsTitle(it.ref) }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
+        if (view !== "words" && j.kind === "flow") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", view); } }
         b.onclick = (e) => select("join", it.ref, e.shiftKey);
         if (j.kind === "cut" && P.shots[it.i + 1]) cutPointer(b, it);
         if (j.kind === "flow") {   // a card can go on a flow by itself: someone who arrives or leaves during it
@@ -1434,7 +1499,12 @@
       }
     };
     const head = $("#tlhead"); head.textContent = "";
-    head.append(el("div", { class: "top" }, el("div", { class: "dim sm", style: "padding:54px 0 0 10px", text: "Shots" })));
+    {
+      const [, shows, next] = TL_VIEWS.find(([k]) => k === view), k = TL_VIEWS.findIndex(([x]) => x === view);
+      const sw = el("button", { class: "ib tlview", title: `Shots show ${shows}. Click for ${next}`, onclick: () => { lay.tlView = TL_VIEWS[(k + 1) % TL_VIEWS.length][0]; keepLay(); drawTimeline(); } });
+      sw.innerHTML = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${TL_ICON[view]}</svg>`;
+      head.append(el("div", { class: "top" }, el("div", { class: "shotsrow" }, el("span", { class: "dim sm", text: "Shots" }), sw)));
+    }
     if (shyFor !== P.id) loadShy();
     const T = tlRows(), specs = new Map(T.rows.map((r) => [r.id, specOf(r.id)])), headOf = new Map();
     rowOrder = [];
@@ -3625,6 +3695,7 @@ void main() {
   const takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`, revURL = (f) => `/h3royale/sb/rev/${P.id}/${f}`;
   const looksOn = (ref) => onAtRef(ref).filter((c) => c.kind === "look" && (colourWords(c) || lutOn(c))).map(tintOf);
   // a block as the player plays it: where it starts in the film as shown, how long, which clip and which of its frames
+  const pxOf = (url) => url.replace("/h3royale/sb/take/", "/h3royale/sb/proxy/").replace(/^\/h3royale\/sb\/rev\/(.*)$/, "/h3royale/sb/proxy/$1?rev=1");
   function segOf(ref, at, alone) {
     const b = blockOf(ref), t = picked(ref), shot = !isFlow(b), file = t ? clipOf(ref) : null;
     const a = shot ? cutA(b) : 0, k = Math.max(1, rawOn(b) - a - (shot ? cutB(b) : 0)), [f1, f2] = frz(b);
@@ -3686,7 +3757,6 @@ void main() {
     // made by Comfy the first time, one at a time), so any frame is there at once; let go, and the clip itself
     let scrub = false;
     const pxReady = new Set(), pxTried = new Set(), pxQueue = [];
-    const pxOf = (url) => url.replace("/h3royale/sb/take/", "/h3royale/sb/proxy/").replace(/^\/h3royale\/sb\/rev\/(.*)$/, "/h3royale/sb/proxy/$1?rev=1");
     const srcOf = (g) => (scrub && pxReady.has(pxOf(g.url)) ? pxOf(g.url) : g.url);
     async function pxWarm() {   // the scrubbing copies asked for one after another, so they are made before they are needed
       if (pxWarm.on) return; pxWarm.on = true;

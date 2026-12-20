@@ -851,5 +851,9 @@ In this order:
   The top bar in the order a film is made (Render what needs it the page's one filled button, Finish, Export), Play
   film as a button in the viewer, the timeline's keys under "?", every window with one heading and one last row.
   Nothing a control does, sends or is tiered as changed.
+  Pictures on the timeline (the owner, 12-20; built 12-20): the button beside Shots steps through words, pictures,
+  pictures with the words over them on a tint. Each block shows frames of its picked take along its length, one per
+  frame's width, each the frame the film shows where that picture starts (trim, speed, backwards and held frames
+  included; a look's black and white; not its colours or LUT), read from the take's scrubbing copy and kept.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
