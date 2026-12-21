@@ -837,7 +837,7 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
     F2, spf = at, sr / FPS
     H, W = sink.H, sink.W
     reader = _RawReader(sink)
-    new = FrameSink(F2, (H, W), sink.path if sink.path is not None else _stream_path({}, F2, H, W))
+    new = FrameSink(F2, (H, W), sink.path if sink.path is not None else _stream_path({}, F2, H, W), proxy=sink.keep_proxy)
     C = audio.shape[1]
     snd = torch.zeros((1, C, round(F2 * spf)), dtype=torch.float32)
     try:
@@ -1559,7 +1559,7 @@ def check_lock(lk, upscaler, upscale_pass):
 def lock_control(lk, control_video, source_video, preview_dir=None):
     """The control video a lock steers by -> (frames [N, H, W, 3], uint8 or float; the tracking's check list; the
     preview file, written in preview_dir, or output/h3_rolling). The last four drawn are kept, so the arms and takes
-    of a run share them."""
+    of a run share them. A drawn one is on disk (rolling_core.DiskFrames) and read a piece's stretch at a time."""
     if lk["from"] == "wire":
         return control_video, "", None
     from . import rolling_core
@@ -1567,10 +1567,14 @@ def lock_control(lk, control_video, source_video, preview_dir=None):
     drawn = _LOCK_MEMO.setdefault("drawn", {})
     if key not in drawn:
         while len(drawn) >= 4:  # the last few, so arms that draw it differently don't redraw it take by take
-            drawn.pop(next(iter(drawn)))
+            old = drawn.pop(next(iter(drawn)))[0]
+            if hasattr(old, "close"):
+                old.close()
+        # the drawings on disk are these few: any other file there was left by a Comfy that was stopped
+        rolling_core.DiskFrames.sweep(royale_config.cache_dir("lock"), {getattr(v[0], "path", None) for v in drawn.values()})
         spec = {"track": lk["track"], "grow": lk["grow"], "max_objects": lk["people"], "preview_dir": preview_dir}
         ctrl, checks = rolling_core._build_control(source_video, spec)
-        drawn[key] = ((ctrl[..., :3].clamp(0, 1) * 255).round().to(torch.uint8), checks, spec.get("preview_file"))
+        drawn[key] = (ctrl, checks, spec.get("preview_file"))
     return drawn[key]
 
 
@@ -2505,8 +2509,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             elif gd["how"] == "edges":
                 ctrl = rolling_core.edges_of(src)
             else:
-                ctrl, _ = rolling_core._build_control(src, {"track": "person", "grow": 40, "max_objects": 2})
-            ctrl = (ctrl[..., :3].float().clamp(0, 1) * 255).round().to(torch.uint8)
+                disk, _ = rolling_core._build_control(src, {"track": "person", "grow": 40, "max_objects": 2})
+                ctrl = disk[:]   # as long as its clip, which is in memory whole as well: kept beside it
+                disk.close()
+            if ctrl.dtype != torch.uint8:
+                ctrl = (ctrl[..., :3].float().clamp(0, 1) * 255).round().to(torch.uint8)
             return ctrl, _tensor_id(ctrl)
         return kept(vkey(gd["video"]) + ("guide", w, h, gd["how"]), make)
 
@@ -3502,7 +3509,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         _mark(f"{nm} decode")
         if st["sink"] is None:
             hh, ww = imgs.shape[1], imgs.shape[2]
-            st["sink"] = FrameSink(F, (hh, ww), stream_to or _stream_path({}, F, hh, ww))
+            st["sink"] = FrameSink(F, (hh, ww), stream_to or _stream_path({}, F, hh, ww), proxy=not stream_to)  # stream_to: the caller has the file
             st["sr"] = sr
             st["audio"] = torch.zeros((1, wf.shape[1], round(F / FPS * sr)), dtype=torch.float32)
         seg = imgs[:max(0, min(imgs.shape[0], r["len"], F - s))]

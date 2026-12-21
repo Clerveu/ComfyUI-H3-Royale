@@ -202,9 +202,13 @@ class FrameSink:
 
     PROXY_SHORT = 240
 
-    def __init__(self, F, hw, stream_path=None):
+    def __init__(self, F, hw, stream_path=None, proxy=True):
+        # proxy: keep the small copy that comes back from finish. It is every frame of the film at 240p, held to
+        # the end and then turned to float in one piece, so it grows with the film (about 0.4 GB a minute, five
+        # times that at the end). A caller that has the file and no use for the copy says False.
         self.F, (self.H, self.W) = F, hw
         self.path = stream_path
+        self.keep_proxy = bool(proxy)
         self.p0 = 0
         if stream_path is None:
             self.buf = torch.zeros((F, self.H, self.W, 3), dtype=torch.float32)
@@ -298,8 +302,9 @@ class FrameSink:
         for i in range(0, n, 16):
             blk = torch.stack(self.frames[i:min(i + 16, n)])
             self.proc.stdin.write(blk.numpy().tobytes())
-            small = torch.nn.functional.interpolate(blk.movedim(-1, 1).float() / 255, size=(ph, pw), mode="area")
-            self.proxy.append(self._u8(small.movedim(1, -1)))
+            if self.keep_proxy:
+                small = torch.nn.functional.interpolate(blk.movedim(-1, 1).float() / 255, size=(ph, pw), mode="area")
+                self.proxy.append(self._u8(small.movedim(1, -1)))
         self.frames = self.frames[n:]
         self.p0 = upto
 
@@ -334,7 +339,7 @@ class FrameSink:
             import os
             os.replace(self.tmp, self.path)
         print(f"[H3 Rolling] full-resolution video written to {self.path}")
-        return torch.cat(self.proxy).float() / 255
+        return torch.cat(self.proxy).float() / 255 if self.keep_proxy else torch.zeros((1, 2, 2, 3))
 
 
 class _Held:
@@ -439,44 +444,140 @@ def _stream_path(lab, F, H, W):
     return os.path.join(d, time.strftime("rolling_%Y%m%d_%H%M%S.mp4"))
 
 
+class DiskFrames:
+    """uint8 frames kept in a file and read a stretch at a time, so a drawing as long as the film takes disk, not
+    memory. One channel is stored when the three are the same (an edge drawing). It answers what is asked of a
+    frame tensor here: shape, dtype, and a stretch by slice or by a list of frame numbers (-> uint8 [n, H, W, 3])."""
+    dtype = torch.uint8
+
+    def __init__(self, path, n, h, w, channels):
+        self.path = path
+        self.mm = np.lib.format.open_memmap(path, mode="w+", dtype=np.uint8, shape=(n, h, w, channels))
+        self.shape = torch.Size((n, h, w, 3))
+
+    def put(self, a, frames):
+        self.mm[a:a + frames.shape[0]] = frames[..., :self.mm.shape[3]].numpy()
+
+    def __getitem__(self, idx):
+        if torch.is_tensor(idx):
+            idx = idx.cpu().numpy()
+        x = torch.from_numpy(np.array(self.mm[idx]))
+        return x.expand(*x.shape[:-1], 3) if x.shape[-1] == 1 else x
+
+    @staticmethod
+    def sweep(folder, keep):
+        """Takes away every drawing in the folder that isn't one of `keep` (paths): what a Comfy that was stopped left."""
+        import os
+        try:
+            for e in os.scandir(folder):
+                if e.is_file() and e.name.endswith(".npy") and e.path not in keep:
+                    try:
+                        os.remove(e.path)
+                    except OSError:
+                        pass
+        except OSError:
+            pass
+
+    def close(self):
+        """Lets go of the file and takes it away (a file still read by a take stays until the folder is next swept)."""
+        import os
+        mm, self.mm = self.mm, None
+        try:
+            mm._mmap.close()
+        except Exception:
+            pass
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
 def _build_control(frames, lock):
     """Structure lock: SAM3 tracks the person being replaced, the rest of the frame becomes a Canny
     edge map, and the person's (grown) silhouette is blacked out of it. Fed to the H3 Fun ControlNet,
-    it pins the background, framing and camera to the source while the person is drawn freely."""
+    it pins the background, framing and camera to the source while the person is drawn freely.
+    -> (the drawing, DiskFrames; the tracking's check list). Made a tracking window at a time and written to disk as
+    it goes, so what it takes in memory is one window, however long the video is (made whole, a minute of 1080p
+    held about 100 GB for a moment)."""
+    import os
+    import time
     from comfy_extras.nodes_canny import Canny
     from comfy_extras.nodes_mask import GrowMask
 
     def first(out):
         return (getattr(out, "args", None) or out.result)[0]
 
-    mask, checks, flagged = _track_people(frames, lock)
-    mask = first(GrowMask.execute(mask=mask, expand=int(lock.get("grow", 40)), tapered_corners=True))
+    win = int(lock.get("window", 120))
+    grow = int(lock.get("grow", 40))
     lo, hi = lock.get("canny", [0.2, 0.5])
-    edges = torch.cat([first(Canny.execute(image=frames[i:i + 64], low_threshold=lo, high_threshold=hi)).cpu()
-                       for i in range(0, frames.shape[0], 64)])
-    m = mask.cpu().float().clamp(0, 1)
     hole = float(lock.get("hole", 0.0))  # share of the source's own edges left inside the silhouette (0 = blank)
-    ctrl = edges * (1.0 - m * (1.0 - hole)).unsqueeze(-1)
-    covered = float(m.mean())
+    N, H, W = int(frames.shape[0]), int(frames.shape[1]), int(frames.shape[2])
+    d = royale_config.cache_dir("lock")
+    store = view = None
+    stats, covered, lost = _MaskStats(), 0.0, 0
+    try:
+        step = max(1, 16_000_000 // (H * W))   # frames drawn at a time: about 0.2 GB a copy, at any size
+        for a, mask in _track_windows(frames, lock):
+            lost += int((mask.flatten(1).amax(1) == 0).sum())
+            n0 = len(stats.cov)
+            stats.add(mask)
+            flagged = {i - n0 for i in range(n0, len(stats.cov)) if stats.reason(i, win)}
+            grown = first(GrowMask.execute(mask=mask, expand=grow, tapered_corners=True)).cpu().float().clamp(0, 1)
+            covered += float(grown.double().sum())
+            del mask
+            for i in range(0, grown.shape[0], step):
+                clip, m = frames[a + i:a + i + step], grown[i:i + step]
+                edges = first(Canny.execute(image=clip, low_threshold=lo, high_threshold=hi)).cpu()
+                ctrl = edges * (1.0 - m * (1.0 - hole)).unsqueeze(-1)
+                u8 = (ctrl[..., :3].clamp(0, 1) * 255).round().to(torch.uint8)
+                if store is None:
+                    one = bool((u8[..., 0] == u8[..., 1]).all() and (u8[..., 0] == u8[..., 2]).all())
+                    store = DiskFrames(os.path.join(d, f"{time.time_ns():x}.npy"), N, H, W, 1 if one else 3)
+                    view = _LockPreview(H, W, lock.get("preview_dir"))
+                store.put(a + i, u8)
+                view.add(clip, m, ctrl, {j - i for j in flagged if i <= j < i + step})
+                del clip, edges, ctrl, u8
+            del grown
+    except BaseException:
+        if store is not None:
+            store.close()
+        if view is not None:
+            view.finish("", keep=False)
+        raise
+    if lost:
+        print(f"[H3 Rolling] tracking '{lock.get('track', 'person')}': nobody found in {lost} of {N} frames")
+    checks, _ = stats.finish(win)
+    store.mm.flush()
     print(f"[H3 Rolling] structure lock: tracked '{lock.get('track', 'person')}', person mask covers "
-          f"{covered * 100:.1f}% of the frame on average (grown {lock.get('grow', 40)} px)")
-    lock["preview_file"] = _write_lock_preview(frames, m, ctrl, flagged, checks, lock.get("preview_dir"))
-    return ctrl, checks
+          f"{covered / max(1, N * H * W) * 100:.1f}% of the frame on average (grown {grow} px)")
+    lock["preview_file"] = view.finish(checks)
+    return store, checks
 
 
 def edges_of(frames, canny=(0.2, 0.5)):
-    """A Canny edge drawing of every frame (Comfy's own node), as a control video: [N, H, W, 3] in 0..1."""
+    """A Canny edge drawing of every frame (Comfy's own node), as a control video: uint8 [N, H, W, 3]."""
     from comfy_extras.nodes_canny import Canny
     out = []
     for i in range(0, frames.shape[0], 64):
         r = Canny.execute(image=frames[i:i + 64, ..., :3].float(), low_threshold=canny[0], high_threshold=canny[1])
-        out.append((getattr(r, "args", None) or r.result)[0].cpu())
+        out.append(((getattr(r, "args", None) or r.result)[0].cpu()[..., :3].clamp(0, 1) * 255).round().to(torch.uint8))
     return torch.cat(out)
 
 
 def _track_people(frames, lock):
     """SAM3 follows what lock["track"] names through the frames -> (masks [N, H, W] in 0..1, not grown; the check
-    list; the frames flagged in it). Windows are cached on disk (see _build_control)."""
+    list; the frames flagged in it). All of it in memory at once: for a stretch as long as one piece."""
+    mask = torch.cat([m for _, m in _track_windows(frames, lock)])
+    checks, flagged = _mask_checks(mask, int(lock.get("window", 120)))
+    lost = int((mask.flatten(1).amax(1) == 0).sum())
+    if lost:
+        print(f"[H3 Rolling] tracking '{lock.get('track', 'person')}': nobody found in {lost} of {mask.shape[0]} frames")
+    return mask, checks, flagged
+
+
+def _track_windows(frames, lock):
+    """SAM3 follows what lock["track"] names through the frames, a window at a time: yields (the window's first
+    frame, its masks [n, H, W] in 0..1, not grown). Windows are cached on disk (the mask cache)."""
     import nodes
     from comfy_extras.nodes_sam3 import SAM3_TrackToMask, SAM3_VideoTrack
 
@@ -515,7 +616,7 @@ def _track_people(frames, lock):
             raise RuntimeError(f"SAM3 returned {m.shape[0]} masks for {clip.shape[0]} frames")
         return m, _last_people(t)
 
-    masks, hits, carried, refilled = [], 0, 0, 0
+    n_win, hits, carried, refilled = 0, 0, 0, 0
     carry = None
     for a in range(0, frames.shape[0], win):
         clip = frames[a:a + win]
@@ -551,18 +652,12 @@ def _track_people(frames, lock):
                 _mask_cache_put(key, m)
                 _carry_cache_put(key, nxt)
         carry = nxt
-        masks.append(m)
-    n_win = len(masks)
+        n_win += 1
+        yield a, m
     print(f"[H3 Rolling] tracking '{track_text}': {hits} of {n_win} windows reused from cache, {n_win - hits} tracked"
           + ((f" ({carried} handed off from the window before" if carried else " (")
              + (f", {refilled} re-tracked after losing the person)" if refilled else ")")
              if carried or refilled else ""))
-    mask = torch.cat(masks)
-    checks, flagged = _mask_checks(mask, win)
-    lost = int((mask.flatten(1).amax(1) == 0).sum())
-    if lost:
-        print(f"[H3 Rolling] tracking '{track_text}': nobody found in {lost} of {mask.shape[0]} frames")
-    return mask, checks, flagged
 
 
 def _mask_cache_dir():
@@ -635,45 +730,67 @@ def _carry_cache_put(key, c):
 
 
 def _mask_checks(mask, win):
+    """Spots in the tracked mask worth a look (see _MaskStats). Returns (text, flagged frame list)."""
+    stats = _MaskStats()
+    stats.add(mask)
+    return stats.finish(win)
+
+
+class _MaskStats:
     """Spots in the tracked mask worth a look: nobody found, the size or position jumping between two
     frames (a cut, an occlusion, or SAM3 grabbing someone else), and window starts where the fresh
-    detection doesn't line up with the end of the previous window. Returns (text, flagged frame list)."""
-    n = mask.shape[0]
-    b = mask > 0.5
-    cov = b.flatten(1).float().mean(1)
-    h, w = b.shape[1], b.shape[2]
-    ys = torch.arange(h).view(1, h, 1).float()
-    xs = torch.arange(w).view(1, 1, w).float()
-    area = b.flatten(1).sum(1).clamp_min(1).float()
-    cx = (b * xs).flatten(1).sum(1) / area / w
-    cy = (b * ys).flatten(1).sum(1) / area / h
-    reason = {}
+    detection doesn't line up with the end of the previous window. Fed the mask a stretch at a time (add), it
+    keeps a few numbers per frame and not the mask; a frame's verdict (reason) needs only it and the one before."""
 
-    def flag(i, why):
-        reason.setdefault(i, why)
+    def __init__(self):
+        self.cov, self.cx, self.cy, self.inter, self.union, self.last = [], [], [], [], [], None
 
-    for i in range(n):
+    def add(self, mask):
+        h, w = mask.shape[1], mask.shape[2]
+        ys = torch.arange(h).view(1, h, 1).float()
+        xs = torch.arange(w).view(1, 1, w).float()
+        for a in range(0, mask.shape[0], 32):
+            b = mask[a:a + 32] > 0.5
+            area = b.flatten(1).sum(1).clamp_min(1).float()
+            self.cov += b.flatten(1).float().mean(1).tolist()
+            self.cx += ((b * xs).flatten(1).sum(1) / area / w).tolist()
+            self.cy += ((b * ys).flatten(1).sum(1) / area / h).tolist()
+            before = torch.cat([(self.last if self.last is not None else b[0])[None], b[:-1]])   # each frame's frame before
+            self.inter += (before & b).flatten(1).sum(1).tolist()
+            self.union += (before | b).flatten(1).sum(1).tolist()
+            self.last = b[-1].clone()
+
+    def iou(self, i):
+        return float(self.inter[i]) / max(1.0, float(self.union[i]))
+
+    def reason(self, i, win):
+        cov, cx, cy = self.cov, self.cx, self.cy
         if cov[i] == 0:
-            flag(i, "nobody found")
-    for i in range(1, n):
-        a0, a1 = float(cov[i - 1]), float(cov[i])
-        if a0 == 0 or a1 == 0:
-            continue
-        seam = i % win == 0
-        inter = float((b[i - 1] & b[i]).sum())
-        iou = inter / max(1.0, float((b[i - 1] | b[i]).sum()))
-        jump = max(abs(float(cx[i] - cx[i - 1])), abs(float(cy[i] - cy[i - 1])))
-        if seam and iou < 0.5:
-            flag(i, "tracking restart doesn't match the previous window")
-        elif max(a0, a1) / min(a0, a1) > 1.8 and max(a0, a1) > 0.005:
-            flag(i, "mask size jumps")
-        elif jump > 0.12:
-            flag(i, "mask jumps across the frame")
+            return "nobody found"
+        if i == 0 or cov[i - 1] == 0:
+            return None
+        a0, a1 = cov[i - 1], cov[i]
+        if i % win == 0 and self.iou(i) < 0.5:
+            return "tracking restart doesn't match the previous window"
+        if max(a0, a1) / min(a0, a1) > 1.8 and max(a0, a1) > 0.005:
+            return "mask size jumps"
+        if max(abs(cx[i] - cx[i - 1]), abs(cy[i] - cy[i - 1])) > 0.12:
+            return "mask jumps across the frame"
+        return None
+
+    def finish(self, win):
+        """-> (the check list as text, the flagged frames)."""
+        return _mask_report(self, win)
+
+
+def _mask_report(stats, win):
+    n, cov = len(stats.cov), stats.cov
+    reason = {i: why for i in range(n) for why in [stats.reason(i, win)] if why}
     # how well each window restart lines up with the frame before it (1.0 = same silhouette)
     seam_iou = []
     for i in range(win, n, win):
         if cov[i - 1] > 0 and cov[i] > 0:
-            seam_iou.append((float((b[i - 1] & b[i]).sum()) / max(1.0, float((b[i - 1] | b[i]).sum())), i))
+            seam_iou.append((stats.iou(i), i))
     if seam_iou:
         vals = sorted(v for v, _ in seam_iou)
         worst = min(seam_iou)
@@ -703,46 +820,65 @@ def _mask_checks(mask, win):
     return text, flagged
 
 
-def _write_lock_preview(frames, mask, ctrl, flagged=(), checks="", folder=None):
+class _LockPreview:
     """Side-by-side check video: source with the tracked person tinted red | the edge drawing H3 gets.
-    Frames flagged by _mask_checks get a yellow border on the left half."""
-    import os
-    import shutil
-    import subprocess
-    import time
-    import folder_paths
-    exe = shutil.which("ffmpeg")
-    if exe is None:
-        print("[H3 Rolling] no ffmpeg on PATH; skipping the structure-lock preview")
-        return
-    d = folder or os.path.join(folder_paths.get_output_directory(), "h3_rolling")
-    os.makedirs(d, exist_ok=True)
-    path = os.path.join(d, time.strftime("lock_preview_%Y%m%d_%H%M%S.mp4"))
-    n, h, w = frames.shape[0], frames.shape[1], frames.shape[2]
-    proc = subprocess.Popen([exe, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w * 2}x{h}",
-                             "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-                             "-pix_fmt", "yuv420p", *COLOR_TAGS, path], stdin=subprocess.PIPE)
-    red = torch.tensor([1.0, 0.15, 0.15]).view(1, 1, 1, 3)
-    yellow = torch.tensor([1.0, 0.85, 0.0])
-    flagged = set(flagged)
-    bw = max(4, h // 60)
-    for i in range(0, n, 32):
-        f = frames[i:i + 32, ..., :3].float().cpu()
-        mk = mask[i:i + 32].unsqueeze(-1)
-        tint = f * (1 - 0.45 * mk) + red * 0.45 * mk
-        for j in range(tint.shape[0]):
-            if i + j in flagged:
-                t = tint[j]
-                t[:bw], t[-bw:], t[:, :bw], t[:, -bw:] = yellow, yellow, yellow, yellow
-        both = torch.cat([tint, ctrl[i:i + 32].float()], dim=2)
-        proc.stdin.write((both.clamp(0, 1) * 255).round().to(torch.uint8).numpy().tobytes())
-    proc.stdin.close()
-    proc.wait()
-    if checks:
-        with open(path[:-4] + ".txt", "w", encoding="utf-8") as fh:
-            fh.write(checks + "\n")
-    print(f"[H3 Rolling] structure-lock preview written to {path}")
-    return path
+    Frames flagged by the checks get a yellow border on the left half. Written a stretch at a time (add)."""
+
+    def __init__(self, h, w, folder=None):
+        import os
+        import shutil
+        import subprocess
+        import time
+        import folder_paths
+        self.proc = self.path = None
+        self.h = h
+        exe = shutil.which("ffmpeg")
+        if exe is None:
+            print("[H3 Rolling] no ffmpeg on PATH; skipping the structure-lock preview")
+            return
+        d = folder or os.path.join(folder_paths.get_output_directory(), "h3_rolling")
+        os.makedirs(d, exist_ok=True)
+        self.path = os.path.join(d, time.strftime("lock_preview_%Y%m%d_%H%M%S.mp4"))
+        self.proc = subprocess.Popen([exe, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w * 2}x{h}",
+                                      "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
+                                      "-pix_fmt", "yuv420p", *COLOR_TAGS, self.path], stdin=subprocess.PIPE)
+
+    def add(self, frames, mask, ctrl, flagged=()):
+        """frames, their (grown) mask and their drawing; flagged: which of these frames, counted from 0."""
+        if self.proc is None:
+            return
+        red = torch.tensor([1.0, 0.15, 0.15]).view(1, 1, 1, 3)
+        yellow = torch.tensor([1.0, 0.85, 0.0])
+        bw = max(4, self.h // 60)
+        for i in range(0, frames.shape[0], 32):
+            f = frames[i:i + 32, ..., :3].float().cpu()
+            mk = mask[i:i + 32].unsqueeze(-1)
+            tint = f * (1 - 0.45 * mk) + red * 0.45 * mk
+            for j in range(tint.shape[0]):
+                if i + j in flagged:
+                    t = tint[j]
+                    t[:bw], t[-bw:], t[:, :bw], t[:, -bw:] = yellow, yellow, yellow, yellow
+            both = torch.cat([tint, ctrl[i:i + 32].float()], dim=2)
+            self.proc.stdin.write((both.clamp(0, 1) * 255).round().to(torch.uint8).numpy().tobytes())
+
+    def finish(self, checks="", keep=True):
+        """-> the file, or None when there was no ffmpeg to write it."""
+        import os
+        if self.proc is None:
+            return None
+        self.proc.stdin.close()
+        self.proc.wait()
+        if not keep:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+            return None
+        if checks:
+            with open(self.path[:-4] + ".txt", "w", encoding="utf-8") as fh:
+                fh.write(checks + "\n")
+        print(f"[H3 Rolling] structure-lock preview written to {self.path}")
+        return self.path
 
 
 _T = [0.0]
