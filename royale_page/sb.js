@@ -2311,7 +2311,7 @@
   }
   const spanOf = (run) => run.reduce((f, s, k) => f + onScreen(s) + (k < run.length - 1 && s.join.kind === "flow" ? onScreen(s.join) : 0), 0);
   function takeOut(ids, close) {   // close: the film closes up whatever is beside them (a blank shot deleted)
-    const blanks = [], edges = [];
+    const blanks = [], edges = [], order = blockList();
     for (const run of runsOf(ids)) {
       const n = P.shots.length, k = P.shots.indexOf(run[0]), z = P.shots.indexOf(run[run.length - 1]), last = run[run.length - 1];
       const inJ = k > 0 ? P.shots[k - 1].join : z < n - 1 && P.loop ? loopJoin() : null;
@@ -2321,7 +2321,8 @@
       N.join = j; last.join = newJoin(); last.join.kind = "cut";
       N.len = Math.max(1, nearestLen(spanOf(run) + ld) - ld);
       P.shots.splice(k, run.length, N);
-      blanks.push({ N, first: sref(run[0]), last: sref(last) });
+      const i0 = order.indexOf(sref(run[0])), i1 = order.indexOf(sref(last));
+      blanks.push({ N, prev: order[i0 - 1] || (P.loop && inJ ? "j:" + inJ.id : null), next: order[i1 + 1] || null });
     }
     return { blanks, edges };
   }
@@ -2339,25 +2340,26 @@
     derive(); redoBars();
     if ([...faults()].some((k) => !before.has(k)) && edges.length) { for (const j of edges) j.kind = "cut"; derive(); redoBars(); }
   }
-  const across = (pos0, blanks) => (w, C) => { for (const b of blanks) if (pos0.get(w.a0) < pos0.get(b.first) && pos0.get(w.b0) > pos0.get(b.last)) C.add(sref(b.N)); };
+  // a blank shot is under a bar that covered what was on both sides of the shots it stands for (at the film's ends, one side)
+  const across = (blanks) => (w, C) => { for (const b of blanks) if ((b.prev || b.next) && (!b.prev || w.cover.has(b.prev)) && (!b.next || w.cover.has(b.next))) C.add(sref(b.N)); };
   function moveShots(ids, target) {   // to the gap before P.shots[target]
     const anchor = P.shots.slice(0, target).filter((s) => !ids.includes(s.id)).pop() || null;
     const rest = P.shots.filter((s) => !ids.includes(s.id)), k = anchor ? rest.indexOf(anchor) + 1 : 0;
     const next = [...rest.slice(0, k), ...P.shots.filter((s) => ids.includes(s.id)), ...rest.slice(k)];
     if (next.every((s, i) => s === P.shots[i])) { drawTimeline(); return; }
     guarded(() => {
-      const before = faults(), was = barsBefore(), pos0 = posMap(), runs = runsOf(ids);
+      const before = faults(), was = barsBefore(), runs = runsOf(ids);
       const { blanks, edges: e0 } = takeOut(ids, false);
       const edges = e0.concat(putIn(runs, anchor ? P.shots.indexOf(anchor) + 1 : 0));
-      settle(before, edges, () => barsAfter(was, across(pos0, blanks), edges.map((j) => "j:" + j.id)));
+      settle(before, edges, () => barsAfter(was, across(blanks), edges.map((j) => "j:" + j.id)));
     });
   }
   function deleteShots(ids) {   // a blank shot closes up; any other leaves one where a bridge held it
     const gone = ids.filter((id) => { const s = P.shots.find((x) => x.id === id); return s && isBlank(s); });
     guarded(() => {
-      const before = faults(), was = barsBefore(), pos0 = posMap();
+      const before = faults(), was = barsBefore();
       const a = takeOut(gone, true), b = takeOut(ids.filter((id) => !gone.includes(id)), false), edges = a.edges.concat(b.edges);
-      settle(before, edges, () => barsAfter(was, across(pos0, b.blanks), null));
+      settle(before, edges, () => barsAfter(was, across(b.blanks), null));
       sel = b.blanks.length ? { type: "shot", ids: b.blanks.map((x) => sref(x.N)) } : { type: null, ids: [] };
     });
   }
