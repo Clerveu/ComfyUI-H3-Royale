@@ -24,9 +24,9 @@
   POST /h3royale/sb/drop              {project, files or all}: removes kept clips (a deleted take or project)
   GET  /h3royale/files?where=input|output&kind=picture|video|sound    the files of that kind anywhere in Comfy's
                                       input or output folder, newest first: [{file: "sub/folder/name.png", t}]
-  POST /h3royale/sb/export            {project, folder, files: [{file, as}]}: kept clips copied into Comfy's output
-                                      folder, h3_storyboard/<folder>/<as>.mp4 (the film's name, the block's name);
-                                      answers {folder}
+  POST /h3royale/sb/export            {project, folder, files: [{file, as}]}: kept clips copied into the export folder
+                                      (Settings; Comfy's output/h3_storyboard), <folder>/<as>.mp4; answers {folder}
+  GET  /h3royale/sb/space             the space each film's kept clips take: {films: {project: bytes}, total}
   GET  /h3royale/runs                 every v2 run in output/h3_royale, newest first, one row each (a run whose
                                       name an older run already has is given a number, kept in its page.json):
                                       id, name, started, finished, status, arms, seeds, takes, done, failed, mode,
@@ -860,13 +860,30 @@ def register(routes):
             files = [(f["file"], clean(f["as"])) for f in b.get("files") or []]
         except (ValueError, TypeError, AttributeError, KeyError):
             return _fail("the request isn't in the shape expected")
-        out = os.path.join(folder_paths.get_output_directory(), "h3_storyboard", folder)
-        os.makedirs(out, exist_ok=True)
+        out = os.path.join(royale_config.export_dir(), folder)
+        try:
+            os.makedirs(out, exist_ok=True)
+        except OSError as e:
+            return _fail(f"the export folder can't be made: {e.strerror or e}")
         for name, to in files:
             if not SB_FILE.match(name) or not to or not os.path.isfile(os.path.join(d, name)):
                 return _fail(f"there is no kept clip {name}")
             shutil.copyfile(os.path.join(d, name), os.path.join(out, to + ".mp4"))
-        return _json({"folder": os.path.join(folder_paths.get_output_directory(), "h3_storyboard", folder)})
+        return _json({"folder": out})
+
+    @routes.get("/h3royale/sb/space")
+    async def sb_space(request):
+        def sizes():
+            root, out = os.path.join(folder_paths.get_user_directory(), "h3_royale_storyboard"), {}
+            try:
+                for d in os.scandir(root):
+                    if d.is_dir() and SB_ID.match(d.name):
+                        out[d.name] = sum(e.stat().st_size for e in os.scandir(d.path) if e.is_file())
+            except OSError:
+                pass
+            return out
+        got = await asyncio.get_running_loop().run_in_executor(None, sizes)
+        return _json({"films": got, "total": sum(got.values())})
 
     @routes.get("/h3royale/page/{file}")
     async def page_file(request):
@@ -965,7 +982,7 @@ def register(routes):
     @routes.get("/h3royale/settings")
     async def settings_get(request):
         return _json({"settings": royale_config.load(), "defaults": royale_config.DEFAULTS, "cache_path": royale_config.cache_dir(),
-                      "runs_path": _root()})
+                      "runs_path": _root(), "export_path": royale_config.export_dir()})
 
     @routes.post("/h3royale/settings")
     async def settings_set(request):

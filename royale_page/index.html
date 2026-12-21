@@ -497,6 +497,7 @@
 <div id="trouble"></div>
 <div id="modal"><div class="box"></div></div>
 
+<script src="/h3royale/page/prefs.js"></script>
 <script src="/h3royale/page/core.js"></script>
 <script>
 "use strict";
@@ -1363,13 +1364,15 @@ for (const id of ["#gscrub", "#cscrub"]) {
   requestAnimationFrame(loop);
 })(performance.now());
 const canHear = () => !navigator.userActivation || navigator.userActivation.hasBeenActive;   // the browser refuses sound before the first click or key
+var audioKept = false;   // the kept volume and mute have been read
 function applyAudio() {
   const h = canHear() ? heardKey() : null;
   for (const [k, v] of live) { v.muted = muted || k !== h || view !== "grid"; v.volume = vol; }
   for (const s of ["A", "B"]) { const p = cpanes[s]; if (!p) continue; const heard = st.heard === s && canHear(); if (p.video) { p.video.muted = muted || !heard; p.video.volume = vol; }  }
   for (const b of $$(".mutebtn")) { b.textContent = muted ? "Unmute" : "Mute"; b.classList.toggle("on", muted); }
   for (const el of $$(".vol")) el.value = vol;
-  RY.pref("muted", muted); RY.pref("vol", vol);
+  if (audioKept && H3P.pref.muted !== muted) H3P.keep("muted", muted);   // kept in Comfy, shared with the storyboard page
+  if (audioKept && +H3P.pref.volume !== vol) H3P.keep("volume", vol);
 }
 for (const ev of ["pointerdown", "keydown"]) addEventListener(ev, () => setTimeout(applyAudio, 0), { once: true, capture: true });
 $("#gplay").onclick = togglePlay; $("#cplay").onclick = togglePlay;
@@ -2026,6 +2029,9 @@ async function settingsModal() {
     ${tick("blind_new", "Start New Runs Blind", "Runs started from now on open in a shuffled order with their settings hidden. Untick Blind Rating in a run to reveal it.")}
     <h4>Playback</h4>
     ${row("Play the Grid by Itself", `<input type="checkbox" id="setauto" ${RY.pref("gridAutoplay") !== false ? "checked" : ""}>`, "Off: the grid's takes play on hover or with Play All. Kept in this browser.")}
+    ${row("Volume", `<input type="range" id="setvol" min="0" max="1" step="0.02" value="${vol}" style="width:160px">`, "")}
+    ${row("Start Muted", `<input type="checkbox" id="setmute" ${H3P.pref.start_muted ? "checked" : ""}>`, "This page and the storyboard page open muted.")}
+    ${row("When a Run Finishes", `<select id="setping">${H3P.PINGS.map(([k, t]) => `<option value="${k}" ${H3P.pref.ping === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`, "Mark the tab puts ✓ before the tab's name until you come back to it. Renders from the storyboard page are that page's to tell.")}
     <h4>What Is Saved</h4>
     ${tick("keep_words", "Keep Words", "Off: no prompt, storyboard or arm words are saved anywhere, and runs already saved show without their words.")}
     ${row("Runs Folder", `<input type="text" data-k="runs_dir" value="${esc(v.runs_dir)}" placeholder="Comfy's output folder">`, `New runs are saved here; now ${esc(got.runs_path || "")}. Runs already in Comfy's output folder stay there and stay in the list. Deleting a run on the page removes its folder.`)}
@@ -2044,6 +2050,7 @@ async function settingsModal() {
   };
   $("#setsave").onclick = async () => {
     RY.pref("gridAutoplay", $("#setauto").checked);
+    vol = +$("#setvol").value; applyAudio(); H3P.keep("start_muted", $("#setmute").checked); H3P.keep("ping", $("#setping").value);
     const body = {};
     for (const el of $$("#modal [data-k]")) body[el.dataset.k] = el.type === "checkbox" ? el.checked : el.value;
     try {
@@ -2120,6 +2127,16 @@ RY.onRun((m, ratingsOnly) => {
   }
   if ($("#top .chip.running") && man.status !== "running") renderHeader();
 });
+// a run over (done, failed or stopped) that this page saw rendering: what Settings' "When a render finishes" says.
+// A render from the storyboard page is left to that page
+const seenRunning = new Set();
+RY.onRuns((rs) => {
+  for (const r of rs) {
+    if (r.status === "running") { seenRunning.add(r.id); continue; }
+    if (!seenRunning.delete(r.id) || r.status === "stopped" || H3P.sbRendering()) continue;
+    H3P.ping(r.status === "failed" || r.failed > 0, RY.title(r));
+  }
+});
 RY.onRuns((rs, nr) => {
   if (nr) { fresh.add(nr.id); toast(`New run: <b>${esc(RY.title(nr))}</b> &middot; ${esc(RY.when(nr.started))}`, { label: "Open", fn: () => openRun(nr.id) }); }
   renderList(!!nr);
@@ -2137,6 +2154,11 @@ const wanted = new URLSearchParams(location.search).get("run");
   if (RY.pref("sideCollapsed") ?? narrow()) { $("#side").classList.add("collapsed"); $("#sidetog").innerHTML = "&rsaquo;"; }
   RY.onTrouble((msg) => { $("#trouble").textContent = msg || ""; $("#trouble").classList.toggle("on", !!msg); });
   RY.settings().then((g) => { CFG = g.settings || {}; }).catch(() => {}).then(() => { RY.start(); renderFoot(); });
+  H3P.ready.then(() => {   // volume and mute as kept in Comfy (from this browser, the first time)
+    if (!H3P.has("volume") && RY.pref("vol") != null) H3P.keep("volume", RY.pref("vol"));
+    if (!H3P.has("muted") && RY.pref("muted") != null) H3P.keep("muted", RY.pref("muted"));
+    vol = Math.max(0, Math.min(1, +H3P.pref.volume)); muted = !!(H3P.pref.start_muted || H3P.pref.muted); audioKept = true; applyAudio();
+  });
   if (location.hash === "#settings") settingsModal();   // Comfy's first-run note opens the page here
 })();
 // a note still being typed when the page is closed is saved on the way out

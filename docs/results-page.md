@@ -277,6 +277,8 @@ Sound     the first take's, or none
 Default Thumbs             the thumbs a run starts with (up to four); Custom Thumbs still changes them for one run
 Start New Runs Blind       runs started from then on open blind
 Play the Grid by Itself    kept in this browser
+Volume, Start Muted        shared with the storyboard page and kept in Comfy, so they follow you to any browser
+When a Run Finishes        mark the tab, play a sound, both, or nothing (a notification where the browser allows one); likewise kept in Comfy
 Keep Words                 off: nothing typed is saved or shown
 Runs Folder                where new runs are saved; runs already in Comfy's output folder stay there and stay in the list
 Cache Folder               where rendered pieces, masks and places are kept

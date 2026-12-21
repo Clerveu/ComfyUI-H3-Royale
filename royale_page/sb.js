@@ -7,6 +7,7 @@
   "use strict";
   const FPS = 24, GRID = Array.from({ length: 21 }, (_, k) => 17 * (k + 1) + 5);   // the lengths H3 makes: 22 ... 362
   const PDIR = "h3_storyboard", TPL_FILE = "h3_royale_templates.json";
+  const pref = H3P.pref;   // the person's own settings (Settings), kept in Comfy: prefs.js
   const KINDS = [["person", "Characters"], ["place", "Places"], ["thing", "Things"], ["look", "Looks"], ["camera", "Cameras"], ["summary", "Summaries"],
                  ["soundscape", "Soundscapes"], ["music", "Music (described)"], ["sound", "Sound files"], ["video", "Videos"], ["picture", "Pictures"], ["lora", "LoRAs"]];
   const isWords = (c) => ["look", "camera", "summary", "soundscape", "music"].includes(c.kind);   // a card that is only words
@@ -52,7 +53,10 @@
   const uid = () => Math.random().toString(36).slice(2, 9);
   const newSeed = () => Math.floor(Math.random() * 900000000) + 1000;
   const nearestLen = (f) => GRID[Math.max(0, Math.min(GRID.length - 1, Math.round((f - 5) / 17) - 1))];
-  const secs = (f) => (f / FPS).toFixed(1) + " s";
+  // a time as Settings shows it: seconds (5.2 s), frames (124f) or timecode (00:05:04, minutes, seconds, frames)
+  const tcOf = (f) => { f = Math.max(0, Math.round(f)); const s = Math.floor(f / FPS), h = Math.floor(s / 3600), p2 = (n) => String(n).padStart(2, "0");
+    return (h ? h + ":" : "") + p2(Math.floor(s / 60) % 60) + ":" + p2(s % 60) + ":" + p2(f % FPS); };
+  const secs = (f) => (pref["sb.time"] === "f" ? Math.round(f) + "f" : pref["sb.time"] === "tc" ? tcOf(f) : (f / FPS).toFixed(1) + " s");
   // the page's layout, kept in this browser: the panels' sizes, which are folded, each lane's height, hide shy rows
   const LAY0 = { binW: 230, inspW: 330, tlH: null, bin: false, insp: false, tl: false, lanes: {}, hideShy: false };
   const lay = Object.assign({}, LAY0, (() => { try { return JSON.parse(localStorage.getItem("h3sb.layout")) || {}; } catch (e) { return {}; } })());
@@ -311,7 +315,8 @@
     const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
     const r = await getJSON("/upload/image", { method: "POST", body: fd }); return (r.subfolder ? r.subfolder + "/" : "") + r.name;
   }
-  const newShot = () => ({ id: uid(), len: 124, frames: 124, text: "", seed: newSeed(), keystone: "film", join: newJoin() });
+  const firstLen = () => (GRID.includes(+pref["sb.first"]) ? +pref["sb.first"] : 124);   // Settings: a film's first shot
+  const newShot = () => ({ id: uid(), len: firstLen(), frames: firstLen(), text: "", seed: newSeed(), keystone: "film", join: newJoin() });
 
   function blank(settings) {
     return { v: 2, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
@@ -1570,7 +1575,8 @@
   // anywhere on it, or on the timeline's empty space, puts the marker there
   const onTime = (i) => i.kind === "shot" || i.sh.join.kind === "flow";
   const lenOf = (i) => onScreen(i.kind === "shot" ? i.sh : i.sh.join);
-  const clockOf = (t, tenth) => {   // 12s, 2.5s, 1:05; a shot's start to a tenth of a second
+  const clockOf = (t, tenth) => {   // 12s, 2.5s, 1:05; a shot's start to a tenth of a second. Or as Settings shows time
+    if (pref["sb.time"] === "f" || pref["sb.time"] === "tc") return secs(t * FPS);
     const r = tenth ? Math.round(t * 10) / 10 : Math.round(t * 100) / 100, m = Math.floor(r / 60), sec = Math.round((r - 60 * m) * 100) / 100;
     const ss = Number.isInteger(sec) ? String(sec) : String(sec);
     return m ? `${m}:${sec < 10 ? "0" : ""}${ss}` : `${ss}s`; };
@@ -1758,8 +1764,8 @@
     return out;
   }
   let shy = new Set(), shyFor = null;
-  function loadShy() { shyFor = P.id; try { shy = new Set(JSON.parse(localStorage.getItem("h3sb.shy." + P.id)) || []); } catch (e) { shy = new Set(); } }
-  function setShy(id, on) { if (on) shy.add(id); else shy.delete(id); localStorage.setItem("h3sb.shy." + P.id, JSON.stringify([...shy])); drawTimeline(); }
+  function loadShy() { shyFor = P.id; shy = new Set(viewOf(P.id).shy || []); }
+  function setShy(id, on) { if (on) shy.add(id); else shy.delete(id); keepView(P.id, { shy: [...shy] }); drawTimeline(); }
   const hideRow = (id) => lay.hideShy && shy.has(id) && dragCard !== id;
   const EYE = '<svg viewBox="0 0 16 16"><path d="M1 8s2.6-5 7-5 7 5 7 5-2.6 5-7 5-7-5-7-5z" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="8" cy="8" r="2.1" fill="currentColor"/>';
   function eyeBtn(id) {
@@ -2208,9 +2214,10 @@
     edit(() => {
       const last = P.shots[P.shots.length - 1], sh = newShot();
       if (last) sh.len = rawOn(last);
-      const room = !last || fits(() => { P.shots.push(sh); });   // the shot before now renders what a flow holds of it
+      const cut = !!last && pref["sb.join"] === "cut";   // Settings: how a new shot joins the one before
+      const room = !last || cut || fits(() => { P.shots.push(sh); });   // the shot before now renders what a flow holds of it
       P.shots.push(sh);
-      if (!room) last.join.kind = "cut";
+      if (cut || !room) last.join.kind = "cut";
       // a card that was on the last shot is on the new one too
       if (last) for (const u of P.uses) if (u.b === sref(last)) u.b = sref(sh);
       sel = { type: "shot", ids: [sref(sh)] };
@@ -2404,7 +2411,7 @@
     const base = rawOn(b), n = onScreen(b), can = (d) => fits(() => { b.len = base + 17 * d; b.trim = null; });
     const step = (d) => edit(() => { b.len = base + 17 * d; b.trim = null; });   // a new length is a new shot: untrimmed
     return prow("Length", el("div", { class: "len" }, el("button", { text: "−", disabled: !can(-1), onclick: () => step(-1) }),
-      el("span", {}, `${secs(base)} · ${base} frames`, n !== base ? el("i", { text: `${secs(n)} on screen` }) : null), el("button", { text: "+", disabled: !can(1), onclick: () => step(1) })), { cls: "lenrow" });
+      el("span", {}, pref["sb.time"] === "f" ? `${base} frames` : `${secs(base)} · ${base} frames`, n !== base ? el("i", { text: `${secs(n)} on screen` }) : null), el("button", { text: "+", disabled: !can(1), onclick: () => step(1) })), { cls: "lenrow" });
   }
   const SPEEDS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
   function volumeRow(b) {   // in dB, or muted: done after rendering, on any shot or flow
@@ -2434,7 +2441,7 @@
         if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
       }) })));
     row.append(el("button", { text: "New take", title: "A new roll of the dice. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
-    row.append(el("button", { text: "Roll 4", disabled: !!job, title: "Render 4 new takes", onclick: () => rollTakes(ref, 4) }));
+    row.append(el("button", { text: `Roll ${rollN()}`, disabled: !!job, title: `Render ${rollN()} new takes`, onclick: () => rollTakes(ref, rollN()) }));
     if (picked(ref)) {
       const scope = scopeOf(ref), ok = canFinish(scope), done = !!finOf(ref);
       row.append(el("button", { text: "Finish this take", disabled: !ok || done, title: done ? "It is finished" : ok ? "Upscale this take" + (scope.length > 1 ? ", with the clips its run brings along" : "") : job ? "" : "Render it, and the clips its run brings along, first",
@@ -3743,9 +3750,14 @@ void main() {
       return true;
     }
     function sound() {   // Web Audio, once a click has allowed it
-      if (!ctx) { try { ctx = new AudioContext(); for (const p of pool) { p.gain = ctx.createGain(); p.gain.gain.value = 0; ctx.createMediaElementSource(p.v).connect(p.gain).connect(ctx.destination); p.v.muted = false; } } catch (e) { ctx = null; } }
+      if (!ctx) { try { ctx = new AudioContext(); master = ctx.createGain(); master.connect(ctx.destination); setLevel();
+        for (const p of pool) { p.gain = ctx.createGain(); p.gain.gain.value = 0; ctx.createMediaElementSource(p.v).connect(p.gain).connect(master); p.v.muted = false; } } catch (e) { ctx = null; } }
       if (ctx && ctx.state === "suspended") ctx.resume();
     }
+    // the volume over everything, and mute: the person's own, kept in Comfy and shared with the results page
+    let master = null, muted = null;
+    const level = () => (muted ? 0 : Math.max(0, Math.min(1, +pref.volume)));
+    function setLevel() { if (master) master.gain.setTargetAtTime(level(), ctx.currentTime, 0.02); if (ui.mute) { ui.mute.textContent = muted ? "🔇" : "🔊"; ui.mute.classList.toggle("on", muted); ui.mute.title = muted ? "Unmute" : "Mute"; } if (ui.vol) { ui.vol.value = pref.volume; fillRange(ui.vol, 0); } }
     function load(p, g, url) { if (p.src !== url) { p.src = url; p.ready = false; p.hasTex = false; p.v.src = url; p.v.load(); } p.seg = g; }
     // a clip's player: the one it is on, else one with its file loaded, else the one used longest ago
     function elFor(g, keep, url = srcOf(g)) {
@@ -3876,8 +3888,13 @@ void main() {
           const bar = el("input", { type: "range", min: 0, max: 1, step: 1, class: "scrub" });
           bar.oninput = () => { bar.dragging = true; scrub = true; pause(); seek(+bar.value); }; bar.onchange = () => { bar.dragging = false; scrub = false; };
           ui = { bar, play: el("button", { class: "pp", text: "▶", onclick: () => (playing ? pause() : play()) }), time: el("span", { class: "tm" }), ct: el("span", { class: "ct" }) };
+          if (muted == null) muted = !!(pref.start_muted || pref.muted);
+          ui.mute = el("button", { class: "pp mutebtn", onclick: () => { muted = !muted; H3P.keep("muted", muted); setLevel(); } });
+          ui.vol = el("input", { type: "range", min: 0, max: 1, step: 0.02, class: "vol", title: "Volume" });
+          ui.vol.oninput = () => { H3P.keep("volume", +ui.vol.value); if (muted && +ui.vol.value > 0) { muted = false; H3P.keep("muted", false); } setLevel(); };
           ui.loop = el("button", { class: "pp loopbtn", text: "⟲", title: "Play round and round", onclick: () => { lay.playLoop = !(lay.playLoop !== false); keepLay(); loop = lay.playLoop; ui.loop.classList.toggle("on", loop); } });
-          v.append(cv, el("div", { class: "cap" }, ibtn("⏮", "Play the film from its start", () => { drawViewer(); player.seek(0); player.play(); }, { cls: "pp0" }), ui.play, ui.loop, bar, ui.time, ui.ct, el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => onUse && onUse() })));
+          v.append(cv, el("div", { class: "cap" }, ibtn("⏮", "Play the film from its start", () => { drawViewer(); player.seek(0); player.play(); }, { cls: "pp0" }), ui.play, ui.loop, bar, ui.time, ui.ct, ui.mute, ui.vol, el("button", { class: "useframe", text: "Use this frame", title: "Put the frame on screen on a card or on the next shot", onclick: () => onUse && onUse() })));
+          setLevel();
           for (const p of pool) if (!p.v.isConnected) v.append(p.v);
         }
         if (k !== key) { key = k; playing = false; fNow = r[0]; }
@@ -3885,6 +3902,7 @@ void main() {
         if (!raf) raf = requestAnimationFrame(frame);
       },
       toggle() { if (!box || !box.isConnected) return false; playing ? pause() : play(); return true; },
+      level: setLevel,
       play() { play(); }, pause() { if (playing) pause(); }, seek, scrubbing(on) { scrub = !!on; }, frameNow: () => Math.floor(now()), range: () => range.slice(),
       // the frame on screen at its full size, as a png: what the shader draws, at the clip's own size
       async grab() {
@@ -4037,15 +4055,16 @@ void main() {
   }
   // n new takes of one block: a new seed and a render each, one after another. A block whose words, length or
   // settings have no take yet starts on the seed it has
+  const rollN = () => Math.max(2, Math.min(10, Math.round(+pref["sb.roll"]) || 4));   // Settings: how many takes Roll makes
   async function rollTakes(ref, n) {
     if (job || roll) return;
     roll = { ref, n, k: 0 };
     nextTake(false);
   }
-  async function nextTake(bad) {
+  async function nextTake(bad, stopped) {
     if (!roll) return;
     const b = blockOf(roll.ref);
-    if (bad || !b || roll.k >= roll.n) { roll = null; draw(); return; }
+    if (bad || !b || roll.k >= roll.n) { roll = null; draw(); if (!stopped) H3P.ping(bad, P.name); return; }
     await replanNow();
     if (roll.k > 0 || takesOf(roll.ref).some((t) => t.sig === sigs.get(roll.ref))) { snap(); b.seed = newSeed(); tidy(); save(); }
     roll.k++;
@@ -4124,6 +4143,7 @@ void main() {
   }
   async function poll() {
     if (!job) return;
+    H3P.busy();   // the results page leaves this render's ping to this page
     const j = job;
     try {
       const h = (await getJSON(`/history/${j.pid}`))[j.pid];
@@ -4155,7 +4175,7 @@ void main() {
     setTimeout(poll, 1500);
   }
   async function finish(j, error, text) {
-    const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); if (roll) nextTake(bad || msg === "Stopped."); if (j.film && j.film.then) j.film.then(bad || msg === "Stopped." ? null : P.film); };
+    const done = (msg, bad) => { job = null; say(msg, bad); save(); draw(); if (roll) nextTake(bad || msg === "Stopped.", msg === "Stopped."); else if (msg !== "Stopped.") H3P.ping(bad, P.name); if (j.film && j.film.then) j.film.then(bad || msg === "Stopped." ? null : P.film); };
     if (error === "Stopped.") return done(error);
     if (j.place && !error) {   // a place drawn: its four pictures on the card
       const m = /h3royale\?run=(\d{8}_\d{6})/.exec(text || ""), c = cardOf(j.place);
@@ -4263,8 +4283,14 @@ void main() {
 
   // ---- getting the film out: the film, or each block's picked take, as files named after the film
   const fileName = (t) => (t || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "film";
-  function exportDialog() {
-    const name = fileName(P.name), blocks = [], missing = [], takes = [];
+  // what Export names its files, from Settings' pattern: {film}, {date}, {time}
+  function exportName(pattern) {
+    const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
+    return fileName(String(pattern || "{film}").replace(/\{film\}/g, P.name || "film").replace(/\{date\}/g, `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`).replace(/\{time\}/g, `${p2(d.getHours())}-${p2(d.getMinutes())}`));
+  }
+  async function exportDialog() {
+    let pat = "{film}"; try { pat = (await getJSON("/h3royale/settings")).settings.export_name || pat; } catch (e) { /* the film's name */ }
+    const name = exportName(pat), blocks = [], missing = [], takes = [];
     P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (hasJoin(i) && sh.join.kind === "flow") blocks.push([jref(sh), `bridge ${i + 1}-${i + 2 > P.shots.length ? 1 : i + 2}`]); });
     blocks.forEach(([ref, nm], k) => { const t = picked(ref), as = `${String(k + 1).padStart(2, "0")} ${nm}`; if (t) takes.push({ file: clipOf(ref), as, dl: `${name} - ${as}` }); else missing.push(nm); });
     const ready = !plan.error && plan.refs.length && plan.refs.every((r) => stateOf(r) === "ok");
@@ -4277,7 +4303,9 @@ void main() {
       try { const r = await post("/h3royale/sb/export", { project: P.id, folder: name, files: list.map(({ file, as }) => ({ file, as })) }); closeDialog(); say(`Saved in ${r.folder}`); }
       catch (e) { say("Couldn't save: " + e.message, true); }
     };
-    const both = (list) => el("div", { class: "fs-acts" }, el("button", { text: "Download", onclick: () => download(list) }), el("button", { text: "Save in Comfy's output folder", onclick: () => keep(list) }));
+    const was = pref["sb.export"] === "keep" ? "keep" : "dl", how = (k, fn) => () => { H3P.keep("sb.export", k); fn(); };   // the way chosen last time is the filled one
+    const both = (list) => el("div", { class: "fs-acts" }, el("button", { class: was === "dl" ? "go" : "", text: "Download", onclick: how("dl", () => download(list)) }),
+      el("button", { class: was === "keep" ? "go" : "", text: "Save in the export folder", title: "Settings says where", onclick: how("keep", () => keep(list)) }));
     dialog(dlgHead("Export"),
       part("The film", film.length ? both(film) : el("div", { class: "note", text: "Render the whole film first: Render what needs it." })),
       part(`Each clip's picked take (${takes.length})`, [takes.length ? both(takes) : el("div", { class: "note", text: "No clip has a take yet." }),
@@ -4472,6 +4500,30 @@ void main() {
   }
 
   // ---- films
+  // each film as it was left, kept with the person's settings: the marker, what was selected, the timeline's scroll,
+  // its shy rows. The 40 films looked at last
+  const viewOf = (id) => (pref["sb.films"] || {})[id] || {};
+  function keepView(id, patch, now) {
+    const all = Object.assign({}, pref["sb.films"]); all[id] = Object.assign({}, all[id], patch, { t: Date.now() });
+    for (const k of Object.keys(all).sort((a, b) => (all[b].t || 0) - (all[a].t || 0)).slice(40)) delete all[k];
+    H3P.keep("sb.films", all, now);
+  }
+  let viewSig = "";
+  function noteView(now) {
+    if (!P || !P.id) return;
+    const sc = $("#tlscroll"), v = { at: player.frameNow(), sel: ["shot", "join", "card", "use"].includes(sel.type) ? { type: sel.type, ids: sel.ids.slice(0, 40) } : null, x: sc ? Math.round(sc.scrollLeft) : 0 };
+    const sig = P.id + JSON.stringify(v); if (sig === viewSig) return;
+    viewSig = sig; keepView(P.id, v, now);
+  }
+  setInterval(() => noteView(false), 2000);
+  const selOk = (v) => !!v && Array.isArray(v.ids) && v.ids.length > 0 && v.ids.every((id) => (v.type === "card" ? !!cardOf(id) : v.type === "use" ? P.uses.some((u) => u.id === id) : !!shotOf(id)));
+  function restoreView() {   // after a film is opened and drawn
+    const v = viewOf(P.id);
+    if (selOk(v.sel)) { sel = { type: v.sel.type, ids: v.sel.ids.slice() }; draw(); }
+    if (+v.at > 0) player.seek(Math.min(+v.at, Math.max(0, screenAt().end - 1)));
+    const x = +v.x || 0, sc = $("#tlscroll"); if (x && sc) { sc.scrollLeft = x; requestAnimationFrame(() => { sc.scrollLeft = x; }); }
+    viewSig = "";
+  }
   async function listProjects() {
     const r = await fetch(`/api/userdata?dir=${PDIR}`, { cache: "no-store" });
     if (!r.ok) return [];
@@ -4480,34 +4532,42 @@ void main() {
     return all.filter(Boolean).sort((a, b) => b.edited - a.edited);
   }
   async function openProject(id) {
+    noteView(true);
     await saveNow();
     let p;
     try { p = await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`); } catch (e) { return false; }
     P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; job = null; roll = null; tidy();
     localStorage.setItem("h3sb.project", P.id);
-    say(""); draw(); replan();
+    say(""); draw(); restoreView(); replan();
     return true;
   }
-  async function newProject(fromTemplate) {
+  // a new film, from what Settings says (start): "last" the last film's settings, "defaults" the Royale box's own,
+  // "tpl:<name>" saved settings (the last film's if they are gone); its language and how its bridges join from Settings too
+  async function newProject(start = pref["sb.start"]) {
+    noteView(true);
     await saveNow();
-    const def = await defaults();
-    let S = null;
-    if (fromTemplate) S = (await templates())[fromTemplate];
-    const hold = P && P.flowHold;
-    P = blank(Object.assign({}, def, S ? S.settings : await lastSettings()));
-    if (hold) P.flowHold = hold;
+    const def = await defaults(), tn = String(start || "").startsWith("tpl:") ? start.slice(4) : null;
+    const S = tn ? (await templates())[tn] || null : null;
+    const from = S ? S.settings : start === "defaults" ? {} : await lastSettings();
+    P = blank(Object.assign({}, def, JSON.parse(JSON.stringify(from || {}))));
+    if (+pref["sb.hold"] === 22) P.flowHold = 22;
+    P.language = String(pref["sb.language"] || "").trim() || "English";
     if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
     undo = []; sel = { type: null, ids: [] }; job = null; roll = null;
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan(); save();
   }
-  async function lastSettings() {   // what the last run was made with
-    try { const rows = await getJSON("/h3royale/runs"); for (const r of rows.slice(0, 5)) { const d = await getJSON(`/h3royale/run/${r.id}/open`); if (d.settings) return d.settings; } } catch (e) {}
+  async function lastSettings() {   // the open film's settings, else those of the film changed last
+    if (P && P.settings) return P.settings;
+    try { const list = await listProjects(); if (list.length) return (await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${list[0].id}.json`)}`)).settings || {}; } catch (e) {}
     return {};
   }
+  // what a new film starts from, as Settings and the Films window offer it
+  const startOpts = (tpl) => [["last", "the last film's settings"], ["defaults", "the defaults"], ...Object.keys(tpl).map((n) => ["tpl:" + n, "saved settings: " + n])];
   async function projectsDialog() {
     const [list, tpl] = await Promise.all([listProjects(), templates()]);
-    const from = el("select", {}, el("option", { value: "", text: "the last run's settings" }), ...Object.keys(tpl).map((n) => el("option", { value: n, text: "saved settings: " + n })));
+    const from = el("select", { onchange: () => H3P.keep("sb.start", from.value) }, ...startOpts(tpl).map(([v, t]) => el("option", { value: v, text: t })));
+    from.value = pref["sb.start"]; if (!from.value) from.value = "last";
     const rows = el("div", { class: "plist" });
     for (const p of list) rows.append(el("div", { class: "it" },
       el("div", { class: "grow", onclick: async () => { await openProject(p.id); closeDialog(); } }, el("b", { text: p.name }), el("span", { class: "dim sm", text: `  ${p.shots} shot${p.shots === 1 ? "" : "s"} · ${new Date(p.edited).toLocaleString()}` + (p.id === P.id ? " · open" : "") })),
@@ -4520,11 +4580,11 @@ void main() {
           if (!r.ok && r.status !== 404) throw new Error(r.status);
           await post("/h3royale/sb/drop", { project: p.id, all: true }).catch(() => {});
         } catch (e) { say("Couldn't delete that film: " + e.message, true); }
-        if (open) { const rest = (await listProjects().catch(() => [])).filter((x) => x.id !== p.id); if (!(rest.length && await openProject(rest[0].id))) await newProject(""); }
+        if (open) { const rest = (await listProjects().catch(() => [])).filter((x) => x.id !== p.id); if (!(rest.length && await openProject(rest[0].id))) await newProject(); }
         projectsDialog();
       })));
     dialog(dlgHead("Films"), rows,
-      dlgFoot(basic() ? null : [el("span", { class: "dim sm", text: "starting from" }), from], el("button", { class: "go", text: "New film", onclick: async () => { await newProject(from.value); closeDialog(); } })));
+      dlgFoot(basic() ? null : [el("span", { class: "dim sm", text: "starting from" }), from], el("button", { class: "go", text: "New film", onclick: async () => { await newProject(); closeDialog(); } })));
   }
 
   // ---------------------------------------------------------------- this film's settings: drawn from the Royale box's own list
@@ -4675,13 +4735,120 @@ void main() {
     try { await writeTemplates(all); redrawSettings(); } catch (e) { say("Couldn't delete: " + e.message, true); }
   }
 
+  // ---------------------------------------------------------------- Settings: the person's own, kept in Comfy so they follow
+  // them to any browser, each used as it changes; then this Comfy's (what is kept where), shared with the results page's
+  const sizeOf = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.max(0, Math.round(b / 2 ** 20)) + " MB");
+  // a film's takes that aren't picked: their files, and the takes left (each clip's picked one; with none picked, its newest)
+  function unpicked(p) {
+    const files = [], takes = {};
+    for (const [ref, list] of Object.entries(p.takes || {})) {
+      const all = Array.isArray(list) ? list : [], pk = all.filter((t) => t.id === (p.picks || {})[ref]), stay = pk.length ? pk : all.slice(-1);
+      for (const t of all) if (!stay.includes(t)) files.push(t.file, ...(t.fin ? [t.fin.file] : []));
+      takes[ref] = stay;
+    }
+    return { files: files.filter(Boolean), takes };
+  }
+  async function clearUnpicked(every) {
+    const ids = every ? (await listProjects()).map((x) => x.id) : [P.id];
+    let n = 0;
+    for (const id of ids) {
+      try {
+        if (id === P.id) { const u = unpicked(P); if (!u.files.length) continue; P.takes = u.takes; n += u.files.length; await post("/h3royale/sb/drop", { project: id, files: u.files }); await saveNow(); continue; }
+        const f = `/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`, p = await getJSON(f), u = unpicked(p);
+        if (!u.files.length) continue;
+        p.takes = u.takes;
+        await getJSON(f + "?overwrite=true", { method: "POST", body: JSON.stringify(p) });
+        await post("/h3royale/sb/drop", { project: id, files: u.files }); n += u.files.length;
+      } catch (e) { say("Couldn't clear a film's takes: " + e.message, true); }
+    }
+    draw();
+    return n;
+  }
+  function resetLayout() {   // panel sizes, folds, lanes and sections as they started; the rest of what this browser keeps stays
+    for (const k of ["binW", "inspW", "tlH", "bin", "insp", "tl", "lanes", "sec", "fsec", "kfold", "adv", "hideShy"]) { if (k in LAY0) lay[k] = JSON.parse(JSON.stringify(LAY0[k])); else delete lay[k]; }
+    keepLay(); applyLay(); draw();
+  }
+  async function settingsDialog() {
+    let got, space, st;
+    try { [got, space, st] = await Promise.all([getJSON("/h3royale/settings"), getJSON("/h3royale/sb/space"), getJSON("/h3royale/status")]); }
+    catch (e) { say("Comfy didn't send the settings: " + e.message, true); return; }
+    const tpl = await templates(), v = got.settings, d = got.defaults;
+    const pick = (key, opts, after) => {
+      const x = el("select", {}, ...opts.map(([o, t]) => el("option", { value: o, text: t }))); x.value = String(pref[key]); if (x.selectedIndex < 0) x.selectedIndex = 0;
+      x.onchange = () => { const num = typeof opts[0][0] === "number"; H3P.keep(key, num ? +x.value : x.value); if (after) after(x.value); };
+      return x;
+    };
+    // this Comfy's settings: saved as each one changes; one refused is put back, with why under the window's heading
+    const err = el("div", { class: "note warn setwin", style: "display:none" });
+    const paths = {};
+    const server = (k, input) => {
+      const was = () => (input.type === "checkbox" ? (input.checked = !!v[k]) : (input.value = v[k] == null ? "" : v[k]));
+      was();
+      input.onchange = async () => {
+        try {
+          const r = await post("/h3royale/settings", { [k]: input.type === "checkbox" ? input.checked : input.value });
+          Object.assign(v, r.settings); err.style.display = "none"; was();
+          const g = await getJSON("/h3royale/settings"); for (const [p, e] of Object.entries(paths)) e.textContent = "Now " + (g[p] || "");
+        } catch (e) { err.textContent = e.message; err.style.display = ""; was(); }
+      };
+      return input;
+    };
+    const text = (k, ph) => server(k, el("input", { type: "text", placeholder: ph }));
+    const num = (k, unit) => [server(k, el("input", { type: "number", min: 0, step: "any", style: "width:80px" })), el("span", { class: "fs-w", text: unit })];
+    const now = (p) => (paths[p] = el("div", { class: "dim sm", text: "Now " + (got[p] || "") }));
+    const lens = GRID.filter((f) => f / FPS <= 15.1).map((f) => [f, `${(f / FPS).toFixed(1)} s · ${f} frames`]);
+    const vol = slider("Volume", { min: 0, max: 100, step: 1, value: Math.round(100 * +pref.volume), rest: 80, fmt: (x) => x + "%",
+      live: (x) => { pref.volume = x / 100; player.level(); }, set: (x) => { H3P.keep("volume", x / 100); player.level(); } });
+    const here = el("span", { class: "dim sm" }), all = el("span", { class: "dim sm" });
+    const sp = (s) => { here.textContent = "This film: " + sizeOf((s.films || {})[P.id] || 0); all.textContent = "All films: " + sizeOf(s.total || 0); };
+    sp(space);
+    const clear = (every) => async () => {
+      if (!await ask(every ? "Delete every take that isn't picked, in every film? Each clip keeps its picked take." : "Delete the takes of this film that aren't picked? Each clip keeps its picked take.", { yes: "Delete" })) return;
+      const n = await clearUnpicked(every); sp(await getJSON("/h3royale/sb/space").catch(() => space)); say(n ? `Deleted ${n} file${n === 1 ? "" : "s"}.` : "Nothing to delete.");
+    };
+    const held = el("span", { class: "dim sm", text: sizeOf(st.cache.bytes) });
+    const cclear = el("button", { text: "Clear cache", disabled: !st.cache.files, title: "Empty the cache of rendered pieces, masks and places. Every piece renders again the next time it is needed.",
+      onclick: async () => { if (!await ask(`Empty the cache (${st.cache.files} files)? Every piece renders again the next time it is needed.`, { yes: "Empty it" })) return;
+        try { await post("/h3royale/cache/clear", {}); held.textContent = "0 MB"; cclear.disabled = true; } catch (e) { say("The cache couldn't be emptied: " + e.message, true); } } });
+    dialog(dlgHead("Settings"), err,
+      part("New films", [
+        prow("Start from", pick("sb.start", startOpts(tpl)), { tip: "The settings a new film starts with. The Films window offers the same choice." }),
+        prow("Language", (() => { const i = el("input", { type: "text", placeholder: "Type the language spoken lines are in" }); i.value = pref["sb.language"] || ""; i.onchange = () => H3P.keep("sb.language", i.value.trim() || "English"); return i; })(), { tip: "A film's own Language starts as this." }),
+        prow("First shot", pick("sb.first", lens), { tip: "The length of a film's first shot. A shot added after it starts as long as the shot before." }),
+        prow("New shots join with", pick("sb.join", [["flow", "a bridge"], ["cut", "a cut"]])),
+        basic() ? null : prow("Bridges join", pick("sb.hold", HOLDS), { tip: "How a new film's bridges join their shots. Each film can still change it." })]),
+      part("Rendering", [
+        prow("Roll makes", pick("sb.roll", [2, 3, 4, 5, 6, 8, 10].map((n) => [n, `${n} takes`]), () => { if (sel.type) drawInspector(); })),
+        prow("When a render finishes", pick("ping", H3P.PINGS, (x) => { if (x === "sound" || x === "both") H3P.beep(false); if (x === "notify" && Notification.permission === "default") Notification.requestPermission(); }),
+          { tip: "On this page and the results page. Mark the tab puts ✓ before the tab's name until you come back to it." })]),
+      part("Playback and timeline", [vol,
+        el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, tk("Start muted", !!pref.start_muted, (c) => H3P.keep("start_muted", c), { tip: "This page and the results page open muted." }))),
+        prow("Show time as", pick("sb.time", [["s", "seconds (5.2 s)"], ["f", "frames (124f)"], ["tc", "timecode (00:05:04)"]], () => draw())),
+        prow("Layout", el("button", { text: "Reset layout", title: "Panel sizes, folded panels and sections, and lane heights as they started", onclick: resetLayout }))]),
+      part("Takes kept", [
+        prow("Space used", el("div", { class: "fs-acts" }, here, all)),
+        prow("Takes not picked", el("div", { class: "fs-acts" }, el("button", { text: "Clear this film's", onclick: clear(false) }), el("button", { text: "Clear every film's", onclick: clear(true) })))]),
+      part("Export", [
+        prow("Export folder", [text("export_dir", "Paste a full folder path, or leave it empty for Comfy's output folder"), now("export_path")], { cls: "fs-wrap" }),
+        prow("File name", text("export_name", "{film}"), { tip: "{film}, {date} and {time} are filled in. Each clip's file adds its number and name." })]),
+      part("This Comfy: what is kept where", [
+        el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, (() => { const i = server("keep_words", el("input", { type: "checkbox" })); return el("label", { class: "tk", title: "Off: no prompt, storyboard or arm words are saved in runs, and runs already saved show without their words. Films keep their own words." }, i, el("span", { text: "Keep words in runs" })); })())),
+        prow("Runs folder", [text("runs_dir", "Paste a full folder path, or leave it empty for Comfy's output folder"), now("runs_path")], { cls: "fs-wrap" }),
+        prow("Cache folder", [text("cache_dir", "Paste a full folder path, or leave it empty for Comfy's user folder"), now("cache_path")], { cls: "fs-wrap", tip: "A new folder starts empty: what is cached now stays where it is, and those pieces render again." }),
+        prow("Rendered pieces", num("cache_gb", "GB"), { tip: `The oldest go first. 0 = off: every piece renders fresh. Starts at ${d.cache_gb}.` }),
+        prow("Masks", num("mask_cache_gb", "GB"), { tip: `The oldest go first. 0 = off. Starts at ${d.mask_cache_gb}.` }),
+        prow("Keep places", num("places_keep_days", "days"), { tip: `Unused ones go after that. 0 = only in their run folder. Starts at ${d.places_keep_days}.` }),
+        prow("In the cache now", el("div", { class: "fs-acts" }, held, cclear))]),
+      dlgFoot(null, el("button", { class: "go", text: "Done", onclick: closeDialog })));
+  }
+
   // ---------------------------------------------------------------- wiring
   // the toolset: asked the first time the page is opened in this browser, switched in the top bar
   function applyTools() {
     for (const b of document.querySelectorAll("#tools button")) b.classList.toggle("on", b.dataset.tools === (lay.tools || "full"));
     $("#bText").style.display = basic() ? "none" : ""; $("#aResults").style.display = basic() ? "none" : "";
   }
-  function setTools(v) { lay.tools = v; keepLay(); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
+  function setTools(v) { lay.tools = v; keepLay(); H3P.keep("sb.tools", v); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
   function askTools() {
     const pick = (v) => { closeDialog(); setTools(v); };
     const opt = (v, name, what) => el("button", { onclick: () => pick(v) }, el("b", { text: name }), el("span", { class: "dim", text: what }));
@@ -4696,6 +4863,7 @@ void main() {
   $("#aResults").onclick = () => window.open("/h3royale", "_blank");
   $("#bFinish").onclick = finishAll;
   $("#bExport").onclick = exportDialog;
+  $("#bSet").onclick = settingsDialog;
   $("#bStop").onclick = stopJob;
   $("#bQueue").onclick = queueDialog;
   watchQueue();
@@ -4808,15 +4976,18 @@ void main() {
     else if (e.key === " ") { e.preventDefault(); player.toggle(); }
     else if (!e.ctrlKey && !e.metaKey && !e.altKey && ({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]) { e.preventDefault(); foldPane(({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]); }
   });
-  window.addEventListener("beforeunload", () => { saveNow(); });
+  window.addEventListener("beforeunload", () => { saveNow(); noteView(true); });
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
+    await H3P.ready;   // the person's settings, kept in Comfy
+    if (H3P.has("sb.tools")) lay.tools = pref["sb.tools"]; else if (lay.tools) H3P.keep("sb.tools", lay.tools);   // picked in this browser before Comfy kept it
+    applyTools();
     readLib().then(() => { if (P) drawBin(); });
     const last = localStorage.getItem("h3sb.project");
     if (!(last && await openProject(last))) {
       const list = await listProjects().catch(() => []);
-      if (!(list.length && await openProject(list[0].id))) await newProject("");
+      if (!(list.length && await openProject(list[0].id))) await newProject();
     }
     if (!lay.tools && !$("#veil").classList.contains("open")) askTools();
   })();

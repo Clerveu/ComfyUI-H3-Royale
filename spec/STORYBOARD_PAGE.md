@@ -856,4 +856,14 @@ In this order:
   frame's width, each the frame the film shows where that picture starts (trim, speed, backwards and held frames
   included; a look's black and white; not its colours or LUT), read from the take's scrubbing copy and kept.
 
+- Settings (the owner, 12-20; built 12-20). A Settings window from the top bar: the person's own settings in Comfy's
+  own settings file (`H3Royale.*`, shared with the results page through `prefs.js`), so they follow them to any browser:
+  what a new film starts from (the last film's settings, the defaults or saved settings; no longer the last run's), its
+  language, first shot length, cut or bridge for a new shot, bridge joins (full), Roll's count, a ping when a render
+  finishes (tab mark, sound, both, a notification only where the browser allows it), volume and start muted (the player
+  gained both), time as seconds, frames or timecode, Reset layout; takes kept (space used, clear the unpicked, one film
+  or all); the export folder and name pattern; and the Comfy-wide rows the results page has. Each film reopens where
+  it was left (marker, selection, scroll); shy rows and Basic / Full moved into the same keeping. Panel sizes stay per
+  browser.
+
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.

@@ -11,14 +11,17 @@
     default_thumbs    ""       the thumbs a run starts with on the results page, separated by commas, four at most
     blind_new         false    runs started from now on open blind on the results page (blind_new_at: since when)
     told_cache        false    the first Run in Comfy has shown what is kept where, and it was acknowledged
+    export_dir        ""       where the storyboard page's Export saves; empty = <Comfy's output folder>/h3_storyboard
+    export_name       "{film}" the name of what Export saves or downloads: {film}, {date} and {time} are filled in
 """
 import json
 import os
+import re
 import time
 
 DEFAULTS = {"keep_words": True, "cache_dir": "", "cache_gb": 8, "mask_cache_gb": 4, "places_keep_days": 30,
             "told_cache": False, "runs_dir": "", "default_thumbs": "", "blind_new": False,
-            "blind_new_at": 0}
+            "blind_new_at": 0, "export_dir": "", "export_name": "{film}"}
 _state = {"at": 0.0, "cfg": None}
 
 
@@ -52,6 +55,10 @@ def load():
     return cfg
 
 
+def what(k):
+    return {"runs_dir": "runs folder", "export_dir": "export folder"}[k]
+
+
 def save(values):
     """Write the settings the results page sends; only known keys, each checked. -> the settings as now saved."""
     cur = dict(load())
@@ -66,15 +73,17 @@ def save(values):
                 cur["blind_new_at"] = time.time()
         elif k == "default_thumbs":
             v = ", ".join([x.strip() for x in str(v or "").split(",") if x.strip()][:4])
-        elif k == "runs_dir":
+        elif k == "export_name":
+            v = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', " ", str(v or "")).strip() or "{film}"
+        elif k in ("runs_dir", "export_dir"):
             v = str(v or "").strip()
             if v:
                 if not os.path.isabs(v):
-                    raise ValueError("The runs folder has to be a full path, such as D:\\h3_runs.")
+                    raise ValueError(f"The {what(k)} has to be a full path, such as D:\\h3_{k[:-4]}.")
                 try:
                     os.makedirs(v, exist_ok=True)
                 except OSError as e:
-                    raise ValueError(f"The runs folder can't be made there: {e.strerror or e}")
+                    raise ValueError(f"The {what(k)} can't be made there: {e.strerror or e}")
         elif k == "cache_dir":
             v = str(v or "").strip()
             if v:
@@ -128,6 +137,12 @@ def default_runs_dir():
 def runs_dir():
     """Where a new run's folder is made."""
     return str(load().get("runs_dir") or "").strip() or default_runs_dir()
+
+
+def export_dir():
+    """Where the storyboard page's Export saves."""
+    import folder_paths
+    return str(load().get("export_dir") or "").strip() or os.path.join(folder_paths.get_output_directory(), "h3_storyboard")
 
 
 def cache_dir(sub=""):

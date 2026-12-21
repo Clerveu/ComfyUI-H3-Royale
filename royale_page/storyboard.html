@@ -333,6 +333,7 @@
   #tlhint:hover { color:var(--text); }
   /* the viewer: play the film from its start */
   #view .cap .pp0 { height:22px; margin-top:2px; font-size:13px; }
+  #view .cap .vol { width:64px; flex:none; margin:0; } #view .cap .mutebtn { padding:0 6px; height:22px; margin-top:2px; min-width:0; font-size:12px; }
   /* the cards list */
   #bin .note.bnote { margin-top:14px; line-height:1.45; }
   /* the film's panel: the kit's rows, with room for the Royale box's longer names */
@@ -361,6 +362,7 @@
   .toolpick > button { display:flex; flex-direction:column; align-items:flex-start; gap:3px; padding:12px 14px; text-align:left; }
   .toolpick > button b { font-size:14px; } .toolpick > button .dim { font-size:12px; }
   #dlg:has(> .toolpick) { width:min(440px, 92vw); }
+  #dlg:has(> .setwin) { width:min(600px, 92vw); } #dlg:has(> .setwin) { --lw:160px; } #dlg:has(> .setwin) .pc input[type=text] { width:100%; }
   #dlg:has(> .plist), #dlg:has(> .qlist) { width:min(560px, 92vw); }
   .plist .it .ib { opacity:0; transition:opacity .12s; } .plist .it:hover .ib, .plist .it .ib:focus-visible { opacity:1; }
   .dlg > .sec:first-of-type { margin-top:4px; }
@@ -531,6 +533,7 @@
     <button id="bText" class="tgap" title="This film as storyboard text">Text</button>
     <button id="aResults" title="The results page, in a new tab">Results</button>
     <span class="seg tgap" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
+    <button id="bSet" title="Settings: how new films start, rendering, playback, what is kept where">Settings</button>
   </div>
   <div id="binp" class="pane"><div class="phead"><b>Cards</b><span class="tabs"><button data-tab="film">In this film</button><button data-tab="lib">Library</button></span><span style="flex:1"></span><button class="fold" id="foldBin" title="Hide the cards (C)">&lsaquo;</button></div>
     <div id="bin"></div><div class="split v" id="spBin" title="Drag to resize. Double-click: its own size"></div></div>
@@ -553,6 +556,7 @@
 <div class="veil" id="veil"><div class="dlg" id="dlg"></div></div>
 <div class="veil" id="veil2" style="z-index:30"><div class="dlg" id="dlg2" style="width:min(460px, 92vw)"></div></div>
 <input type="file" id="file" accept="image/*" multiple style="display:none">
+<script src="/h3royale/page/prefs.js"></script>
 <script src="/h3royale/page/sb.js"></script>
 </body>
 </html>
