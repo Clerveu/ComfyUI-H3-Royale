@@ -529,7 +529,9 @@ Things the page will need that are not being worked on now. Added to as they com
                             (idea pile): polish after the fact, not needed for the beta (the owner, 12-20)
 6  the page's polish        the screen's physical setup: clips, bars and boxes and how they are moved and handled, made
                             standard here first; with it, order or time once a song or reference video is on the timeline (11.5).
-                            Holistic: done once everything that will be on the page is known (the owner, 12-19)
+                            Holistic: done once everything that will be on the page is known (the owner, 12-19).
+                            Done 12-20 (the owner), open to further polish: Basic and Full, the panels ordered and formatted,
+                            what a clip is sent, pictures on the timeline, Settings. Order or time (11.5) not built
 last  the music video page  rebuilt around this one, only after 6 (the owner, 12-17: stretch polish at the very end; it should
                             never have sat in step 3). Its copied-song wording waits on the audit
 ```
@@ -763,7 +765,7 @@ In this order:
 - Per-shot overrides of the film's settings: steps, sampler, shifts, LoRA strengths, for the one shot that needs them. Built 12-18.
 - A picture as a shot's first or last frame, straight from the shot's panel. Built 12-17: Pictures on frames, any frame.
 - Pictures already on the machine: choose from Comfy's input and output folders, not only upload; send a finished frame of one shot to a card or to the next shot's first frame. Built 12-17 (sounds and videos too).
-- Draft then finish: work small and fast, then one button to run the upscale pass over the takes that were picked.
+- Draft then finish: work small and fast, then one button to run the upscale pass over the takes that were picked. Built 12-19: Finish.
 - Getting the film out: save or download the finished file under the film's name, and each clip's take as its own file. Built 12-17: Export (output/h3_storyboard/<film>).
 - The way back into the graph: open a shot or the film as a workflow in Comfy, for anyone who wants to wire something the page doesn't offer. Built 12-19 as a take's link to its run.
 - The queue: see what is waiting in Comfy, and cancel only this film's job. Built 12-17.
@@ -866,4 +868,4 @@ In this order:
   it was left (marker, selection, scroll); shy rows and Basic / Full moved into the same keeping. Panel sizes stay per
   browser.
 
-- A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it.
+- A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it. Built 12-19: "Make the shots it is on black and white" on a look card.
