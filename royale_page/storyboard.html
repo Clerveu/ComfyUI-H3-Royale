@@ -501,6 +501,42 @@
   #rowdrop { position:fixed; height:2px; background:var(--b); z-index:50; pointer-events:none; }
   .bar .h { position:absolute; top:0; bottom:0; width:7px; cursor:ew-resize; background:#0003; } .bar .h.l { left:0; } .bar .h.r { right:0; }
   /* a video that runs along its bar: the stretch it uses, what is past its end, and its from / to handles */
+  /* ---- music videos: the song's lane, the lyrics, the wizard */
+  .lane.song .rowl.songrow { height:56px; cursor:pointer; touch-action:none; }
+  #tlhead .lane.song .rowl.songrow { cursor:default; align-items:flex-start; padding-top:3px; } #tlhead .lane.song .ln .nm { cursor:default; }
+  .songrow .wave { position:absolute; top:0; height:34px; opacity:.9; pointer-events:none; } .songrow .wave.past { opacity:.55; }
+  .songrow .ly { position:absolute; top:37px; height:17px; line-height:17px; padding:0 4px; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); border-left:2px solid var(--b);
+    background:#6cb6ff14; border-radius:0 3px 3px 0; cursor:grab; user-select:none; touch-action:none; transition:background .12s; }
+  .songrow .ly:hover { background:#6cb6ff30; } .songrow .ly.past { color:var(--dim); border-left-color:var(--dim); background:none; }
+  .songrow .ly.now { background:var(--b); color:#0b0d10; } .songrow .ly.drag { cursor:grabbing; background:#6cb6ff55; z-index:2; }
+  .songrow .songnote { position:absolute; left:8px; top:9px; font-size:11px; color:var(--dim); }
+  .songrow .songmore, .songrow .songadd { position:absolute; top:6px; height:22px; font-size:11px; padding:0 8px; z-index:1; } .songrow .songadd { left:8px; }
+  .blk.late { border-left:3px solid var(--play); } .blk .latemark { position:absolute; left:0; top:0; bottom:0; width:9px; cursor:help; }
+  .blk.gapb { background:repeating-linear-gradient(135deg, #ffffff08 0 8px, transparent 8px 16px); border-style:dashed; }
+  .blk .gapacts { position:absolute; left:7px; bottom:5px; display:flex; gap:4px; } .blk .gapacts button { height:20px; font-size:11px; padding:0 7px; }
+  .lyrtop { gap:6px; } .lyr { margin-top:6px; }
+  .lyr .l { display:flex; align-items:center; gap:4px; padding:1px 4px 1px 6px; border-left:2px solid transparent; border-radius:0 4px 4px 0; cursor:pointer; transition:background .12s; }
+  .lyr .l:hover { background:#ffffff0c; } .lyr .l.now { border-left-color:var(--b); background:#6cb6ff1f; }
+  .lyr .l .t { flex:none; width:44px; font-size:10.5px; color:var(--dim); font-variant-numeric:tabular-nums; }
+  .lyr .l.now .t { color:var(--b); }
+  .lyr .l .lw { flex:1; min-width:0; height:22px; padding:0 4px; font-size:12px; background:transparent; border-color:transparent; } .lyr .l .lw:hover { border-color:var(--line); } .lyr .l .lw:focus { background:var(--bg); border-color:var(--accent); }
+  .lyr .l .lwho { flex:none; max-width:64px; height:20px; font-size:10.5px; padding:0 2px; }
+  .lyr .l { position:relative; } .lyr .l .ib { display:none; flex:none; width:20px; height:20px; } .lyr .l:hover .ib, .lyr .l:focus-within .ib { display:inline-flex; }
+  .lyrfoot { margin-top:8px; } .pr.timing .pc { gap:4px; } .timing .pv { min-width:54px; text-align:center; font-size:11.5px; font-variant-numeric:tabular-nums; }
+  .lyrtime { gap:4px; align-items:center; margin-top:8px; padding:0 2px 0 6px; } .lyrtime button { height:22px; padding:0 7px; font-size:11px; }
+  .lyfind { margin-top:6px; } .lyfind input { flex:1; min-width:0; } .lyfind select { width:100%; margin-top:6px; } .lyfind .note { margin-top:5px; min-height:16px; }
+  .sungl { display:flex; gap:6px; font-size:12px; line-height:1.4; padding:1px 0; } .sungl b { flex:none; font-weight:600; } .sungl.off { color:var(--dim); } .sungl.off span { text-decoration:line-through; }
+  .mvmark { color:var(--b); margin-right:6px; }
+  .wiz .wizsteps { display:flex; gap:4px; margin:2px 0 14px; } .wiz .wizsteps button { flex:1; display:flex; align-items:center; gap:6px; height:30px; padding:0 8px; font-size:12px; color:var(--dim); background:transparent; white-space:nowrap; overflow:hidden; }
+  .wiz .wizsteps button i { flex:none; width:18px; height:18px; line-height:18px; border-radius:50%; text-align:center; font-style:normal; font-size:11px; background:var(--line); color:var(--text); transition:background .15s; }
+  .wiz .wizsteps button.on { color:var(--text); border-color:var(--accent); } .wiz .wizsteps button.on i { background:var(--accent); color:#fff; } .wiz .wizsteps button.done i { background:#4f8dff55; }
+  .wiz .wizbody { min-height:300px; max-height:60vh; overflow:auto; padding-right:4px; }
+  .wizfile { gap:8px; align-items:center; font-size:12.5px; } .wizfile .grow { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .wrow { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); }
+  .wrow .wpic { flex:none; display:flex; gap:4px; } .wrow .wth { width:64px; height:64px; object-fit:cover; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:10.5px; color:var(--dim); background:var(--bg); }
+  .wrow .wpic .add { width:84px; height:64px; font-size:11px; padding:4px 4px 22px; } .wrow .wpic .wth + .add { width:30px; } .wrow .wpic .wth + .add > span { font-size:16px; } .wrow .wpic .wth + .add .fb { display:none; }
+  .wrow .wbody { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; } .wrow .wnm { width:130px; font-weight:600; } .wrow .wside { margin:0; }
+  .pr.lens .pc { gap:6px; align-items:center; } .pr.lens input { width:64px; } .pr.lens input.clk { width:72px; }
   .lane .rowl.run { height:32px; } .lane .rowl .bar.run { height:30px; line-height:18px; } .bar.run .h { bottom:10px; }
   .vstrip { position:absolute; left:0; right:0; bottom:2px; height:8px; }
   .vuse { position:absolute; left:0; top:0; bottom:0; background:#0b0d10aa; border-radius:2px; }
@@ -545,7 +581,7 @@
     <span class="seg tgap" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
     <button id="bSet" title="Settings: how new films start, rendering, playback, what is kept where">Settings</button>
   </div>
-  <div id="binp" class="pane"><div class="phead"><b>Cards</b><span class="tabs"><button data-tab="film">In this film</button><button data-tab="lib">Library</button></span><span style="flex:1"></span><button class="fold" id="foldBin" title="Hide the cards (C)">&lsaquo;</button></div>
+  <div id="binp" class="pane"><div class="phead"><b>Cards</b><span class="tabs"><button data-tab="film">In this film</button><button data-tab="lib">Library</button><button data-tab="lyr" style="display:none">Lyrics</button></span><span style="flex:1"></span><button class="fold" id="foldBin" title="Hide the cards (C)">&lsaquo;</button></div>
     <div id="bin"></div><div class="split v" id="spBin" title="Drag to resize. Double-click: its own size"></div></div>
   <div id="view"></div>
   <div id="inspp" class="pane"><div class="phead"><button class="fold" id="foldInsp" title="Hide the details (D)">&rsaquo;</button><b>Details</b><button class="tofilm" id="toFilm" title="Show the film's own settings here (Esc)">Film</button></div>
@@ -553,7 +589,7 @@
   <div id="tl">
     <div class="split h" id="spTl" title="Drag to resize. Double-click: as tall as it needs"></div>
     <div id="tlbar"><button class="fold" id="foldTl" title="Hide the timeline (T)">&#9662;</button><b class="sm">Timeline</b><span class="dim sm" id="tlinfo"></span><span style="flex:1"></span>
-      <button class="sm" id="tlhint" title="Wheel: zoom&#10;Drag a shot: move it (Alt: a copy); onto a blank shot's middle: in its place&#10;Ctrl+click: one more shot; Shift+click: every shot from the last clicked&#10;Shift or Ctrl and drag on empty timeline: select the shots in a box&#10;Ctrl+A: every shot&#10;Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste after the selected shot&#10;Drag a shot's right edge: its length&#10;Drag a card onto a shot: put it there&#10;Delete: remove what is selected (beside a bridge, or in time with a song or video, a shot leaves a blank shot; Delete on that closes the gap)&#10;Ctrl+Z: undo; Ctrl+Shift+Z or Ctrl+Y: redo&#10;Space: play&#10;C, D, T: fold the cards, the details, the timeline">?</button>
+      <button class="sm" id="tlhint" title="Wheel: zoom&#10;Drag a shot: move it (Alt: a copy); onto a blank shot's middle: in its place&#10;Ctrl+click: one more shot; Shift+click: every shot from the last clicked&#10;Shift or Ctrl and drag on empty timeline: select the shots in a box&#10;Ctrl+A: every shot&#10;Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste after the selected shot&#10;Song lane (a music video): click or drag for the marker; drag a lyric line to where it is sung&#10;Drag a shot's right edge: its length&#10;Drag a card onto a shot: put it there&#10;Delete: remove what is selected (beside a bridge, or in time with a song or video, a shot leaves a blank shot; Delete on that closes the gap)&#10;Ctrl+Z: undo; Ctrl+Shift+Z or Ctrl+Y: redo&#10;Space: play&#10;C, D, T: fold the cards, the details, the timeline">?</button>
       <button class="sm" id="bShy" title="Hide the rows marked shy with their eye">Hide shy rows</button></div>
     <div id="tlscroll"><div id="tlrow"><div id="tlhead"></div><div id="tlin">
       <div id="ruler"></div>
@@ -567,6 +603,7 @@
 <div class="veil" id="veil2" style="z-index:30"><div class="dlg" id="dlg2" style="width:min(460px, 92vw)"></div></div>
 <input type="file" id="file" accept="image/*" multiple style="display:none">
 <script src="/h3royale/page/prefs.js"></script>
+<script src="/h3royale/page/song_core.js"></script>
 <script src="/h3royale/page/sb.js"></script>
 </body>
 </html>

@@ -533,7 +533,8 @@ Things the page will need that are not being worked on now. Added to as they com
                             Done 12-20 (the owner), open to further polish: Basic and Full, the panels ordered and formatted,
                             what a clip is sent, pictures on the timeline, Settings. Order or time (11.5) built 12-20 with moving and copying shots
 last  the music video page  rebuilt around this one, only after 6 (the owner, 12-17: stretch polish at the very end; it should
-                            never have sat in step 3). Its copied-song wording waits on the audit
+                            never have sat in step 3). Built 12-20 as a mode of this page (below, "Music videos, as built");
+                            the old page stays until the owner has used the mode
 ```
 
 **Stage 4, the engine half, as built (12-18).** Each item: what was built, and any call made that the owner would see.
@@ -867,5 +868,47 @@ In this order:
   or all); the export folder and name pattern; and the Comfy-wide rows the results page has. Each film reopens where
   it was left (marker, selection, scroll); shy rows and Basic / Full moved into the same keeping. Panel sizes stay per
   browser.
+
+- RefMods on cards, as built (the owner, 12-20). A RefMod (a saved, encoded look, voice or both from the Fantastic H3
+  Prompt Builder pack's library) is a third source wherever a card takes a picture, a video or a sound: a character's,
+  place's or thing's pictures, a character's voice, a picture card, a sound card, a video card. A tile with its name on
+  the card; Look strength and Voice strength (0.05 to 2, tier 2). Not a file: no crop, part, frame or exact framing,
+  and a sound or video card that is one offers only "a reference" / "my own words" on its bars. Text: `refmod: name,
+  look 0.8, voice 1` under the card. The engine's one change: a card's RefMod is handed to the pieces that card is on
+  (the look where it is seen, the voice where the person speaks, never under a copied recording) and to no other, its
+  tag numbered after the piece's own media, the card's lines written as with a picture, a video or a sample; a stack
+  whose RefMods are all on cards leaves every other piece as it was, cache name included. It counts in H3's 9 pictures,
+  3 videos and 3 sounds, and a change that would go past them is taken back with the reason. The page wires one stack
+  of the film's RefMods into each run. Not built: RefMod strength in Compare (a card's strength is the card's, and
+  Compare changes one clip's own values). Tested 12-20 on the owner's Comfy: headless in Basic and Full (picking, the
+  tile, strengths, the text out and back, what each clip is handed, the bars' choices, the count limit); rendered,
+  two 1.6 s shots with the test subject's RefMod on shot 1: it read `<Picture 1>` there and nothing on shot 2, and
+  after a strength change shot 1 rendered again and shot 2 came from the cache.
+
+- Music videos, as built (the owner, 12-20). A mode of this page: a film is one once a sound card's bar is "the
+  recording is the sound" (Films: New music video; the list marks them). The song's facts are the film's (`P.song`:
+  artist, title, lyric lines with their times and singers, their offset, the version looked up); its waveform and
+  beats are read in the browser (`song_core.js`, copied from the old page's `mv_core.js`, which is untouched). The
+  wizard (the song, who is in it, where and the look, the shots; every step skippable; opened again from the film's
+  panel or beside Song on the timeline) makes ordinary cards and shots: characters over the whole film, places taking
+  turns a few shots each, the look over it all, shots at one of three paces (Full: the lengths) joined by bridges or
+  cuts, the next shot landing about half a second ahead of a sung line. The Song lane under the shots: waveform,
+  beats, each lyric line where it is sung (clicked for the marker, dragged for its time), the song past the last shot
+  with Add shots to cover it. The Lyrics tab: every line, the one sung lit and in view while the film plays, a click
+  to go there, words typed in place, its time set to the marker, an .lrc pasted or dropped, plain lines pasted as new
+  words on the timed lines. A clip under the song shows the lines sung in it and is sent them through its words as a
+  sung line typed by hand would be (the page's wording, unchanged), for the line's singer or the first of the song's
+  singers who is on the clip; Sung by changes it for one clip; no one singing gets the mouths-closed sentence. Calls
+  made: a line has one singer (the page has no wording for two singing one line together); a line's words are spread
+  evenly to the next line, 8 s at most, as the old page did; Auto timeline over part of the film lands the shots after
+  it as near to where they were as H3's lengths allow and says by how much (they rarely add up exactly, as with a blank
+  shot); an edge dragged still moves what follows, as on any film. A clip starting on a sung line or up to 0.75 s into
+  one has a red edge and a note. An empty stretch (a blank shot in time) has Fill it and Close it, and rendering
+  waits while one is open. Playing an unrendered stretch plays the song. Tested 12-20 on the owner's Comfy, headless,
+  Basic and Full, with a click track and made-up lines: the wizard end to end, the lyrics following playback and
+  jumping on a click, a line edited and dragged, a shot deleted then filled and closed, Add shots to cover it, Auto
+  timeline over two shots and its undo, the red edge, what a shot is sent; the lrclib lookup once. Rendered: one 1.6 s
+  shot under the song; the take's loudness over time matched the song's (0.996). Not rendered: a sung line judged by
+  eye, a whole film, several singers, a bridge under the song.
 
 - A black and white mode (the owner, 12-16, from the audit): H3 asked for black and white gives a desaturated picture; the take is re-encoded to true black and white after rendering, on any shots that ask for it. Built 12-19: "Make the shots it is on black and white" on a look card.
