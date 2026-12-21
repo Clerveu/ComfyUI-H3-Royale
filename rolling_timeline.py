@@ -1688,14 +1688,29 @@ def _fp(*parts):
 _IDS = globals().get("_IDS") or {}   # big tensors' fingerprints, kept across the reload each queue does
 
 
+def _sums(t):
+    """A big tensor by what is in it, without hashing all of it: for each frame its sum, and its sum weighted by
+    place, so a frame painted on or moved gives other numbers. Rounded, so the order the sums are taken in doesn't show."""
+    x = t.detach()
+    x = x.reshape(x.shape[0], -1) if x.dim() > 1 else x.reshape(1, -1)
+    w = (torch.arange(x.shape[1], device=x.device, dtype=torch.float64) % 8191 + 1) / 8192
+    out = []
+    for f in x:
+        d = f.to(torch.float64)
+        out.append((float(f"{float(d.sum()):.10g}"), float(f"{float(torch.dot(d, w)):.10g}")))
+    return (tuple(t.shape), str(t.dtype), tuple(out))
+
+
 def _tensor_id(t):
     import hashlib
     if getattr(t, "file_id", None):  # a video picked on the Royale box: its file and stretch, not every frame read
         return t.file_id
     key = None
-    if t.numel() > 20_000_000:   # a long or large video: hashed once, then known by where it sits and a sample of it
-        flat = t.detach().reshape(-1)
-        key = (id(t), tuple(t.shape), t.data_ptr(), float(flat[::max(1, flat.numel() // 4096)].double().sum()))
+    if t.numel() > 20_000_000:   # a long or large video or mask: hashed once, then known by every frame's sums
+        # (it was known by where it sat in memory and 4096 samples of it: a stretch read again sits somewhere
+        # else, so it was hashed again every time, and a mask repainted on a few frames, landing where the old
+        # one had been, would have passed for the old one)
+        key = _sums(t)
         if key in _IDS:
             return _IDS[key]
     h = hashlib.sha1(str(tuple(t.shape)).encode())
