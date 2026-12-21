@@ -134,8 +134,9 @@
   let lastL = null;                   // the timeline as last drawn (layout)
   let panel = null;                   // the Royale box's own list of settings
 
-  const sref = (sh) => "s:" + sh.id, jref = (sh) => "j:" + sh.id;
-  const shotOf = (ref) => P.shots.find((s) => s.id === ref.slice(2));
+  // a join has an id of its own (a film's first joins took their shot's), so its takes go with it when shots move
+  const sref = (sh) => "s:" + sh.id, jref = (sh) => "j:" + ((sh.join && sh.join.id) || sh.id);
+  const shotOf = (ref) => { const k = ref.slice(2); return ref[0] === "j" ? P.shots.find((s) => ((s.join && s.join.id) || s.id) === k) : P.shots.find((s) => s.id === k); };
   const blockOf = (ref) => { const s = shotOf(ref); return !s ? null : ref[0] === "s" ? s : s.join; };
   const takesOf = (ref) => P.takes[ref] || (P.takes[ref] = []);
   const picked = (ref) => takesOf(ref).find((t) => t.id === P.picks[ref]) || null;
@@ -146,7 +147,7 @@
   // after (armOut): those are the shots' own frames, made from their words, and they are on the shots' blocks. What the
   // flow draws itself is its block: the end of the shot before drawn again (redraw), then its own frames. So a shot before
   // a flow renders its length and the redraw; a flow renders its length and both holds.
-  const newJoin = () => { const h = (P && P.flowHold) || 5, d = h === 22 ? 17 : 0, j = { kind: "flow", text: "", seed: newSeed(), hin: h, hout: h, drop: d, ends: "both", len: 63 + d }; j.frames = nearestLen(h + j.len + h); return j; };   // P.flowHold: the film's own 5 or 22
+  const newJoin = () => { const h = (P && P.flowHold) || 5, d = h === 22 ? 17 : 0, j = { id: uid(), kind: "flow", text: "", seed: newSeed(), hin: h, hout: h, drop: d, ends: "both", len: 63 + d }; j.frames = nearestLen(h + j.len + h); return j; };   // P.flowHold: the film's own 5 or 22
   const KEYF = () => !!P && P.settings.bridge_method === "keyframe";   // keyframe flows hold 5 of each shot and redraw nothing
   const armIn = (j) => (j.ends === "end" ? 0 : KEYF() ? 5 : +j.hin);
   const redraw = (j) => (j.ends === "end" || KEYF() ? 0 : +j.drop || 0);
@@ -249,9 +250,9 @@
     await replanNow(); const had = plan.error, before = faults();
     edit(fn);
     const fresh = [...faults()].filter((k) => !before.has(k));
-    if (fresh.length) { undoOne(); say("Not done: " + faultWords(fresh[0]), true); return; }
+    if (fresh.length) { undoOne(true); say("Not done: " + faultWords(fresh[0]), true); return; }
     await replanNow();
-    if (plan.error && !had) { const why = plan.error; undoOne(); say("Not done: " + why, true); }
+    if (plan.error && !had) { const why = plan.error; undoOne(true); say("Not done: " + why, true); }
   }
   function faultWords(k) {   // why a change was taken back, from the key faults() gives it
     const t = k.split(":")[0];
@@ -998,7 +999,10 @@
     try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(P) }); }
     catch (e) { say("Couldn't save this film: " + e.message, true); }
   }
-  const snap = () => { undo.push(JSON.stringify({ ...P, takes: null, picks: null, film: null })); if (undo.length > 100) undo.shift(); };
+  // undo and redo: the film as it was, without its takes (a render that lands meanwhile is never undone)
+  const frozen = () => JSON.stringify({ ...P, takes: null, picks: null, film: null });
+  let redo = [], redoWas = [];
+  const snap = () => { undo.push(frozen()); if (undo.length > 100) undo.shift(); redoWas = redo; redo = []; };
   function edit(fn) { snap(); fn(); tidy(); changed(); draw(); }
   function changed() { save(); replan(); if (sel.type === "lib") libSoon(); }
   let libTimer = 0, libKey = null;
@@ -1010,9 +1014,18 @@
     try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); }
     drawBin();
   }
-  function undoOne() {
+  function undoOne(drop) {   // drop: an edit taken back because a run would refuse it, as if never made
     if (!undo.length) return;
+    if (drop) redo = redoWas; else redo.push(frozen());
     const was = JSON.parse(undo.pop());
+    P = Object.assign(was, { takes: P.takes, picks: P.picks, film: P.film });
+    sel = { type: null, ids: [] };
+    changed(); draw();
+  }
+  function redoOne() {
+    if (!redo.length) return;
+    undo.push(frozen());
+    const was = JSON.parse(redo.pop());
     P = Object.assign(was, { takes: P.takes, picks: P.picks, film: P.film });
     sel = { type: null, ids: [] };
     changed(); draw();
@@ -1024,7 +1037,7 @@
     }
     for (const l of P.cards) if (isLora(l) && l.follows && !cardOf(l.follows)) l.follows = null;
     P.uses = P.uses.filter((u) => { const c = cardOf(u.card); return !(c && isLora(c) && c.follows); });
-    P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); if (s.join.drop == null) s.join.drop = +s.join.hin === 22 ? 17 : 0; });
+    P.shots.forEach((s) => { if (!s.join) s.join = newJoin(); if (!s.join.id) s.join.id = s.id; if (s.join.drop == null) s.join.drop = +s.join.hin === 22 ? 17 : 0; });
     // a block's own strength for a LoRA that is no longer on it goes: it would put the LoRA back on
     for (const s of P.shots) for (const [b, ref] of [[s, sref(s)], [s.join, jref(s)]]) if (b && b.own && (b.own.loras || b.own.lfile || b.own.lside)) {
       const ls = lorasOn(ref); for (const k of ["loras", "lfile", "lside"]) for (const f of Object.keys(b.own[k] || {})) if (!ls.has(f)) delete b.own[k][f];
@@ -1054,7 +1067,7 @@
       // a film from before joins could hold cards: a bar that ended on a shot also covered the flow after it
       if (!String(u.a).includes(":")) u.a = "s:" + u.a;
       if (!String(u.b).includes(":")) { const sh = P.shots.find((x) => x.id === u.b); u.b = sh && pos.has(jref(sh)) && sh.join.kind === "flow" ? jref(sh) : "s:" + u.b; }
-      for (const k of ["a", "b"]) if (!pos.has(u[k]) && u[k][0] === "j" && has(u[k].slice(2))) u[k] = "s:" + u[k].slice(2);   // the last shot has no join after it
+      for (const k of ["a", "b"]) if (!pos.has(u[k]) && u[k][0] === "j" && shotOf(u[k])) u[k] = sref(shotOf(u[k]));   // the last shot has no join after it
     }
     P.uses = P.uses.filter((u) => cardOf(u.card) && pos.has(u.a) && pos.has(u.b));
     for (const u of P.uses) {
@@ -1405,7 +1418,7 @@
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
           j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
         if (view !== "words" && j.kind === "flow") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", "v-" + view); if (view === "pics") $(".t", b).textContent = secs(onScreen(it.kind === "shot" ? it.sh : it.sh.join)); } }
-        b.onclick = (e) => select("join", it.ref, e.shiftKey);
+        b.onclick = (e) => select("join", it.ref, e.shiftKey || e.ctrlKey || e.metaKey);
         if (j.kind === "cut" && P.shots[it.i + 1]) cutPointer(b, it);
         if (j.kind === "flow") {   // a card can go on a flow by itself: someone who arrives or leaves during it
           for (const p of j.pins || []) b.append(pinMark(p, it, b));
@@ -2008,14 +2021,10 @@
       };
       b.onpointerup = (u) => {
         b.onpointermove = b.onpointerup = null; b.classList.remove("moving"); $("#dropmark").style.display = "none";
-        if (!moved) { select("shot", it.ref, u.shiftKey); return; }
+        if (!moved) { pickShot(it.ref, u); return; }
         const ids = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
-        const moving = P.shots.filter((s) => ids.includes(s.id));
-        const before = P.shots.slice(0, target).filter((s) => !ids.includes(s.id)).length;
-        const rest = P.shots.filter((s) => !ids.includes(s.id));
-        const next = [...rest.slice(0, before), ...moving, ...rest.slice(before)];
-        if (next.every((s, k) => s === P.shots[k]) || !fits(() => { P.shots = next; })) { drawTimeline(); return; }
-        edit(() => { P.shots = next; });
+        if (e.altKey || u.altKey) { const c = clipOfShots(ids); if (c) pasteClip(c, target); return; }   // Alt: a copy there
+        moveShots(ids, target);
       };
     };
   }
@@ -2247,21 +2256,195 @@
     const u = sel.type === "use" ? P.uses.find((x) => x.id === id) : null, g = u ? prog.find((x) => x.ref === u.a) : prog.find(on);
     if (g) player.seek(g.at);
   }
+  // ---- shots moved, copied, pasted and deleted, as in a video editor. Cards go with the shots they are on; a sound that
+  // runs along the film stays on the shot it starts on, over as much of the film as before. A run of shots leaving from
+  // beside a bridge leaves a blank shot of its length, holding the bridges; with cuts on both sides the film closes up.
+  // Shots land with cuts on both sides on a cut; on a bridge, it leads into the first and a new bridge leaves the last
+  // (at the film's start or end, as a new shot joins). Where a run would refuse a bridge so made, it is a cut
+  const isBlank = (s) => !(s.text || "").trim() && !(s.pins || []).length && s.prompt == null && !takesOf(sref(s)).length;
+  const blockList = () => { const m = posMap(); return [...m].sort((x, y) => x[1] - y[1]).map(([r]) => r); };
+  function barsBefore() {   // each bar: the blocks it covers; one that runs along, where it starts and for how long
+    const order = blockList(), pos = posMap(), at = startsAt();
+    return P.uses.map((u) => ({ u, a0: u.a, b0: u.b, cover: new Set(order.filter((r) => pos.get(r) >= pos.get(u.a) && pos.get(r) <= pos.get(u.b))),
+      run: timed(u) ? at.get(u.b) + blockLen(u.b) - at.get(u.a) : 0, f0: at.get(u.a) }));
+  }
+  function barsAfter(was, extra, fresh) {   // the bars again, from what each covered; extra(entry, cover) adds blocks; fresh: new joins
+    const order = blockList(), pos = posMap(), at = startsAt(), out = [];
+    const isCut = (r) => r[0] === "j" && blockOf(r).kind === "cut";
+    for (const w of was) {
+      const u = w.u;
+      if (w.run) {   // runs along: from the shot it started on, or what now starts where it did
+        const a = pos.has(w.a0) ? w.a0 : order.find((r) => !isCut(r) && at.get(r) + blockLen(r) > w.f0);
+        if (!a) continue;
+        let b = a; const end = at.get(a) + w.run;
+        for (let k = order.indexOf(a) + 1; k < order.length; k++) { const r = order[k]; if (isCut(r)) continue; if (at.get(r) + blockLen(r) <= end) b = r; else break; }
+        u.a = a; u.b = b; out.push(u); continue;
+      }
+      const C = new Set([...w.cover].filter((r) => pos.has(r)));
+      if (extra) extra(w, C);
+      if (fresh) for (const r of fresh) { const k = order.indexOf(r); if (k > 0 && C.has(order[k - 1]) && C.has(order[k + 1])) C.add(r); }
+      const runs = []; let cur = null;
+      order.forEach((r, k) => {
+        if (isCut(r)) { if (cur && !C.has(order[k + 1])) { runs.push(cur); cur = null; } return; }
+        if (C.has(r)) { if (cur) cur.b = r; else cur = { a: r, b: r }; } else if (cur) { runs.push(cur); cur = null; }
+      });
+      if (cur) runs.push(cur);
+      runs.forEach((x, k) => { const v = k ? Object.assign(JSON.parse(JSON.stringify(u)), { id: uid() }) : u; v.a = x.a; v.b = x.b; out.push(v); });
+    }
+    P.uses = out;
+  }
+  function runsOf(ids) {   // the shots with these ids, in film order, in unbroken runs
+    const out = []; let cur = null;
+    P.shots.forEach((s, k) => { if (!ids.includes(s.id)) return; if (cur && cur.k + cur.list.length === k) cur.list.push(s); else out.push(cur = { k, list: [s] }); });
+    return out.map((r) => r.list);
+  }
+  const spanOf = (run) => run.reduce((f, s, k) => f + onScreen(s) + (k < run.length - 1 && s.join.kind === "flow" ? onScreen(s.join) : 0), 0);
+  function takeOut(ids, close) {   // close: the film closes up whatever is beside them (a blank shot deleted)
+    const blanks = [], edges = [];
+    for (const run of runsOf(ids)) {
+      const n = P.shots.length, k = P.shots.indexOf(run[0]), z = P.shots.indexOf(run[run.length - 1]), last = run[run.length - 1];
+      const inJ = k > 0 ? P.shots[k - 1].join : z < n - 1 && P.loop ? loopJoin() : null;
+      const into = !!inJ && inJ.kind === "flow", out = hasJoin(z) && last.join.kind === "flow" && !(z === n - 1 && k === 0);
+      if (close || !(into || out)) { P.shots = P.shots.filter((s) => !run.includes(s)); if (into) edges.push(inJ); continue; }
+      const N = newShot(), j = last.join, ld = j.kind === "flow" && out ? redraw(j) : 0;
+      N.join = j; last.join = newJoin(); last.join.kind = "cut";
+      N.len = Math.max(1, nearestLen(spanOf(run) + ld) - ld);
+      P.shots.splice(k, run.length, N);
+      blanks.push({ N, first: sref(run[0]), last: sref(last) });
+    }
+    return { blanks, edges };
+  }
+  function putIn(runs, t) {   // runs of shots into the film before P.shots[t]; the bridges this makes
+    const n = P.shots.length, C = t > 0 ? P.shots[t - 1] : null, spot = C && hasJoin(t - 1) ? C.join : !C && P.loop && n ? loopJoin() : null;
+    const flowy = spot ? spot.kind === "flow" : pref["sb.join"] !== "cut";
+    if (C && !spot) C.join.kind = flowy ? "flow" : "cut";   // after the last shot
+    const edges = spot && flowy ? [spot] : C && !spot && flowy ? [C.join] : [];
+    for (const run of runs) { const l = run[run.length - 1]; l.join = newJoin(); if (!flowy) l.join.kind = "cut"; else edges.push(l.join); }
+    P.shots.splice(t, 0, ...runs.flat());
+    const f = runs[0][0]; if (!C || flowy) f.dis = null;   // a dissolve goes on a cut
+    return edges;
+  }
+  function settle(before, edges, redoBars) {   // bridges a run would refuse are cuts
+    derive(); redoBars();
+    if ([...faults()].some((k) => !before.has(k)) && edges.length) { for (const j of edges) j.kind = "cut"; derive(); redoBars(); }
+  }
+  const across = (pos0, blanks) => (w, C) => { for (const b of blanks) if (pos0.get(w.a0) < pos0.get(b.first) && pos0.get(w.b0) > pos0.get(b.last)) C.add(sref(b.N)); };
+  function moveShots(ids, target) {   // to the gap before P.shots[target]
+    const anchor = P.shots.slice(0, target).filter((s) => !ids.includes(s.id)).pop() || null;
+    const rest = P.shots.filter((s) => !ids.includes(s.id)), k = anchor ? rest.indexOf(anchor) + 1 : 0;
+    const next = [...rest.slice(0, k), ...P.shots.filter((s) => ids.includes(s.id)), ...rest.slice(k)];
+    if (next.every((s, i) => s === P.shots[i])) { drawTimeline(); return; }
+    guarded(() => {
+      const before = faults(), was = barsBefore(), pos0 = posMap(), runs = runsOf(ids);
+      const { blanks, edges: e0 } = takeOut(ids, false);
+      const edges = e0.concat(putIn(runs, anchor ? P.shots.indexOf(anchor) + 1 : 0));
+      settle(before, edges, () => barsAfter(was, across(pos0, blanks), edges.map((j) => "j:" + j.id)));
+    });
+  }
+  function deleteShots(ids) {   // a blank shot closes up; any other leaves one where a bridge held it
+    const gone = ids.filter((id) => { const s = P.shots.find((x) => x.id === id); return s && isBlank(s); });
+    guarded(() => {
+      const before = faults(), was = barsBefore(), pos0 = posMap();
+      const a = takeOut(gone, true), b = takeOut(ids.filter((id) => !gone.includes(id)), false), edges = a.edges.concat(b.edges);
+      settle(before, edges, () => barsAfter(was, across(pos0, b.blanks), null));
+      sel = b.blanks.length ? { type: "shot", ids: b.blanks.map((x) => sref(x.N)) } : { type: null, ids: [] };
+    });
+  }
+  // a copy: the shots, the joins between them, their takes, the bars on them and the cards those are of
+  let clip = null;
+  function clipOfShots(ids) {
+    const runs = runsOf(ids); if (!runs.length) return null;
+    const refs = new Set(); runs.forEach((run) => run.forEach((s, k) => { refs.add(sref(s)); if (k < run.length - 1) refs.add(jref(s)); }));
+    const uses = barsBefore().filter((w) => (w.run ? refs.has(w.u.a) : [...w.cover].some((r) => refs.has(r))))
+      .map((w) => ({ u: w.u, cover: [...w.cover].filter((r) => refs.has(r)), run: w.run }));
+    const cs = new Set(uses.map((x) => x.u.card));
+    for (const id of [...cs]) { const c = cardOf(id); if (c && c.of) cs.add(c.of); }
+    for (const c of P.cards) if (c.follows && cs.has(c.follows)) cs.add(c.id);
+    const takes = {}, picks = {}; for (const r of refs) if (P.takes[r]) { takes[r] = P.takes[r]; picks[r] = P.picks[r] || null; }
+    return JSON.parse(JSON.stringify({ from: P.id, runs, uses, cards: P.cards.filter((c) => cs.has(c.id)), takes, picks, n: runs.flat().length }));
+  }
+  function copyShots() {
+    clip = clipOfShots(sel.ids.map((r) => r.slice(2))); if (!clip) return;
+    try { localStorage.setItem("h3sb.clip", JSON.stringify(clip)); } catch (e) {}
+    say(`Copied ${clip.n === 1 ? "the shot" : clip.n + " shots"}.`);
+  }
+  const theClip = () => { try { return JSON.parse(localStorage.getItem("h3sb.clip") || "null") || clip; } catch (e) { return clip; } };
+  function bringCards(cards, same) {   // the copy's cards in this film: the same card, one of its name, or a copy of it
+    const m = new Map(), added = new Set(), rank = (c) => (c.follows ? 2 : c.of ? 1 : 0);
+    for (const x of [...cards].sort((a, b) => rank(a) - rank(b))) {
+      if (same && cardOf(x.id)) { m.set(x.id, x.id); continue; }
+      if (x.follows && !added.has(x.follows)) continue;   // a LoRA goes with a card this film already had
+      const of = x.of ? m.get(x.of) || null : null;
+      const have = !x.follows && P.cards.find((c) => c.kind === x.kind && c.name === x.name && (c.of || null) === of);
+      if (have) { m.set(x.id, have.id); continue; }
+      const c = JSON.parse(JSON.stringify(x)); c.id = uid(); c.of = of; if (x.follows) c.follows = m.get(x.follows);
+      if (!of) { const base = c.name; let k = 1; while (P.cards.some((y) => !y.of && y.name === c.name)) c.name = base + ++k; }
+      P.cards.push(c); m.set(x.id, c.id); added.add(x.id);
+    }
+    return m;
+  }
+  const swapIds = (o, m) => (typeof o === "string" ? (m.has(o) ? m.get(o) : o) : Array.isArray(o) ? o.map((x) => swapIds(x, m))
+    : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, swapIds(v, m)])) : o);
+  function pasteClip(c, t) {   // the copy into the film before P.shots[t]
+    guarded(() => {
+      const same = c.from === P.id, before = faults(), was = barsBefore(), cm = bringCards(c.cards, same), rm = new Map();
+      const cmap = new Map([...cm].filter(([a, b]) => a !== b));
+      const runs = c.runs.map((run) => run.map((s0, k) => {
+        const s = swapIds(s0, cmap), oj = "j:" + ((s0.join && s0.join.id) || s0.id);
+        s.id = uid(); s.join.id = uid(); rm.set("s:" + s0.id, sref(s)); if (k < run.length - 1) rm.set(oj, jref(s));
+        return s;
+      }));
+      if (same) for (const [o, r] of rm) if (c.takes[o]) { P.takes[r] = JSON.parse(JSON.stringify(c.takes[o])); P.picks[r] = c.picks[o]; }
+      const edges = putIn(runs, t);
+      for (const x of c.uses) {
+        if (!cm.get(x.u.card)) continue;
+        const u = swapIds(x.u, cmap); u.id = uid();
+        if (x.run) { const a = rm.get(x.u.a); if (a) { u.a = u.b = a; P.uses.push(u); was.push({ u, a0: a, cover: new Set([a]), run: x.run }); } continue; }
+        const cover = new Set(x.cover.map((r) => rm.get(r)).filter(Boolean)); if (!cover.size) continue;
+        u.a = u.b = [...cover][0]; P.uses.push(u); was.push({ u, cover, run: 0 });
+      }
+      settle(before, edges, () => barsAfter(was, null, edges.map((j) => "j:" + j.id)));
+      sel = { type: "shot", ids: runs.flat().map(sref) };
+    });
+  }
+  function pasteShots() {
+    const c = theClip(); if (!c || !c.runs || !c.runs.length) return;
+    const mine = sel.type === "shot" ? P.shots.filter((s) => sel.ids.includes(sref(s))) : [];
+    pasteClip(c, mine.length ? P.shots.indexOf(mine[mine.length - 1]) + 1 : P.shots.length);
+  }
+  // selecting shots: a click picks one, Ctrl+click one more, Shift+click every shot from the last one clicked
+  let shotAnchor = null;
+  function pickShot(ref, e) {
+    const refs = P.shots.map(sref), add = e.ctrlKey || e.metaKey;
+    if (e.shiftKey && shotAnchor && refs.includes(shotAnchor)) {
+      const a = refs.indexOf(shotAnchor), b = refs.indexOf(ref), range = refs.slice(Math.min(a, b), Math.max(a, b) + 1);
+      rowSel = new Set(); sel = { type: "shot", ids: add && sel.type === "shot" ? [...new Set([...sel.ids, ...range])] : range }; draw(); return;
+    }
+    shotAnchor = ref; select("shot", ref, add);
+  }
+  // Shift or Ctrl and a drag on the timeline's empty space: a box, selecting the shots it touches (a plain drag scrubs)
+  function boxSelect(e) {
+    const x0 = e.clientX, y0 = e.clientY, keep = (e.ctrlKey || e.metaKey) && sel.type === "shot" ? sel.ids.slice() : [];
+    const box = el("div", { class: "selbox" }); document.body.append(box);
+    const blocks = [...document.querySelectorAll("#track .blk:not(.join)")];
+    let hits = [];
+    const move = (m) => {
+      const l = Math.min(x0, m.clientX), r = Math.max(x0, m.clientX), t = Math.min(y0, m.clientY), b = Math.max(y0, m.clientY);
+      Object.assign(box.style, { left: l + "px", top: t + "px", width: r - l + "px", height: b - t + "px" });
+      hits = blocks.filter((k) => { const q = k.getBoundingClientRect(); return r - l > 3 && q.right > l && q.left < r && q.bottom > t && q.top < b; }).map((k) => k.dataset.ref);
+      for (const k of blocks) k.classList.toggle("sel", hits.includes(k.dataset.ref) || keep.includes(k.dataset.ref));
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up); box.remove();
+      const ids = [...new Set([...keep, ...hits])];
+      rowSel = new Set(); sel = ids.length ? { type: "shot", ids } : keep.length ? sel : { type: null, ids: [] }; draw();
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up);
+  }
   function removeSelected() {
     if (!sel.type) return;
-    if (sel.type === "shot") {
-      const ids = sel.ids.map((r) => r.slice(2));
-      edit(() => {
-        const was = posMap(), left = P.shots.filter((s) => !ids.includes(s.id)), uses = P.uses;
-        P.shots = left;
-        const now = [...posMap()].sort((x, y) => x[1] - y[1]).map(([r]) => r);
-        for (const u of uses) {   // a bar that ended on a removed block ends on the nearest one left inside it
-          const a = was.get(u.a), b = was.get(u.b), inside = now.filter((r) => was.has(r) && was.get(r) >= a && was.get(r) <= b);
-          if (inside.length) { u.a = inside[0]; u.b = inside[inside.length - 1]; } else u.card = null;
-        }
-        sel = { type: null, ids: [] };
-      });
-    } else if (sel.type === "use") edit(() => { P.uses = P.uses.filter((u) => u.id !== sel.ids[0]); sel = { type: null, ids: [] }; });
+    if (sel.type === "shot") deleteShots(sel.ids.map((r) => r.slice(2)));
+    else if (sel.type === "use") edit(() => { P.uses = P.uses.filter((u) => u.id !== sel.ids[0]); sel = { type: null, ids: [] }; });
     else if (sel.type === "join") edit(() => {   // a flow becomes a cut; a dissolve, a plain cut again
       for (const r of sel.ids) { const j = blockOf(r), B = P.shots[P.shots.indexOf(shotOf(r)) + 1]; if (j.kind === "cut" && B && disOf(B)) B.dis = null; j.kind = "cut"; }
     });
@@ -2458,7 +2641,8 @@
     const t = picked(ref); if (!t) return;
     P.takes[ref] = takesOf(ref).filter((x) => x.id !== t.id);
     P.picks[ref] = (P.takes[ref][P.takes[ref].length - 1] || {}).id || null;
-    post("/h3royale/sb/drop", { project: P.id, files: [t.file, ...(t.fin ? [t.fin.file] : [])] }).catch(() => {});
+    const used = new Set(Object.values(P.takes).flat().flatMap((x) => [x.file, x.fin && x.fin.file]));   // a copied shot shares its takes' files
+    post("/h3royale/sb/drop", { project: P.id, files: [t.file, ...(t.fin ? [t.fin.file] : [])].filter((f) => !used.has(f)) }).catch(() => {});
     save(); draw();
   }
   // ---- what a block is sent, each part tinted by where it came from: its own words, a card's, the film's layout, or a
@@ -4536,7 +4720,7 @@ void main() {
     await saveNow();
     let p;
     try { p = await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`); } catch (e) { return false; }
-    P = Object.assign(blank(), p); undo = []; sel = { type: null, ids: [] }; job = null; roll = null; tidy();
+    P = Object.assign(blank(), p); undo = []; redo = []; sel = { type: null, ids: [] }; job = null; roll = null; tidy();
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); restoreView(); replan();
     return true;
@@ -4553,7 +4737,7 @@ void main() {
     if (+pref["sb.hold"] === 22) P.flowHold = 22;
     P.language = String(pref["sb.language"] || "").trim() || "English";
     if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
-    undo = []; sel = { type: null, ids: [] }; job = null; roll = null;
+    undo = []; redo = []; sel = { type: null, ids: [] }; job = null; roll = null;
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan(); save();
   }
@@ -4631,7 +4815,7 @@ void main() {
       if (S !== P.settings) return;   // from a settings page drawn before an undo (its input fires as it goes)
       const was = filmBad, seq = ++checkSeq; snap(); S[k] = v; changed(); setNote = "";
       const now = await checkFilm(); if (seq !== checkSeq) return;
-      if (now && !was) { undoOne(); setNote = "Not done: " + now; redrawSettings(); return; }
+      if (now && !was) { undoOne(true); setNote = "Not done: " + now; redrawSettings(); return; }
       filmBad = now; if (redraw || !!now !== !!was || REDRAW.has(k)) redrawSettings();
     };
     if (setNote || filmBad) body.append(el("div", { class: "note warn", text: setNote || "A render refuses these settings: " + filmBad }));
@@ -4746,7 +4930,8 @@ void main() {
       for (const t of all) if (!stay.includes(t)) files.push(t.file, ...(t.fin ? [t.fin.file] : []));
       takes[ref] = stay;
     }
-    return { files: files.filter(Boolean), takes };
+    const used = new Set(Object.values(takes).flat().flatMap((t) => [t.file, t.fin && t.fin.file]));   // a copied shot shares its takes' files
+    return { files: files.filter((f) => f && !used.has(f)), takes };
   }
   async function clearUnpicked(every) {
     const ids = every ? (await listProjects()).map((x) => x.id) : [P.id];
@@ -4875,6 +5060,7 @@ void main() {
     const sc = $("#tlscroll");
     if (e.button || e.target.closest(".blk, .bar, button, input, select, #tlhead, #ruler")) return;
     if (e.target === sc) { const r = sc.getBoundingClientRect(); if (e.clientX - r.left >= sc.clientWidth || e.clientY - r.top >= sc.clientHeight) return; }
+    if (e.shiftKey || e.ctrlKey || e.metaKey) { e.preventDefault(); boxSelect(e); return; }
     if (sel.type || rowSel.size) { sel = { type: null, ids: [] }; rowSel = new Set(); draw(); }
     scrubDrag(sc, e);
   });
@@ -4971,8 +5157,14 @@ void main() {
     }
     if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
     if (typing || askEnd || $("#veil").classList.contains("open")) return;
+    const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), shots = sel.type === "shot" && sel.ids.length;
     if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
-    else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undoOne(); }
+    else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); redoOne(); }
+    else if (mod && key === "z") { e.preventDefault(); undoOne(); }
+    else if (mod && key === "c" && shots && !String(getSelection())) { e.preventDefault(); copyShots(); }
+    else if (mod && key === "x" && shots) { e.preventDefault(); copyShots(); deleteShots(sel.ids.map((r) => r.slice(2))); }
+    else if (mod && key === "v" && theClip()) { e.preventDefault(); pasteShots(); }
+    else if (mod && key === "a" && P.shots.length) { e.preventDefault(); rowSel = new Set(); sel = { type: "shot", ids: P.shots.map(sref) }; draw(); }
     else if (e.key === " ") { e.preventDefault(); player.toggle(); }
     else if (!e.ctrlKey && !e.metaKey && !e.altKey && ({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]) { e.preventDefault(); foldPane(({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]); }
   });
