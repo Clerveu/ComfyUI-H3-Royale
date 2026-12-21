@@ -4184,8 +4184,15 @@ void main() {
         if (L && L.tex) M4.set(L.m, i * 4); });
       for (let i = 0; i < 4; i++) { const L = ts[i] && ts[i].lut ? lutTex(ts[i].lut) : null; gl.activeTexture(gl.TEXTURE0 + unit + i); gl.bindTexture(gl.TEXTURE_2D, L && L.tex ? L.tex : black); }
       gl.uniform1i(U[n], ts.length); gl.uniform4fv(U[pq[0]], P4); gl.uniform4fv(U[pq[1]], Q4); gl.uniform4fv(U[m], M4); }
+    let arFilm = null, arLast = 0;
     function size() {
-      const p = pool.find((x) => x.ready && x.v.videoWidth), ar = p ? p.v.videoWidth / p.v.videoHeight : 16 / 9;
+      // the shape of a clip this film is showing. While none of them is loaded: the shape the film last had here, or
+      // the one it is set to. (A clip of the film open before stays loaded in its player, and that one set the shape
+      // until the players had gone round: a film of another shape opened stretched.)
+      if (arFilm !== P.id) { arFilm = P.id; arLast = 0; }
+      const p = pool.find((x) => x.seg && segs.includes(x.seg) && x.ready && x.v.videoWidth);
+      if (p) arLast = p.v.videoWidth / p.v.videoHeight;
+      const ar = arLast || filmShape() || 16 / 9;
       const W = box.clientWidth - 20, H = box.clientHeight - 56; let w = W, h = W / ar; if (h > H) { h = H; w = H * ar; }
       const k = `${Math.round(w)}x${Math.round(h)}`; if (k === lastSize) return; lastSize = k;
       Object.assign(cv.style, { width: Math.round(w) + "px", height: Math.round(h) + "px" });
