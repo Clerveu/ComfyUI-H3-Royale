@@ -2564,8 +2564,8 @@
           return howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording${n ? `, <Audio ${n}>` : ""}: ${base(cardOf(u.card).file)}`; }))
         .concat(sel.ids[0][0] === "s" && carriesOnAt(shotOf(sel.ids[0])) ? [`Starts on the last ${carryTail(shotOf(sel.ids[0]))} frames of ${base(carriesOnAt(shotOf(sel.ids[0])).c.file)}`] : []);
       pre.append(el("div", { class: "svkey" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
-        el("div", { class: "note svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }),
-        el("div", { class: "sv" }, p.marked ? markedDOM(p.marked, ref) : p.prompt || "(no words)"));
+        el("div", { class: "sv" }, p.marked ? markedDOM(p.marked, ref) : p.prompt || "(no words)"),
+        el("div", { class: "note svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }));
       hoverParts($("#sentpre .sv"));
       const b = blockOf(ref);
       if (!basic() && b && b.prompt == null) pre.append(el("div", { class: "svfoot" }, el("button", { text: "Send it as written", onclick: () => asWritten(ref) })));
