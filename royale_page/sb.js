@@ -1124,7 +1124,8 @@
     let frames = 0;
     frames = screenAt().end;
     $("#tlinfo").textContent = P.shots.length ? `${P.shots.length} shot${P.shots.length > 1 ? "s" : ""} · about ${secs(frames)}` + (plan.error ? "" : plan.notes.length ? ` · ${plan.notes.length} note${plan.notes.length > 1 ? "s" : ""}` : "") : "";
-    $("#tlinfo").title = plan.notes.join("\n");
+    if (P.shots.length && inTime()) $("#tlinfo").textContent += ` · in time with ${timeName()}`;
+    $("#tlinfo").title = (inTime() ? `In time with ${timeName()}: a shot moved or deleted leaves its space as a blank shot, so the shots after it stay where they are against it.\n` : "") + plan.notes.join("\n");
     if (plan.error && !job) { say(plan.error, true); planSaid = true; } else if (!job && planSaid && !plan.error) { say(""); planSaid = false; }
     void tot;
   }
@@ -1387,7 +1388,7 @@
       let b;
       if (it.kind === "shot") {
         b = el("div", { class: "blk" + (isSel ? " sel" : ""), "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px` },
-          el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${marksOf(it.ref)}`, title: setsTitle(it.ref) }), el("div", { class: "w", text: it.sh.text || "" }),
+          el("div", { class: "t", text: `${it.i + 1} · ${secs(onScreen(it.sh))}${marksOf(it.ref)}`, title: setsTitle(it.ref) }), el("div", { class: "w" + (!it.sh.text && gapWhy(it.sh) ? " gapw" : ""), text: it.sh.text || gapWhy(it.sh) }),
           el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }), el("div", { class: "edge", title: "Drag for length" }));
         {   // its words, length and dot only where it isn't crossing into or out of another shot
           const nx = L.items.find((x) => x.kind === "shot" && x.i === it.i + 1), inW = disOf(it.sh) ? it.dW || 0 : 0;
@@ -2013,18 +2014,25 @@
         return;
       }
       const L = layout(), gaps = L.items.filter((i) => i.kind === "shot").map((i) => i.x).concat([L.width]);
+      const going = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids : [it.ref];
+      const holes = L.items.filter((i) => i.kind === "shot" && isBlank(i.sh) && !going.includes(i.ref));
+      let fill = null;
       b.onpointermove = (m) => {
         if (!moved && Math.abs(m.clientX - x0) < 6) return;
         moved = true; b.classList.add("moving");
-        const x = tlX(m); target = 0; gaps.forEach((g, k) => { if (Math.abs(g - x) < Math.abs(gaps[target] - x)) target = k; });
-        const mark = $("#dropmark"); mark.style.display = "block"; mark.style.left = gaps[target] - 2 + "px";
+        const x = tlX(m), h = holes.find((i) => x > i.x + i.w * 0.2 && x < i.x + i.w * 0.8), mark = $("#dropmark");
+        if (fill !== (h || null)) { if (fill) $(`#track .blk[data-ref="${fill.ref}"]`).classList.remove("over"); fill = h || null; if (fill) $(`#track .blk[data-ref="${fill.ref}"]`).classList.add("over"); }
+        if (fill) { mark.style.display = "none"; return; }   // dropped on a blank shot's middle: in its place
+        target = 0; gaps.forEach((g, k) => { if (Math.abs(g - x) < Math.abs(gaps[target] - x)) target = k; });
+        mark.style.display = "block"; mark.style.left = gaps[target] - 2 + "px";
       };
       b.onpointerup = (u) => {
         b.onpointermove = b.onpointerup = null; b.classList.remove("moving"); $("#dropmark").style.display = "none";
         if (!moved) { pickShot(it.ref, u); return; }
         const ids = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
-        if (e.altKey || u.altKey) { const c = clipOfShots(ids); if (c) pasteClip(c, target); return; }   // Alt: a copy there
-        moveShots(ids, target);
+        const into = fill && fill.sh; if (fill) $(`#track .blk[data-ref="${fill.ref}"]`).classList.remove("over");
+        if (e.altKey || u.altKey) { const c = clipOfShots(ids); if (c) pasteClip(c, target, into); return; }   // Alt: a copy there
+        moveShots(ids, target, into);
       };
     };
   }
@@ -2262,6 +2270,12 @@
   // Shots land with cuts on both sides on a cut; on a bridge, it leads into the first and a new bridge leaves the last
   // (at the film's start or end, as a new shot joins). Where a run would refuse a bridge so made, it is a cut
   const isBlank = (s) => !(s.text || "").trim() && !(s.pins || []).length && s.prompt == null && !takesOf(sref(s)).length;
+  // Order or time: with a bar that hands the shots a recording or a video as it runs, the shots sit in time against it,
+  // and a shot moved or deleted always leaves its space as a blank shot, to fill (shots dropped on it) or close (Delete)
+  const timeBar = () => P.uses.find((u) => cardOf(u.card) && timed(u)) || null;
+  const inTime = () => !!timeBar();
+  const timeName = () => { const u = timeBar(); return u ? cardName(cardOf(u.card)) : ""; };
+  const gapWhy = (s) => (!s.gap || !isBlank(s) ? "" : flowBefore(s) || flowAfter(s) ? "Blank: holds its bridges" : inTime() ? `Blank: keeps the shots after it in time with ${timeName()}` : "Blank");
   const blockList = () => { const m = posMap(); return [...m].sort((x, y) => x[1] - y[1]).map(([r]) => r); };
   function barsBefore() {   // each bar: the blocks it covers; one that runs along, where it starts and for how long
     const order = blockList(), pos = posMap(), at = startsAt();
@@ -2316,8 +2330,8 @@
       const n = P.shots.length, k = P.shots.indexOf(run[0]), z = P.shots.indexOf(run[run.length - 1]), last = run[run.length - 1];
       const inJ = k > 0 ? P.shots[k - 1].join : z < n - 1 && P.loop ? loopJoin() : null;
       const into = !!inJ && inJ.kind === "flow", out = hasJoin(z) && last.join.kind === "flow" && !(z === n - 1 && k === 0);
-      if (close || !(into || out)) { P.shots = P.shots.filter((s) => !run.includes(s)); if (into) edges.push(inJ); continue; }
-      const N = newShot(), j = last.join, ld = j.kind === "flow" && out ? redraw(j) : 0;
+      if (close || !(into || out || inTime())) { P.shots = P.shots.filter((s) => !run.includes(s)); if (into) edges.push(inJ); continue; }
+      const N = Object.assign(newShot(), { gap: true }), j = last.join, ld = j.kind === "flow" && out ? redraw(j) : 0;
       N.join = j; last.join = newJoin(); last.join.kind = "cut";
       N.len = Math.max(1, nearestLen(spanOf(run) + ld) - ld);
       P.shots.splice(k, run.length, N);
@@ -2336,13 +2350,32 @@
     const f = runs[0][0]; if (!C || flowy) f.dis = null;   // a dissolve goes on a cut
     return edges;
   }
+  function fillIn(runs, N) {   // runs of shots in place of a blank shot, its bridges theirs; in time, what they leave of it stays blank
+    const room = onScreen(N), ld = flowAfter(N) ? redraw(N.join) : 0;
+    let edges = putIn(runs, P.shots.indexOf(N));
+    const last = runs[runs.length - 1][runs[runs.length - 1].length - 1];
+    const used = runs.reduce((f, r, k) => f + spanOf(r) + (k < runs.length - 1 && r[r.length - 1].join.kind === "flow" ? onScreen(r[r.length - 1].join) : 0), 0);
+    edges = edges.filter((j) => j !== last.join);
+    if (inTime() && room - used >= GRID[0]) { last.join.kind = "cut"; N.len = Math.max(1, nearestLen(room - used + ld) - ld); return edges; }
+    last.join = N.join; P.shots.splice(P.shots.indexOf(N), 1);
+    if (last.join.kind === "flow") edges.push(last.join);
+    return edges;
+  }
   function settle(before, edges, redoBars) {   // bridges a run would refuse are cuts
     derive(); redoBars();
     if ([...faults()].some((k) => !before.has(k)) && edges.length) { for (const j of edges) j.kind = "cut"; derive(); redoBars(); }
   }
   // a blank shot is under a bar that covered what was on both sides of the shots it stands for (at the film's ends, one side)
   const across = (blanks) => (w, C) => { for (const b of blanks) if ((b.prev || b.next) && (!b.prev || w.cover.has(b.prev)) && (!b.next || w.cover.has(b.next))) C.add(sref(b.N)); };
-  function moveShots(ids, target) {   // to the gap before P.shots[target]
+  function moveShots(ids, target, fill) {   // to the gap before P.shots[target], or in place of the blank shot fill
+    if (fill) {
+      guarded(() => {
+        const before = faults(), was = barsBefore(), runs = runsOf(ids);
+        const { blanks, edges: e0 } = takeOut(ids, false), edges = e0.concat(fillIn(runs, fill));
+        settle(before, edges, () => barsAfter(was, across(blanks), edges.map((j) => "j:" + j.id)));
+      });
+      return;
+    }
     const anchor = P.shots.slice(0, target).filter((s) => !ids.includes(s.id)).pop() || null;
     const rest = P.shots.filter((s) => !ids.includes(s.id)), k = anchor ? rest.indexOf(anchor) + 1 : 0;
     const next = [...rest.slice(0, k), ...P.shots.filter((s) => ids.includes(s.id)), ...rest.slice(k)];
@@ -2398,7 +2431,7 @@
   }
   const swapIds = (o, m) => (typeof o === "string" ? (m.has(o) ? m.get(o) : o) : Array.isArray(o) ? o.map((x) => swapIds(x, m))
     : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, swapIds(v, m)])) : o);
-  function pasteClip(c, t) {   // the copy into the film before P.shots[t]
+  function pasteClip(c, t, fill) {   // the copy into the film before P.shots[t], or in place of the blank shot fill
     guarded(() => {
       const same = c.from === P.id, before = faults(), was = barsBefore(), cm = bringCards(c.cards, same), rm = new Map();
       const cmap = new Map([...cm].filter(([a, b]) => a !== b));
@@ -2408,7 +2441,7 @@
         return s;
       }));
       if (same) for (const [o, r] of rm) if (c.takes[o]) { P.takes[r] = JSON.parse(JSON.stringify(c.takes[o])); P.picks[r] = c.picks[o]; }
-      const edges = putIn(runs, t);
+      const edges = fill ? fillIn(runs, fill) : putIn(runs, t);
       for (const x of c.uses) {
         if (!cm.get(x.u.card)) continue;
         const u = swapIds(x.u, cmap); u.id = uid();
@@ -2423,6 +2456,7 @@
   function pasteShots() {
     const c = theClip(); if (!c || !c.runs || !c.runs.length) return;
     const mine = sel.type === "shot" ? P.shots.filter((s) => sel.ids.includes(sref(s))) : [];
+    if (mine.length === 1 && isBlank(mine[0])) { pasteClip(c, 0, mine[0]); return; }   // into a blank shot: in its place
     pasteClip(c, mine.length ? P.shots.indexOf(mine[mine.length - 1]) + 1 : P.shots.length);
   }
   // selecting shots: a click picks one, Ctrl+click one more, Shift+click every shot from the last one clicked
@@ -2830,6 +2864,7 @@
       const n = P.shots.indexOf(sh) + 1, isShot = sel.type === "shot", [w, c] = STATE[stateOf(ref)];
       const isLoop = !isShot && n === P.shots.length, isCut = !isShot && !isLoop && b.kind === "cut";
       box.append(phead(isShot ? `Shot ${n}` : isLoop ? "Bridge back to shot 1" : isCut ? `Cut after shot ${n}` : `Bridge after shot ${n}`, { right: isCut ? null : el("span", { class: "state " + c, text: w }) }));
+      if (isShot && gapWhy(sh)) box.append(el("div", { class: "note warn", text: (flowBefore(sh) || flowAfter(sh) ? "Kept for the bridges either side of it. " : inTime() ? `Kept so the shots after it stay in time with ${timeName()}. ` : "") + "Drop shots on it to fill it, or press Delete to close it up." }));
       if (isLoop) box.append(el("div", { class: "seg jseg" }, el("button", { class: "on", text: "Loop" }),
         el("button", { text: "End here", title: "The film ends on the last shot", onclick: () => { edit(() => { P.loop = false; }); select("shot", sref(sh)); } })));
       if (!isShot && !isLoop) {
