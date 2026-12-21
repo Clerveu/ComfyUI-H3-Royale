@@ -330,7 +330,7 @@ def edit(bundle):
     if float(spec.get("context") or 0) > 0:
         raise ValueError(f"the media loader's clip being edited ({name}) has crop to mask on. A Royale take renders "
                          "the whole frame for every shot: switch crop to mask off in the loader's mask window")
-    if float(spec.get("ref_strength") or 1.0) < 1.0:
+    if float(1.0 if spec.get("ref_strength") is None else spec["ref_strength"]) < 1.0:   # 0 is below 1 too
         raise ValueError(f"the media loader's clip being edited ({name}) has its reference strength below 1. A Royale "
                          "take can't soften the reference that way: set it back to 1 in the loader's mask window "
                          "(hide the masked area there instead, which is carried over)")
@@ -346,7 +346,7 @@ def edit(bundle):
     return {"video": LoaderClip(spec, io, frames), "mask": LoaderMask(spec, io, om, frames), "sound": sound,
             "grow": int(spec.get("grow", 16)), "feather": int(spec.get("feather") or 0), "invert": bool(spec.get("invert")),
             "hide": spec.get("hide") if spec.get("hide") in ("blur", "invert", "blur_invert") else "off",
-            "blur": float(spec.get("blur") or 24.0), "name": name, "at": at, "spec": spec}
+            "blur": float(24.0 if spec.get("blur") is None else spec["blur"]), "name": name, "at": at, "spec": spec}
 
 
 def hidden(frames, info):

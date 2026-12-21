@@ -17,6 +17,13 @@ import torch
 from . import royale_config
 from .royale_fields import FPS
 
+# What a written file says its colours are. ffmpeg turns the frames (RGB) into YUV with the BT.601 matrix when nothing
+# is said; a file that doesn't say so is taken for BT.709 by browsers and players once it is 720 high or more (a
+# portrait take, an upscaled one), and its colours shift. The tags name what was done, so the pixels are the same.
+# (x264's own parameters as well: ffmpeg 7 and later drop the primaries and transfer given as plain options.)
+COLOR_TAGS = ["-colorspace", "smpte170m", "-color_range", "tv",
+              "-x264-params", "colorprim=bt709:transfer=bt709:colormatrix=smpte170m"]
+
 
 def align(n):
     """Snap a frame count up to H3's 17k+5 grid."""
@@ -214,7 +221,7 @@ class FrameSink:
             self.proc = subprocess.Popen(
                 [exe, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{self.W}x{self.H}",
                  "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "16",
-                 "-pix_fmt", "yuv420p", self.tmp],
+                 "-pix_fmt", "yuv420p", *COLOR_TAGS, self.tmp],
                 stdin=subprocess.PIPE)
 
     @staticmethod
@@ -316,13 +323,13 @@ class FrameSink:
             af = volume_filter(self.exe, wav, volume)
             r = subprocess.run([self.exe, "-v", "error", "-y", "-i", self.tmp, "-i", wav, "-c:v", "copy"]
                                + (["-af", af] if af else [])
-                               + ["-c:a", "aac", "-b:a", "192k", "-shortest", self.path])
+                               + ["-c:a", "aac", "-b:a", "192k", self.path])   # no -shortest: it cut the film's last 1 to 3 frames
             if r.returncode == 0:
                 import os
                 os.remove(self.tmp)
                 os.remove(wav)
-            else:
-                print(f"[H3 Rolling] audio mux failed; video-only file kept at {self.tmp}")
+            else:   # raised: the take's own file was never made, and a take reported as done would point at nothing
+                raise RuntimeError(f"ffmpeg couldn't put the sound into the file, so the take has none. The picture alone is at {self.tmp} and the sound at {wav}")
         else:
             import os
             os.replace(self.tmp, self.path)
@@ -575,7 +582,7 @@ def _mask_cache_get(key, shape):
     p = os.path.join(_mask_cache_dir(), key + ".npz")
     try:
         a = np.load(p)["m"]
-    except (OSError, KeyError, ValueError):
+    except Exception:   # a file cut short reads as a bad zip, which is none of OSError, KeyError, ValueError
         return None
     if tuple(a.shape) != tuple(shape):
         return None
@@ -615,7 +622,7 @@ def _carry_cache_get(key):
     import os
     try:
         return torch.from_numpy(np.load(os.path.join(_mask_cache_dir(), key + ".carry.npz"))["c"])
-    except (OSError, KeyError, ValueError):
+    except Exception:   # a file cut short reads as a bad zip, which is none of OSError, KeyError, ValueError
         return None
 
 
@@ -714,7 +721,7 @@ def _write_lock_preview(frames, mask, ctrl, flagged=(), checks="", folder=None):
     n, h, w = frames.shape[0], frames.shape[1], frames.shape[2]
     proc = subprocess.Popen([exe, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w * 2}x{h}",
                              "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "fast", "-crf", "20",
-                             "-pix_fmt", "yuv420p", path], stdin=subprocess.PIPE)
+                             "-pix_fmt", "yuv420p", *COLOR_TAGS, path], stdin=subprocess.PIPE)
     red = torch.tensor([1.0, 0.15, 0.15]).view(1, 1, 1, 3)
     yellow = torch.tensor([1.0, 0.85, 0.0])
     flagged = set(flagged)

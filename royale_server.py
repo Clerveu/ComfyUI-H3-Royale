@@ -1270,6 +1270,9 @@ def register(routes):
         if not royale_config.keep_words():
             return fail("keep_words is off, so nothing is started from a run's saved words", 403)
         what = body.get("what")
+        # a run that says it is rendering, last written before this Comfy started, was cut off: stopped, as the page shows it
+        if man.get("status") == "running" and (_stat(os.path.join(d, "royale.json")) or (0,))[0] / 1e9 < BOOT:
+            man["status"] = "stopped"
         try:
             if what == "place":   # a places-only run, started for real in the place that was picked
                 graph, extra = royale_jobs.build_place_job(job, man, body.get("seed"))

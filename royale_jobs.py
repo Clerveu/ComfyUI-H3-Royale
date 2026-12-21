@@ -80,11 +80,21 @@ def build_job(job, manifest, arm_n, take_i):
     i["prompt"] = fill_slots(manifest.get("prompt", ""), slots)
     i["storyboard"] = fill_slots(manifest.get("storyboard", ""), slots)
     st["arms"], st["seeds_per_arm"] = "upscale = on", 1
-    # the place the old run was made in stays the place: its seed is pinned, since place_seed = -1 would follow
+    # the places the old run was made in stay the places: their seeds are pinned, since a seed of -1 would follow
     # this take's own seed
     used = next((p for p in manifest.get("places") or [] if p.get("used")), None)
     if used:
         st["place_seed"] = int(used["seed"])
+    drawn = {int(m["n"]): m["seed"] for m in manifest.get("more_places") or [] if isinstance(m, dict) and m.get("seed") is not None}
+    rows, n = [], 1
+    for r in st.get("more_places") or []:   # place n is the n-1th row that is a row (run_royale counts them so)
+        if isinstance(r, dict):
+            n += 1
+            if n in drawn:
+                r = dict(r, seed=int(drawn[n]))
+        rows.append(r)
+    if rows:
+        st["more_places"] = rows
     st["mode"] = "run"
     if S.get("encoder"):  # the take's text encoder goes into the loader that is wired to the node
         try:
@@ -128,6 +138,9 @@ def open_take(manifest, arm_n, take_i):
     used = next((p for p in manifest.get("places") or [] if p.get("used")), None)
     if used:  # the place the run was made in stays the place: place_seed = -1 would follow this take's seed
         patch["place_seed"] = int(used["seed"])
+    more = [m for m in manifest.get("more_places") or [] if isinstance(m, dict) and m.get("seed") is not None]
+    if more and all((m.get("words") or "").strip() for m in more):   # the further places too, on the seeds they were drawn on
+        patch["more_places"] = [{"words": m["words"], "seed": int(m["seed"])} for m in sorted(more, key=lambda m: m["n"])]
     notes = []
     if S.get("aspect") and not S.get("exact"):
         patch["aspect_ratio"], patch["megapixels"] = S["aspect"], float(S["mp"])

@@ -949,7 +949,7 @@ def keystone_clash(pieces, runup):
     if runup:
         return
     for p in pieces:
-        seen = [x for x in p["fpins"] if "aud" not in x]  # a pinned sound takes no picture's frame
+        seen = [x for x in p["fpins"] if "aud" not in x and "laud" not in x]  # a pinned sound takes no picture's frame
         if p.get("key") and seen and seen[0]["frame"] == 0:
             raise ValueError(f"{p['name']}: {seen[0]['words']} is where the keystone goes when there is no "
                              "head handle; turn one of them off")
@@ -1819,7 +1819,10 @@ def cache_get(fp):
         d = torch.load(p, map_location="cpu", weights_only=True)
     except Exception:
         return None
-    os.utime(p)  # newest-used survives pruning
+    try:
+        os.utime(p)  # newest-used survives pruning
+    except OSError:
+        pass
     return d["v"], d["a"]
 
 
@@ -1827,19 +1830,37 @@ def cache_put(fp, v, a, budget=None):
     d = _cache_dir()
     budget = float(royale_config.load()["cache_gb"]) * 2**30 if budget is None else budget
     tmp = os.path.join(d, fp + ".tmp")
-    torch.save({"v": v.detach().cpu(), "a": a.detach().cpu()}, tmp)
-    os.replace(tmp, os.path.join(d, fp + ".pt"))
+    try:
+        torch.save({"v": v.detach().cpu(), "a": a.detach().cpu()}, tmp)
+        os.replace(tmp, os.path.join(d, fp + ".pt"))
+    except (OSError, RuntimeError) as e:   # a full disk: the piece is still in hand and the take goes on, it just isn't kept
+        print(f"[H3 Rolling Timeline] this piece couldn't be written to the cache ({type(e).__name__}: {e}); the take goes on")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        return
     try:  # pieces a storyboard project keeps a take of (royale_server, /h3royale/sb/keep): never pruned
         with open(os.path.join(d, "held.txt"), encoding="utf-8") as f:
             held = set(f.read().split())
     except OSError:
         held = set()
-    files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith(".pt") and f[:-3] not in held), key=os.path.getmtime)
-    total = sum(os.path.getsize(f) for f in files)
+    def stat(f):   # a file that went away meanwhile (the cache cleared from the page during a render): nothing to count
+        try:
+            s = os.stat(f)
+            return s.st_mtime, s.st_size
+        except OSError:
+            return None
+    files = sorted((s[0], s[1], f) for s, f in ((stat(os.path.join(d, f)), os.path.join(d, f))
+                                                 for f in os.listdir(d) if f.endswith(".pt") and f[:-3] not in held) if s)
+    total = sum(size for _, size, _ in files)
     while files and total > budget:
-        f = files.pop(0)
-        total -= os.path.getsize(f)
-        os.remove(f)
+        _, size, f = files.pop(0)
+        total -= size
+        try:
+            os.remove(f)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------- sound
@@ -2533,7 +2554,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             return mask_part(p)
         return stretch(own_edit(p["pedit"]["video"], p["pedit"]["track"])[1], p["pedit"]["off"], p["render"])
 
-    cur = {"i": None}  # the piece being rendered: sample() asks model_of for its model
+    cur = {"i": None}  # the piece being rendered: sample() asks model_of for its model. Nothing else is named cur: a shot's
+    # result under this name had the bridge's number written into it, and was put back from the source as the bridge
 
     def model_of(i):
         """The model piece i is sampled with: under a lock, a copy patched with the control net and the piece's own
@@ -3528,13 +3550,34 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # a working copy and a clamped copy on top of it ran the machine out of RAM (11-29).
         was_a, was_b = imgs[f0:f0 + k].clone(), imgs[f1 - k:f1].clone()
         n = f1 - f0
-        for f in range(f0, f1):
-            wt = (f - f0 + 0.5) / n
-            x = imgs[f].numpy()
-            for ch in range(3):
-                ya = np.interp(x[..., ch], ca[ch][0], ca[ch][1])
-                yb = np.interp(x[..., ch], cb[ch][0], cb[ch][1])
-                imgs[f, ..., ch] = torch.from_numpy((1 - wt) * ya + wt * yb)
+
+        def interp(x, xp, fp):
+            """np.interp for a whole batch of frames: x of any shape, xp and fp one curve's 65 points."""
+            j = (torch.searchsorted(xp, x.contiguous(), right=True) - 1).clamp_(0, xp.numel() - 2)
+            x0, x1 = xp[j], xp[j + 1]
+            t = torch.where(x1 > x0, (x - x0) / (x1 - x0).clamp_min(1e-300), (x >= x1).to(x.dtype)).clamp_(0, 1)
+            return fp[j] + t * (fp[j + 1] - fp[j])
+
+        def ease(dev):
+            # on the card, a few frames at a time, in the precision np.interp works in (it took 55 ms a frame on
+            # the CPU, 45 s of a 77 s film at 960x544)
+            curves = [[torch.tensor(np.asarray(c[ch][k]), dtype=torch.float64, device=dev) for k in (0, 1)] for c in (ca, cb) for ch in range(3)]
+            step = max(1, 4_000_000 // (imgs.shape[1] * imgs.shape[2]))   # about half a GB at work at a time
+            for a in range(f0, f1, step):
+                b = min(a + step, f1)
+                x = imgs[a:b].to(dev, torch.float64)
+                wt = ((torch.arange(a, b, device=dev, dtype=torch.float64) - f0 + 0.5) / n).view(-1, 1, 1)
+                for ch in range(3):
+                    x[..., ch] = (1 - wt) * interp(x[..., ch], *curves[ch]) + wt * interp(x[..., ch], *curves[3 + ch])
+                imgs[a:b] = x.to(imgs.dtype).cpu()
+
+        dev = comfy.model_management.get_torch_device()
+        try:
+            comfy.model_management.free_memory(0.75 * 2**30, dev)
+            ease(dev)
+        except comfy.model_management.OOM_EXCEPTION:   # no room on the card: the same sums on the CPU
+            comfy.model_management.soft_empty_cache()
+            ease(torch.device("cpu"))
         a_gain = (imgs[f0:f0 + k] - was_a).mean().item() * 255
         b_gain = (imgs[f1 - k:f1] - was_b).mean().item() * 255
         print(f"{tag} {name(i)} color eased onto its shots: {a_gain:+.2f} levels where it leaves {name(i - 1)}, "
@@ -3559,6 +3602,20 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     color = bool(bridge_color)
 
+    # a piece the upscale pass finishes is made from its neighbours' finished frames. One of them a draft, and the
+    # piece not in the cache already: refused here, before anything renders
+    if upscaler:
+        for i, p in enumerate(pieces):
+            if p.get("draft") or (use_cache and fps[i] and cache_has(fps[i][1])):
+                continue
+            near = (([i - 1] if p["hin"] else []) + ([after(pieces, i)] if p["hout"] else []) if p["kind"] == "bridge" else
+                    [0] if p["key"] and i else [])
+            k = next((k for k in near if pieces[k].get("draft")), None)
+            if k is not None:
+                raise ValueError(f"{name(i)} is finished by the upscale pass and {name(k)} is a draft: "
+                                 + ("a finished bridge is made from its shots' finished frames" if p["kind"] == "bridge" else
+                                    "the keystone is shot 1's finished first frame")
+                                 + f". Take draft off {name(k)}, or put draft on {name(i)} as well")
     tell(event="pieces", upscale=bool(upscaler),
          pieces=[{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
                   "cached": [cache_has(fps[i][0]), bool(upscaler) and cache_has(fps[i][1])]}
@@ -3601,7 +3658,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         key = (p["text"], p["render"], tuple(p["pics"]), p["vstart"] if p["video"] else None, tuple(p["auds"]),
                p["astart"] if cp is not None and cp in p["auds"] else None,
                tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")),
-               tuple(sorted(p.get("vrolled", {}).items())), tuple((j, off) for j, (_, off, _) in sorted((p.get("rolled") or {}).items())))
+               tuple(sorted(p.get("vrolled", {}).items())), tuple((j, off) for j, (_, off, _) in sorted((p.get("rolled") or {}).items())),
+               # which of the loader's videos and sounds, at what size, which cards' RefMods, its own edit: two shots
+               # can read the same after the tags are renumbered (<Video 1> in both) and still be handed different ones
+               tuple(tuple(x) for x in p["refs"]), tuple(sorted((p.get("vsize") or {}).items())),
+               tuple((id(m), round(float(x), 4)) for m, x in p["mrows"]) if p["mrows"] is not None else None,
+               json.dumps(p.get("pedit"), sort_keys=True, default=str))
         if key not in seen:  # pieces with the same words, length and media (the same stretch of the video) share one encode
             seen[key] = encode(p, still)
             _mark(f"encode piece {i + 1}/{P}")
@@ -3625,16 +3687,16 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             del br_dec, br
             print(f"{tag} rendered {name(i)}, back into {name(0)}: the film loops")
             break
-        cur = render_shot(i, lambda: get_enc(i))
+        shot = render_shot(i, lambda: get_enc(i))
         if pieces[i - 1]["kind"] != "bridge":
-            place(i, cur)
+            place(i, shot)
             print(f"{tag} rendered {name(i)}/{N}, a hard cut from {name(i - 1)}")
             settle(starts[i + 1] if i < P - 1 else F)
-            prev = cur
+            prev = shot
             continue
-        br = render_bridge(i - 1, lambda: get_enc(i - 1), prev, cur)
+        br = render_bridge(i - 1, lambda: get_enc(i - 1), prev, shot)
         if color:
-            cur_dec = decode(cur)
+            cur_dec = decode(shot)
             jt = joint(i)  # the shot waits while its bridge is decoded and eased: held small, its seam frames as they are
             cur_dec = (st["sink"].hold(cur_dec[0], max(3, PIN, jt[0] if jt else 0)),) + tuple(cur_dec[1:])
             br_dec = colorfix(i - 1, decode(br, paste=False), cur_dec[0])
@@ -3642,14 +3704,14 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 br_dec = (pasted(i - 1, br_dec[0]),) + tuple(br_dec[1:])
             place(i - 1, br, br_dec)
             del br_dec
-            place(i, cur, cur_dec)
+            place(i, shot, cur_dec)
             del cur_dec
         else:
             place(i - 1, br)
-            place(i, cur)
+            place(i, shot)
         print(f"{tag} rendered {name(i)}/{N} + {name(i - 1)}")
         settle(starts[i + 1] if i < P - 1 else F)
-        prev = cur
+        prev = shot
         del br
 
     settle(F)

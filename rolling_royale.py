@@ -322,7 +322,7 @@ def apply_change(S, key, value, unets, loras, slots):
         mm = re.fullmatch(r"(\d+)\s*x\s*(\d+)", value.lower())
         if not mm:
             raise ValueError("size is written 1024x576")
-        S["exact"] = [int(mm.group(1)), int(mm.group(2))]
+        S["exact"] = [max(32, int(mm.group(1)) // 32 * 32), max(32, int(mm.group(2)) // 32 * 32)]   # the size it renders at
     elif key in ("mp", "megapixels"):
         S["mp"], S["exact"] = float(value), None
     elif key in ("aspect", "aspect ratio"):
@@ -1348,7 +1348,8 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             sv = rolling_timeline.set_source(pieces, tl_pins, rolling_timeline.read_source(source_for(S), source_video, source_mask),
                                              source_mask is not None)
             a["source"], a["sv"] = rolling_timeline.source_words(sv), sv
-            a["pin_lines"] = rolling_timeline.plan_pins(pieces, tl_pins, loaded, sv=sv, wired=wired, shape=shape)
+            a["pin_lines"] = rolling_timeline.plan_pins(pieces, tl_pins, loaded, sv=sv, wired=wired, shape=shape,
+                                                        vlens=[int(v.shape[0]) for v in (refs or {}).get("videos") or []])
             a["pinned"] = {g["aud"] for p in pieces for g in p["fpins"] if "aud" in g}
             # model kind = image: which pins go in as Image to Video's own first / last frame, what is left out,
             # and the refusal of a reference tag
