@@ -3934,7 +3934,7 @@ void main() {
   // ---- the viewer: always the film, where the marker is
   const blockAt = (prog, F) => prog.find((g) => F >= g.at && F < g.at + g.out) || null;
   function captionAt(prog, F) {   // the block under the marker, and what its take is
-    const g = blockAt(prog, F); if (!g) return "";
+    const g = P && blockAt(prog, F); if (!g) return "";
     if (!g.url) return `${g.label} · not rendered yet`;
     const fs = finState(g.ref);
     return g.label + (g.state === "busy" ? " · Rendering. This is the take from before." : g.state !== "ok" ? " · This take is from before your changes." :
