@@ -2322,7 +2322,7 @@
       N.len = Math.max(1, nearestLen(spanOf(run) + ld) - ld);
       P.shots.splice(k, run.length, N);
       const i0 = order.indexOf(sref(run[0])), i1 = order.indexOf(sref(last));
-      blanks.push({ N, prev: order[i0 - 1] || (P.loop && inJ ? "j:" + inJ.id : null), next: order[i1 + 1] || null });
+      blanks.push({ N, prev: k > 0 ? order[i0 - 1] : null, next: order[i1 + 1] || null });
     }
     return { blanks, edges };
   }
