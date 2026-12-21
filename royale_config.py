@@ -3,7 +3,8 @@
     keep_words        true     false = no prompt, storyboard, arm words, place words or plan text is written
                                anywhere (run folders, saved jobs, the console); every setting still is
     cache_dir         ""       where rendered pieces, masks and places are kept; empty = <user folder>/h3_royale_cache
-    cache_gb          8        rendered pieces; the oldest go first. 0 = off: nothing is kept, every piece renders fresh
+    cache_gb          8        rendered pieces; the oldest go first. 0 = off: nothing is kept, every piece renders fresh.
+                               Half as much again holds what pieces' words and references were read as
     mask_cache_gb     4        0 = off
     places_keep_days  30       0 = off: a place is kept only in its run folder
     runs_dir          ""       where new runs are saved; empty = <Comfy's output folder>/h3_royale. Runs already in

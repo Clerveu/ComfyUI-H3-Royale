@@ -1340,13 +1340,21 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             tl, p_text, solo_i, _, tl_pins = timeline_for(S, seed)
             pieces, _ = rolling_timeline.parse_timeline(tl, p_text, "", round(S["shot_seconds"] * rolling_core.FPS),
                                                         round(S["bridge_seconds"] * rolling_core.FPS))
+            for p in pieces:   # a piece's own LoRA file is found now, not when its turn to render comes
+                for f in (p.get("own") or {}).get("loras") or {}:
+                    try:
+                        _match(f, loras, "LoRA")
+                    except ValueError as e:
+                        raise ValueError(f"{p['name']}: {e} (the files in models/loras)")
             # holds, the keystone and the lead-in as a take will have them
             runup = 17 if S["lead_in"] else 0
             rolling_timeline.set_holds(pieces, HOLDS[S["hold"]], S["bridge_method"])
             rolling_timeline.set_keystone(pieces, S["keystone"])
             # what the source video is for in this arm; continue puts its clip on shot 1 as a pin
+            lock_text, a["cv"] = lock_for(S)
+            a["lk"] = rolling_timeline.read_lock(lock_text, a["cv"], source_video)
             sv = rolling_timeline.set_source(pieces, tl_pins, rolling_timeline.read_source(source_for(S), source_video, source_mask),
-                                             source_mask is not None)
+                                             source_mask is not None, (a["lk"] or {}).get("from") == "source")
             a["source"], a["sv"] = rolling_timeline.source_words(sv), sv
             a["pin_lines"] = rolling_timeline.plan_pins(pieces, tl_pins, loaded, sv=sv, wired=wired, shape=shape,
                                                         vlens=[int(v.shape[0]) for v in (refs or {}).get("videos") or []])
@@ -1368,8 +1376,6 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             if edit and any(p["key"] for p in pieces):
                 a["pin_lines"] = a["pin_lines"] + ["keystone: left off, an edit already holds every shot to the source video"]
             rolling_timeline.check_edit(pieces, sv, source_mask, runup, rolling_timeline.layout(pieces)[1], roles)
-            lock_text, a["cv"] = lock_for(S)
-            a["lk"] = rolling_timeline.read_lock(lock_text, a["cv"], source_video)
             rolling_timeline.check_lock(a["lk"], S["upscaler"], S["upscale"])
             if S["upscale"]:  # the upscaler's own model file is there; a solo shot is a single shot
                 rolling_timeline.pick_upscaler(S["upscaler"])

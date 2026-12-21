@@ -826,20 +826,14 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
     formulas. -> (a sink holding the film, its sound [1, C, S], its length in frames)."""
     from .rolling_core import FrameSink, _stream_path
     spans = block_spans(pieces, starts)
-    plan, at = [], 0
-    for i, (p, (s0, n)) in enumerate(zip(pieces, spans)):
-        q = p.get("post") or {}
-        out = post_len(p, n) if p["kind"] == "shot" else n
-        d = q.get("dissolve", 0) if plan else 0
-        at = at - d if plan else 0
-        plan.append({"i": i, "s0": s0, "n": n, "out": out, "at": at, "d": d})
-        at += out
-    F2, spf = at, sr / FPS
+    plan, F2 = shown_plan(pieces, starts)
+    spf = sr / FPS
     H, W = sink.H, sink.W
     reader = _RawReader(sink)
     new = FrameSink(F2, (H, W), sink.path if sink.path is not None else _stream_path({}, F2, H, W), proxy=sink.keep_proxy)
     C = audio.shape[1]
     snd = torch.zeros((1, C, round(F2 * spf)), dtype=torch.float32)
+    env = torch.ones(snd.shape[-1])   # the fades to and from black, for a sound laid under the film afterwards
     try:
         for k, b in enumerate(plan):
             p, q = pieces[b["i"]], pieces[b["i"]].get("post") or {}
@@ -890,9 +884,11 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
             if fi:
                 Fi = min(L, round(fi * spf))
                 wf[:, :Fi] *= torch.arange(Fi, dtype=wf.dtype) / max(1, Fi)
+                env[o0:o0 + Fi] *= torch.arange(Fi, dtype=env.dtype) / max(1, Fi)
             if fo:
                 Fo = min(L, round(fo * spf))
                 wf[:, L - Fo:] *= (Fo - 1 - torch.arange(Fo, dtype=wf.dtype)).clamp(min=0) / max(1, Fo)
+                env[o1 - Fo:o1] *= (Fo - 1 - torch.arange(Fo, dtype=env.dtype)).clamp(min=0) / max(1, Fo)
             D = min(L, round(b["d"] * spf))
             if D:
                 r = torch.arange(1, D + 1, dtype=wf.dtype) / (D + 1)
@@ -904,7 +900,22 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
         reader.close()
     shown = sum(1 for p in pieces if p.get("trim") or p.get("post"))
     print(f"{tag} put together as shown: {shown} block{'s' if shown != 1 else ''} edited, {F2} frames ({F2 / FPS:.2f}s) from {sum(n for _, n in spans)} rendered")
-    return new, snd, F2
+    return new, snd, F2, env
+
+
+def shown_plan(pieces, starts):
+    """Where each piece's block sits in the film as it is shown: [{i, s0, n: its block as rendered, out: its length
+    as shown, at: its first frame as shown, d: the frames it dissolves in over}], and the film's length as shown.
+    With nothing done to the film after rendering, at is s0 and out is n."""
+    plan, at = [], 0
+    for i, (p, (s0, n)) in enumerate(zip(pieces, block_spans(pieces, starts))):
+        q = p.get("post") or {}
+        out = post_len(p, n) if p["kind"] == "shot" else n
+        d = q.get("dissolve", 0) if plan else 0
+        at = at - d if plan else 0
+        plan.append({"i": i, "s0": s0, "n": n, "out": out, "at": at, "d": d})
+        at += out
+    return plan, at
 
 
 def check_lengths(pieces):
@@ -1124,7 +1135,11 @@ def set_kind(pieces, kind, runup, loaded=(), has_video=False, roles=(None, None)
     lines, pinned = [], set()
     for i, p in enumerate(pieces):
         nm = p["name"]
-        m = re.search(r"<(?:Picture|Video|Audio|RefMod) \d+>", p["text"])
+        m = re.search(r"<(?:Picture|Video|Audio|RefMod) \d+>|<Audio copied>", p["text"])
+        if m and "copied" in m.group(0):   # the sound is held all the same; H3 has no name for it here
+            raise ValueError(f"{nm}: its words name the sound copied into it, and model kind = image hands H3 no references "
+                             "(Image to Video takes a prompt, a first frame and a last frame). Take the sound out of "
+                             "the words (it is copied all the same), or use model kind = reference")
         if m:
             raise ValueError(f"{nm}: its words say {'a RefMod of a card on it' if 'RefMod' in m.group(0) else m.group(0)}, and model kind = image hands H3 no references "
                              "(Image to Video takes a prompt, a first frame and a last frame). Take the tag out, "
@@ -1401,10 +1416,12 @@ def source_words(sv):
     return sv["mode"]
 
 
-def set_source(pieces, run_pins, sv, has_mask=False):
+def set_source(pieces, run_pins, sv, has_mask=False, drawn=False):
     """Settles what the source video is for when nothing was said, and for continue puts the clip on shot 1 as a
     pin. Call it on the whole timeline, before plan_pins. One place, so a plan made ahead of the render (the
-    Royale's) reads it exactly as a take does. -> sv, settled (None stays None)."""
+    Royale's) reads it exactly as a take does. drawn: the structure lock draws its control video from the source
+    video, which is then what the video is there for: the film follows it from its first frame, and doesn't also
+    open on its last ones. -> sv, settled (None stays None)."""
     from . import storyboard
     if sv is None:
         return None
@@ -1412,7 +1429,7 @@ def set_source(pieces, run_pins, sv, has_mask=False):
     if sv["mode"] is None:
         named = any(g["what"] == "source" and g["on"] for p in pieces if p["kind"] == "shot" for g in storyboard.read_pins(p.get("pins")))
         named = named or any(g["what"] == "source" and g["on"] for g in storyboard.read_pins(run_pins))
-        sv["mode"] = "edit" if has_mask else "pins" if named else "continue"
+        sv["mode"] = "edit" if has_mask else "pins" if named or drawn else "continue"
     if sv["mode"] == "continue":
         if sv["n"] < sv["tail"]:
             raise ValueError(f"source = continue {sv['tail']}: the source video is {sv['n']} frames; it needs {sv['tail']}. "
@@ -1691,7 +1708,6 @@ def _fp(*parts):
 
 _IDS = globals().get("_IDS") or {}   # big tensors' fingerprints, kept across the reload each queue does
 
-
 def _sums(t):
     """A big tensor by what is in it, without hashing all of it: for each frame its sum, and its sum weighted by
     place, so a frame painted on or moved gives other numbers. Rounded, so the order the sums are taken in doesn't show."""
@@ -1859,27 +1875,124 @@ def cache_put(fp, v, a, budget=None):
         except OSError:
             pass
         return
+    _prune(budget)
+
+
+def _prune(budget):
+    """Rendered pieces stay under the budget, and readings (read_put) under half of it again, in a folder of their
+    own: the oldest of each go first. (Sharing the one budget doesn't work: the pieces fill theirs and stay there.)"""
+    d = _cache_dir()
     try:  # pieces a storyboard project keeps a take of (royale_server, /h3royale/sb/keep): never pruned
         with open(os.path.join(d, "held.txt"), encoding="utf-8") as f:
             held = set(f.read().split())
     except OSError:
         held = set()
-    def stat(f):   # a file that went away meanwhile (the cache cleared from the page during a render): nothing to count
+
+    def listed(folder, skip=()):   # a file that went away meanwhile (the cache cleared from the page during a render): nothing to count
+        out = []
         try:
-            s = os.stat(f)
-            return s.st_mtime, s.st_size
+            names = os.listdir(folder)
         except OSError:
-            return None
-    files = sorted((s[0], s[1], f) for s, f in ((stat(os.path.join(d, f)), os.path.join(d, f))
-                                                 for f in os.listdir(d) if f.endswith(".pt") and f[:-3] not in held) if s)
-    total = sum(size for _, size, _ in files)
-    while files and total > budget:
-        _, size, f = files.pop(0)
-        total -= size
+            return out
+        for f in names:
+            if f.endswith(".pt") and f[:-3] not in skip:
+                try:
+                    st = os.stat(os.path.join(folder, f))
+                    out.append((st.st_mtime, st.st_size, os.path.join(folder, f)))
+                except OSError:
+                    pass
+        return sorted(out)
+
+    for files, room in ((listed(d, held), budget), (listed(_read_dir()), budget / 2)):
+        total = sum(x[1] for x in files)
+        while files and total > room:
+            _, size, f = files.pop(0)
+            total -= size
+            try:
+                os.remove(f)
+            except OSError:
+                pass
+
+
+# What a piece's words and references were read as (the text encoder's and the VAEs' work, some 10 to 15 s a piece),
+# kept on disk beside the rendered pieces (up to half the pieces' own limit again): another seed, sampler or LoRA strength on the same words and references
+# reads nothing again, and the text encoder isn't loaded for it. Named by the piece's own fingerprint less what the
+# reading never sees (enc_fp in fingerprint). Written and read back whole, so a kept reading is the same numbers.
+def _read_dir():
+    return royale_config.cache_dir("read")
+
+
+def _pack(x, depth=0):
+    """An encode's result as plain tensors, lists, dicts, words and numbers, which is all that is read back from a
+    file. Anything else in it, or a tensor that isn't in main memory: TypeError, and the reading isn't kept."""
+    if isinstance(x, torch.Tensor):
+        if x.device.type != "cpu":
+            raise TypeError("a tensor on the card")
+        return x.detach()
+    if x is None or isinstance(x, (str, int, float, bool)):
+        return x
+    if depth > 8:
+        raise TypeError("too deep")
+    if type(x).__name__ == "NestedTensor" and isinstance(getattr(x, "tensors", None), list):   # Comfy's picture + sound latent
+        return {"\x00nested": [_pack(t, depth + 1) for t in x.tensors]}
+    if type(x) is dict and all(isinstance(k, str) and not k.startswith("\x00") for k in x):
+        return {k: _pack(v, depth + 1) for k, v in x.items()}
+    if type(x) is list:
+        return [_pack(v, depth + 1) for v in x]
+    if type(x) is tuple:
+        return {"\x00tuple": [_pack(v, depth + 1) for v in x]}
+    raise TypeError(type(x).__name__)
+
+
+def _unpack(x):
+    if isinstance(x, dict):
+        if "\x00nested" in x:
+            import comfy.nested_tensor
+            return comfy.nested_tensor.NestedTensor([_unpack(t) for t in x["\x00nested"]])
+        if "\x00tuple" in x:
+            return tuple(_unpack(v) for v in x["\x00tuple"])
+        return {k: _unpack(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_unpack(v) for v in x]
+    return x
+
+
+def read_get(key):
+    if not key:
+        return None
+    p = os.path.join(_read_dir(), key + ".pt")
+    if not os.path.exists(p):
+        return None
+    try:
+        out = _unpack(torch.load(p, map_location="cpu", weights_only=True)["r"])
+    except Exception:
+        return None
+    try:
+        os.utime(p)  # newest-used survives pruning
+    except OSError:
+        pass
+    return out
+
+
+def read_put(key, value, budget=None):
+    if not key:
+        return
+    try:
+        packed = _pack(value)
+    except TypeError:
+        return
+    d = _read_dir()
+    tmp = os.path.join(d, key + ".tmp")
+    try:
+        torch.save({"r": packed}, tmp)
+        os.replace(tmp, os.path.join(d, key + ".pt"))
+    except (OSError, RuntimeError):   # a full disk: the reading is in hand and the take goes on
         try:
-            os.remove(f)
+            os.remove(tmp)
         except OSError:
             pass
+        return
+    _prune(float(royale_config.load()["cache_gb"]) * 2**30 if budget is None else budget)
 
 
 # ---------------------------------------------------------------- sound
@@ -1971,8 +2084,12 @@ def sound_roles(audio, audio_2, has_1, has_2, has_video, has_source=False):
     if "source" in (a1, a2) and not (has_video or has_source):
         raise ValueError("audio" + (" 2" if a2 == "source" else "") + " = source is a video's own soundtrack, "
                          "and no ref_video or source_video is wired")
-    if has_source:  # with a source video wired, source is that video's sound
-        a1, a2 = ("clip" if a == "source" else a for a in (a1, a2))
+    # the first sound is the reference video's own and the second the source video's. With only a source video
+    # wired, its sound may sit first (a graph from before each video had its own)
+    if a1 == "source" and has_source and not has_video:
+        a1 = "clip"
+    if a2 == "source" and has_source:
+        a2 = "clip"
     return [None if a1 == "generate" else a1, None if a2 == "off" else a2]
 
 
@@ -2077,23 +2194,28 @@ def gated_db(wf, sr):
 
 def mix_events(pieces, starts):
     """The storyboard's mixed sounds, from the whole timeline, before a solo run cuts it down: {(j, n): [(what, db,
-    glide, at)]}, the frames counted on the whole timeline. A level change or a stop glides across the bridge before
-    the shot it is on."""
+    glide, at)]}, the frames counted on the whole film as it is shown (shown_plan: a song runs on under a shot that
+    is trimmed, sped up, reversed or held, and isn't cut with it). A level change or a stop glides across the bridge
+    before the shot it is on."""
     events = {}
+    plan, _ = shown_plan(pieces, starts)
     for i, p in enumerate(pieces):
         for j, n, what, db, where in p.get("mix") or ():
-            at = 0 if where == "take" else starts[i]
-            glide = starts[i - 1] if (where != "take" and i and pieces[i - 1]["kind"] == "bridge") else at
+            at = 0 if where == "take" else plan[i]["at"]
+            glide = at
+            if where != "take" and i and pieces[i - 1]["kind"] == "bridge":   # from the bridge's first frame, the ones it holds of the shot before included
+                glide = max(plan[i - 2]["at"] if i > 1 else 0, plan[i - 1]["at"] - pieces[i - 1]["hin"])
             events.setdefault((j, n), []).append((what, db, glide, at))
     return events
 
 
-def mix_under(out, sr, events, refs, tag="", shift=0):
+def mix_under(out, sr, events, refs, tag="", shift=0, env=None):
     """Lay the storyboard's mixed sounds (mix_events) under the take's finished sound, in place. Each runs from the
     shot that started it (or the take's first frame), at its level below the take's own sound (measured over the
     whole take, one gain, no ducking), until it stops; started again later, it plays again from its own start.
     shift: the frame of the whole timeline this take starts on (a solo run's piece), so a sound started before it
-    comes in at the point it has reached there."""
+    comes in at the point it has reached there. env: a gain per sample of the take (post_film's fades to and from
+    black), which the mixed sounds follow."""
     scene = gated_db(out, sr)
     if scene is None:
         scene = -20.0
@@ -2148,6 +2270,8 @@ def mix_under(out, sr, events, refs, tag="", shift=0):
                 continue
             lin = 10 ** ((gain[lo:hi] + scene - own) / 20)
             lin[torch.isinf(gain[lo:hi])] = 0
+            if env is not None:
+                lin = lin * env[lo:hi]
             out[0, :, lo:hi] += wf[:, lo - r0:hi - r0] * lin
             laid.append(f"{lo / sr:.2f}s")
         if laid:
@@ -2277,7 +2401,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     P = len(pieces)
     N = sum(p["kind"] == "shot" for p in pieces)
     hold, drop, pin_mode = set_holds(pieces, hold, pin_mode)
-    sv = set_source(pieces, frame_pins, sv, source_mask is not None)
+    sv = set_source(pieces, frame_pins, sv, source_mask is not None,
+                    (read_lock(lock, control_video, source_video) or {}).get("from") == "source")
     edit = sv is not None and sv["mode"] == "edit"
     # the sound that is held from the first frame: a copied one, or under an edit the source video's own
     hk = cp if cp is not None else clip_k if edit else None
@@ -2326,7 +2451,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # the shot's hidden run-up left silent ahead of it)
         p["cps"], p["cat"], p["cpid"] = copied, p["astart"], None
         own = p.get("copy")
-        if own and not image:
+        if own:   # under model kind = image too: a copied sound is held, not handed over as a reference
             if copied is not None:
                 raise ValueError(f"{p['name']}: the storyboard copies audio {own['audio']} into it, and "
                                  + ("a sound is already copied by the audio setting" if cp is not None else
@@ -2696,7 +2821,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         solo_line = f"solo: only {name(solo)} of the {P} pieces" + (" (with its two shots)" if on_bridge else "")
         if any(p["still"] for p in pieces[a:b + 1]):
             solo_line += "; {still} isn't available in a solo run and was left out"
-        mix_shift = starts[a]
+        mix_shift = shown_plan(pieces, starts)[0][a]["at"]
         pieces = pieces[a:b + 1]
         for p in pieces:
             p["still"] = False
@@ -2979,8 +3104,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             lo += ["guide", LOCK_PATCH, [guide_video(p["guide"])[1], p["guide"]["off"], p["render"]], p["guide"]["how"], p["guide"]["strength"]]
         if cond_tag:
             lo += ["cond", cond_tag]
+        own_at = len(lo)
         if p.get("own"):   # what it renders with in place of the take's
             lo += ["own", R(i)["fp"]]
+        own_to = len(lo)
         if p["cps"] is not None and p["snd"] is not None:  # the sound itself and which stretch of it this piece holds
             lo += ["copy", aud_ids[hk] if p["cpid"] is None else p["cpid"], p["cat"], "whole latents"]
         if src is not None and p["video"]:  # the stretch is the video's, already above
@@ -3000,6 +3127,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                             [own_edit(p["pedit"]["video"], p["pedit"]["track"])[2], p["pedit"]["off"], p["render"]]), *eset(i)]
             if p.get("pedit") and p["pedit"].get("hide", "off") != "off":   # what H3 is shown of it, hidden
                 lo += ["hide", p["pedit"]["hide"], float(p["pedit"].get("blur", 24))]
+        # what its words and references are read from (encode): all of the above but its seed, the model, the sampler
+        # and the piece's own settings, which the text encoder and the VAEs never see; and not its neighbours below
+        p["enc_fp"] = _fp("encode", common[0], common[2:8], lo[0], lo[2:4], lo[5:own_at], lo[own_to:])
         bridge = p["kind"] == "bridge"
         if bridge:  # the shots it holds; a side that is a hard cut has no say in what the bridge renders
             nx = after(pieces, i)
@@ -3049,7 +3179,19 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         except Exception as e:
             print(f"{tag} progress report failed ({type(e).__name__}: {e}); the render goes on")
 
+    read_before = []
+
     def encode(p, still):
+        key = p.get("enc_fp") if use_cache else None
+        out = read_get(key)
+        if out is not None:
+            read_before.append(p["name"])
+            return out
+        out = encode_now(p, still)
+        read_put(key, out)
+        return out
+
+    def encode_now(p, still):
         if image:  # a prompt, and the pictures pinned on the render's first and last frame, if any
             ends = {g["i2v"]: pics[g["pic"]][:1] for g in p["fpins"] if g.get("i2v")}
             return MiniMaxH3ImageToVideo.execute(clip=clip, vae=vae, prompt=p["text"], width=w, height=h, length=p["render"],
@@ -3690,6 +3832,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             seen[key] = encode(p, still)
             _mark(f"encode piece {i + 1}/{P}")
         enc[i] = seen[key]
+    if read_before:
+        print(f"{tag} words and references read on an earlier take and not again: {', '.join(read_before)}")
 
     def get_enc(i):
         if i not in enc:  # the cache file went away between the check and the render
@@ -3738,16 +3882,17 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     settle(F)
     vol = read_volume(volume)
-    if sound and refs and mix_ev:
+    mixing, fades = bool(sound and refs and mix_ev), None
+    if mixing and vol == "level":
         # level rides the scene's own sound first and the mixed song goes in after, so nothing pulls the song
         # down under a line; then one gain for the whole file (match), the same loudness level would have given
-        if vol == "level":
-            from .rolling_core import ride_sound
-            st["audio"] = ride_sound(st["audio"], st["sr"])
-            vol = "match"
-        mix_under(st["audio"], st["sr"], mix_ev, refs, tag, mix_shift)
+        from .rolling_core import ride_sound
+        st["audio"] = ride_sound(st["audio"], st["sr"])
+        vol = "match"
     if has_post(pieces):   # the film as it is shown: trims, speed, reverse, freeze, colour, fades, dissolves, volume
-        st["sink"], st["audio"], F = post_film(st["sink"], st["audio"], st["sr"], pieces, starts, stream_to, tag)
+        st["sink"], st["audio"], F, fades = post_film(st["sink"], st["audio"], st["sr"], pieces, starts, stream_to, tag)
+    if mixing:   # under the film as it is shown: a song isn't cut, stretched or silenced with the shots over it
+        mix_under(st["audio"], st["sr"], mix_ev, refs, tag, mix_shift, fades)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None
     frames_out = st["sink"].finish(final_audio, vol)
     if st["sink"].path:

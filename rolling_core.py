@@ -58,6 +58,13 @@ class VideoFile:
             elif vs.duration and vs.time_base:
                 dur = float(vs.duration * vs.time_base)
             src_w, src_h = vs.codec_context.width, vs.codec_context.height
+            # a phone's video is stored lying down with a note of how far to turn it: read it as it is shown
+            try:
+                self.turn = _quarter_turns(next(c.decode(vs)))
+            except Exception:
+                self.turn = 0
+            if self.turn % 2:
+                src_w, src_h = src_h, src_w
         end_t = end if end and end > self.start else dur
         if end_t is None:
             raise ValueError(f"{os.path.basename(path)}: its length can't be read from the file; set an end on the box")
@@ -96,14 +103,16 @@ class VideoFile:
         """Frames a..b-1 of the 24 fps grid, by sample-and-hold, from a seek just before frame a."""
         import av
 
-        w, h = self.w, self.h
+        turn = self.turn
+        w, h = (self.h, self.w) if turn % 2 else (self.w, self.h)   # as stored, before it is turned
 
         def rgb(frame):
             try:
                 f = frame.reformat(width=w, height=h, format="rgb24", interpolation="AREA")
             except TypeError:
                 f = frame.reformat(width=w, height=h, format="rgb24")
-            return f.to_ndarray()
+            x = f.to_ndarray()
+            return np.ascontiguousarray(np.rot90(x, k=turn, axes=(0, 1))) if turn else x
 
         t_a = self.start + a / FPS
         back = 0.0
@@ -146,6 +155,13 @@ class VideoFile:
         if len(out) != b - a:
             raise ValueError(f"{self.path}: frames {a}-{b - 1} couldn't be read")
         return torch.from_numpy(np.stack(out)).float().div_(255.0)
+
+
+def _quarter_turns(frame):
+    """How many quarter turns anticlockwise a decoded frame is shown at (its file's rotation note), as Comfy's own
+    video reader counts them."""
+    r = getattr(frame, "rotation", 0) or 0
+    return int(round(r // 90)) % 4
 
 
 def _load_audio(path, start, seconds):

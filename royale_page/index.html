@@ -2006,7 +2006,7 @@ const KEYS = ["Click: pick a take (A, then B)", "Shift-click: pick B", "Double-c
   "M: the map, in compare", "I: info", "/ : search the runs"];
 async function renderFoot() {
   let s; try { s = await RY.status(); } catch (err) { return; }
-  const gb = s.cache.bytes / 2 ** 30, cap = (+CFG.cache_gb || 0) + (+CFG.mask_cache_gb || 0), used = gb >= 10 ? Math.round(gb) : gb.toFixed(1);
+  const gb = s.cache.bytes / 2 ** 30, cap = (+CFG.cache_gb || 0) * 1.5 + (+CFG.mask_cache_gb || 0), used = gb >= 10 ? Math.round(gb) : gb.toFixed(1);
   const cache = CFG.cache_gb == null ? `${used} GB` : +CFG.cache_gb > 0 ? `${used}/${cap} GB` : "Off";
   $("#foot").innerHTML = `<button id="setbtn" title="Rating, playback, what is saved and where, the cache">Settings</button><button id="keysbtn" title="${esc(KEYS.join("\n"))}">Keys</button>
     <span class="stat" title="What is saved with each run. Click to change it in Settings.">Logging: <b>${s.keep_words ? "Everything" : "Settings Only"}</b></span>

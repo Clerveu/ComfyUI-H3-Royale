@@ -77,7 +77,7 @@ SB_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 SB_FILE = re.compile(r"^[A-Za-z0-9_-]{1,80}\.mp4$")
 PAGE_FILE = re.compile(r"^[a-z0-9_.-]+\.(js|css)$")
 BOOT = time.time()
-CACHES = ("pieces", "masks", "places")
+CACHES = ("pieces", "read", "masks", "places")   # read: what pieces' words and references were read as, under the pieces' limit
 
 _index = {}                 # run id -> {sig, man, row, hay, body, etag}; man None = not a v2 run
 _state = {"rev": 0, "listed": 0.0, "ids": []}

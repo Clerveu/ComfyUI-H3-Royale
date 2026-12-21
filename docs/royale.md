@@ -285,7 +285,7 @@ One file, `h3_royale.json` in Comfy's user folder, made with its defaults the fi
 ```
 keep_words        true     false: no prompt, storyboard, arm words, place words or plan text is written anywhere; every setting still is
 cache_dir         ""       where rendered pieces, masks and places are kept; empty = <user folder>/h3_royale_cache
-cache_gb          8        rendered pieces; the oldest go first; 0 = off, every piece renders fresh
+cache_gb          8        rendered pieces; the oldest go first; 0 = off, every piece renders fresh. Half as much again holds what pieces' words and references were read as
 mask_cache_gb     4        0 = off
 places_keep_days  30       0 = a place is kept only in its run folder
 ```
