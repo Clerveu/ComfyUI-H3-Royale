@@ -2291,6 +2291,17 @@
       if (cur) runs.push(cur);
       runs.forEach((x, k) => { const v = k ? Object.assign(JSON.parse(JSON.stringify(u)), { id: uid() }) : u; v.a = x.a; v.b = x.b; out.push(v); });
     }
+    // two bars of one card, the same in all else, with only cuts between them: one bar (a pasted shot under a bar)
+    const same = (u) => JSON.stringify(Object.entries(u).filter(([k]) => !["id", "a", "b"].includes(k)).sort());
+    const plain = out.filter((u) => !timed(u)).sort((x, y) => (x.card < y.card ? -1 : x.card > y.card ? 1 : pos.get(x.a) - pos.get(y.a)));
+    for (let k = 1; k < plain.length; k++) {
+      const x = plain[k - 1], y = plain[k];
+      if (x.card !== y.card || same(x) !== same(y)) continue;
+      const gap = order.slice(order.indexOf(x.b) + 1, order.indexOf(y.a));
+      if (pos.get(y.a) > pos.get(x.b) && !gap.every(isCut)) continue;
+      if (pos.get(y.b) > pos.get(x.b)) x.b = y.b;
+      out.splice(out.indexOf(y), 1); plain.splice(k--, 1);
+    }
     P.uses = out;
   }
   function runsOf(ids) {   // the shots with these ids, in film order, in unbroken runs
