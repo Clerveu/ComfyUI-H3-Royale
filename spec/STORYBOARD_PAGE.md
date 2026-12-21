@@ -891,8 +891,12 @@ In this order:
   beats are read in the browser (`song_core.js`, copied from the old page's `mv_core.js`, which is untouched). The
   wizard (the song, who is in it, where and the look, the shots; every step skippable; opened again from the film's
   panel or beside Song on the timeline) makes ordinary cards and shots: characters over the whole film, places taking
-  turns a few shots each, the look over it all, shots at one of three paces (Full: the lengths) joined by bridges or
-  cuts, the next shot landing about half a second ahead of a sung line. The Song lane under the shots: waveform,
+  turns a few shots each, the look over it all, and the clips: one setting, Longest clip (15 s, H3's limit; the
+  owner, 12-21: no minimum, no paces, shots and bridges treated alike, each as long as it can be). Every cut lands
+  just ahead of a sung line (0.25 to 1.2 s, aiming at 0.5), so each clip holds whole lines; where nothing is sung a
+  cut is free, better on a beat; a cut on a line or inside one only when the longest clip forces it. Solved over the
+  whole stretch at once (the fewest clips whose cuts are all good), joined by bridges or cuts; the words for every
+  clip go on bridges too. The Song lane under the shots: waveform,
   beats, each lyric line where it is sung (clicked for the marker, dragged for its time), the song past the last shot
   with Add shots to cover it. The Lyrics tab: every line, the one sung lit and in view while the film plays, a click
   to go there, words typed in place, its time set to the marker, an .lrc pasted or dropped, plain lines pasted as new
@@ -900,7 +904,8 @@ In this order:
   sung line typed by hand would be (the page's wording, unchanged), for the line's singer or the first of the song's
   singers who is on the clip; Sung by changes it for one clip; no one singing gets the mouths-closed sentence. Calls
   made: a line has one singer (the page has no wording for two singing one line together); a line's words are spread
-  evenly to the next line, 8 s at most, as the old page did; Auto timeline over part of the film lands the shots after
+  evenly to the next line, 8 s at most, as the old page did, except that a cut up to 1.2 s ahead of the next line
+  leaves the whole line in the clip before it; Auto timeline over part of the film lands the shots after
   it as near to where they were as H3's lengths allow and says by how much (they rarely add up exactly, as with a blank
   shot); an edge dragged still moves what follows, as on any film. A clip starting on a sung line or up to 0.75 s into
   one has a red edge and a note. An empty stretch (a blank shot in time) has Fill it and Close it, and rendering

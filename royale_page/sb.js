@@ -1451,7 +1451,7 @@
         shotEdits(b, it);
         if (it.sh.gap && isBlank(it.sh) && inTime()) {   // an empty stretch: to fill or to close
           b.classList.add("gapb");
-          if (it.w > 150) b.append(el("div", { class: "gapacts" }, el("button", { text: "Fill it", title: "Shots in its place", onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); fillBlank(it.sh); } }),
+          if (it.w > 106) b.append(el("div", { class: "gapacts" }, el("button", { text: "Fill it", title: "Shots in its place", onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); fillBlank(it.sh); } }),
             el("button", { text: "Close it", title: "Take it out: the shots after it move earlier", onpointerdown: (e) => e.stopPropagation(), onclick: (e) => { e.stopPropagation(); deleteShots([it.sh.id]); } })));
         }
         for (const p of it.sh.pins || []) b.append(pinMark(p, it, b));
@@ -4659,6 +4659,8 @@ void main() {
   }
   // the lines sung in each block under the song: a line runs to the next one (8 s at most), its words spread evenly
   // over that time, each word in the block showing that moment; only the end of a whole line gets a full stop.
+  // A cut up to 1.2 s ahead of the next line is a cut between the two lines (it is where Auto timeline puts them):
+  // every word of the line is then in the clip before it, none handed to the next by the even spread.
   // -> Map(block ref -> [{k: the line's place in the lyrics, who, text}]). Worked out once per change (sungMemo)
   let sungMemo = null;
   function sungAll() {
@@ -4670,9 +4672,11 @@ void main() {
     lines.forEach((l, i) => {
       if (!l.text) return;
       const end = Math.min(i + 1 < lines.length ? lines[i + 1].t : l.t + 8, l.t + 8), words = l.text.split(/\s+/), got = new Map();
+      const nf = i + 1 < lines.length ? M.F(lines[i + 1].t) : null, f1 = M.F(l.t);
+      const cutAt = nf == null ? null : (spans.find(([a]) => a > f1 && a <= nf && a >= nf - 1.2 * FPS) || [null])[0];
       let lastRef = null;
       words.forEach((w, k) => {
-        const f = M.F(l.t + (end - l.t) * k / words.length), sp = spans.find(([a, b]) => f >= a && f < b);
+        const f0 = M.F(l.t + (end - l.t) * k / words.length), f = cutAt != null && f0 >= cutAt ? cutAt - 1 : f0, sp = spans.find(([a, b]) => f >= a && f < b);
         if (!sp) return;
         if (!got.has(sp[2])) got.set(sp[2], []); got.get(sp[2]).push(w);
         if (k === words.length - 1) lastRef = sp[2];
@@ -4946,36 +4950,32 @@ void main() {
   }
   const openBlanks = () => (inTime() ? P.shots.filter((s) => s.gap && isBlank(s)) : []);
 
-  // ---- Auto timeline: shots in time with the song over a stretch, in place of the shots there. The pace is the film's
-  // (P.song.auto): one of three in basic, the lengths themselves in full. One undo
-  const PACES = [["calm", "Calm", [6, 10, 3, 5]], ["steady", "Steady", [4, 7, 2.5, 4]], ["fast", "Fast", [2, 4, 1.5, 3]]];
+  // ---- Auto timeline: clips in time with the song over a stretch, in place of the shots there. A clip is a shot or a
+  // bridge, treated alike: each as long as it can be, every cut just ahead of a sung line (SONG.fill). The one thing
+  // set is how long a clip may get (P.song.auto.max, 15 s: H3's own limit). One undo
   function autoOpts() {
-    const a = Object.assign({ pace: "steady", every: "" }, (P.song && P.song.auto) || {}), p = (PACES.find(([k]) => k === a.pace) || PACES[1])[2];
-    const num = (v, d) => (said(v) && isFinite(+v) && +v > 0 ? +v : d);
-    const smin = num(a.smin, p[0]), smax = Math.max(smin, num(a.smax, p[1])), bmin = num(a.bmin, p[2]), bmax = Math.max(bmin, num(a.bmax, p[3]));
-    return { smin, smax, bmin, bmax, bridges: a.bridges == null ? pref["sb.join"] !== "cut" : !!a.bridges, every: a.every || "", pace: a.pace, own: ["smin", "smax", "bmin", "bmax"].some((k) => said(a[k])) };
+    const a = (P.song && P.song.auto) || {}, max = said(a.max) && isFinite(+a.max) ? Math.min(15, Math.max(2, +a.max)) : 15;
+    return { max, bridges: a.bridges == null ? pref["sb.join"] !== "cut" : !!a.bridges, every: a.every || "" };
   }
-  // the pace, cut or bridge, and words for every shot: the same rows in the wizard and in Auto timeline's own window
+  // the longest clip, cut or bridge, and words for every clip: the same rows in the wizard and in Auto timeline's own window
   function paceRows() {
     const A = () => (theSong().auto = theSong().auto || {}), o = autoOpts(), keep = (fn) => { snap(); fn(A()); save(); };
     const wrap = el("div", {}), redo = () => { wrap.replaceWith(paceRows()); };
     const seg = (opts, cur, on) => el("div", { class: "seg" }, ...opts.map(([k, t, tip]) => el("button", { class: cur === k ? "on" : "", text: t, title: tip || null, onclick: () => { keep((a) => on(a, k)); redo(); } })));
-    const len = (k) => { const i = el("input", { type: "number", min: 1, max: 15, step: 0.5 }); i.value = o[k]; i.onchange = () => { keep((a) => { a[k] = Math.min(15, Math.max(1, +i.value || o[k])); }); redo(); }; return i; };
-    wrap.append(prow("Pace", seg(PACES.map(([k, t, p]) => [k, t, `Shots of ${p[0]} to ${p[1]} s`]), o.own ? null : o.pace || "steady", (a, k) => { a.pace = k; for (const x of ["smin", "smax", "bmin", "bmax"]) delete a[x]; })),
-      prow("Shots", [len("smin"), el("span", { class: "dim sm", text: "to" }), len("smax"), el("span", { class: "dim sm", text: "s" })], { tier: o.own ? null : 2, cls: "lens", tip: "The shortest and the longest shot." }),
+    wrap.append(slider("Longest clip", { min: 2, max: 15, step: 1, value: o.max, rest: 15, fmt: (v) => v + " s", set: (v) => keep((a) => { if (v === 15) delete a.max; else a.max = v; }),
+        tip: "Each shot and bridge runs as long as this allows and ends just ahead of a sung line, so no line is cut in two. Lower it for faster cutting." }),
       prow("Joined by", seg([[true, "Bridges", "One shot runs into the next with no cut"], [false, "Cuts", "The next shot simply starts"]], o.bridges, (a, k) => { a.bridges = k; })));
-    if (o.bridges) wrap.append(prow("Bridges", [len("bmin"), el("span", { class: "dim sm", text: "to" }), len("bmax"), el("span", { class: "dim sm", text: "s" })], { tier: o.own ? null : 2, cls: "lens", tip: "The shortest and the longest bridge." }));
-    const ev = el("textarea", { class: "one", rows: 2, placeholder: "Optional. Say what is on screen in every shot: zara dances in the rain." }); ev.value = o.every;
+    const ev = el("textarea", { class: "one", rows: 2, placeholder: "Optional. Say what is on screen in every clip: zara dances in the rain." }); ev.value = o.every;
     ev.onfocus = () => snap(); ev.oninput = () => { A().every = ev.value; save(); };
-    wrap.append(fld("In every shot", ev, { cls: "cf", tip: "Each shot starts with these words. Change any shot's afterwards." }));
-    if (basic()) for (const r of wrap.querySelectorAll('[data-tier="2"]')) r.style.display = "none";   // basic: the three paces; lengths already set still show (their tier is taken off)
+    wrap.append(fld("In every clip", ev, { cls: "cf", tip: "Every shot and bridge starts with these words. Change any one's afterwards." }));
     return wrap;
   }
-  // shots over a stretch of `frames`, their joins set; lineAt: where sung lines start in it, in frames
-  function shotsFor(frames, lineAt, o, exact) {
-    const r = SONG.fill({ frames, lines: lineAt, smin: o.smin, smax: o.smax, bmin: o.bmin, bmax: o.bmax, bridges: o.bridges, exact });
-    const shots = r.pieces.map((p) => { const s = Object.assign(newShot(), { len: p.shot, frames: p.shot, text: (o.every || "").trim() });
-      Object.assign(s.join, holdPatch(5)); if (p.bridge) Object.assign(s.join, { kind: "flow", len: p.bridge - 10, frames: p.bridge }); else s.join.kind = "cut"; return s; });
+  // clips over a stretch of `frames`, their joins set; lineAt, beatAt: where sung lines start and where the beats fall
+  // in it, in frames. Shots and bridges alike get the words for every clip
+  function shotsFor(frames, lineAt, o, exact, beatAt) {
+    const r = SONG.fill({ frames, lines: lineAt, beats: beatAt || [], max: o.max, bridges: o.bridges, exact }), every = (o.every || "").trim();
+    const shots = r.pieces.map((p) => { const s = Object.assign(newShot(), { len: p.shot, frames: p.shot, text: every });
+      Object.assign(s.join, holdPatch(5)); if (p.bridge) Object.assign(s.join, { kind: "flow", len: p.bridge - 10, frames: p.bridge, text: every }); else s.join.kind = "cut"; return s; });
     return { shots, used: r.used };
   }
   function autoFill(k0, k1, o) {   // P.shots[k0 .. k1] made again; at the film's end, on to the end of the song
@@ -4983,10 +4983,11 @@ void main() {
     const isEnd = k1 === P.shots.length - 1, from = at.get(sref(first)), endF = at.get(sref(lastS)) + rawOn(lastS);
     const to = isEnd && M && M.t1 ? Math.max(endF, Math.round(M.F(M.t1))) : endF;
     const lineAt = M ? lyricLines().filter((l) => (l.text || "").trim()).map((l) => M.F(l.t + M.off) - from) : [];
+    const beatAt = M && songAn.get(M.c.file) ? (songAn.get(M.c.file).beats || []).map((t) => M.F(t) - from).filter((f) => f >= 0 && f <= to - from) : [];
     let miss = 0;
     guarded(() => {
       const before = barsBefore(), gone = P.shots.slice(k0, k1 + 1), spans = gone.map((s) => [at.get(sref(s)) - from, s]);
-      const { shots, used } = shotsFor(to - from, lineAt, o, !isEnd); if (!shots.length) return;
+      const { shots, used } = shotsFor(to - from, lineAt, o, !isEnd, beatAt); if (!shots.length) return;
       const lastNew = shots[shots.length - 1]; if (!isEnd) lastNew.join = lastS.join; else if (!P.loop) lastNew.join.kind = "cut";
       miss = isEnd ? 0 : used - (to - from);
       // each new shot is under the bars of the shot that was there where it starts
@@ -5006,7 +5007,7 @@ void main() {
     let over = run ? "sel" : "all";
     const where = el("div", { class: "seg" }), paint = () => { where.textContent = ""; for (const [k, t] of [["all", "The whole film"], ...(run ? [["sel", run.length === 1 ? `Shot ${run[0] + 1}` : `Shots ${run[0] + 1} to ${run[run.length - 1] + 1}`]] : [])]) where.append(el("button", { class: over === k ? "on" : "", text: t, onclick: () => { over = k; paint(); } })); };
     paint();
-    dialog(dlgHead("Auto timeline"), el("div", { class: "note dnote", text: "New shots in time with the song, in place of the ones there." }), prow("Over", where), paceRows(),
+    dialog(dlgHead("Auto timeline"), el("div", { class: "note dnote", text: "New shots and bridges in place of the ones there, each cut just ahead of a sung line." }), prow("Over", where), paceRows(),
       dlgFoot(null, el("button", { class: "go", text: "Fill", onclick: () => { closeDialog(); autoFill(over === "sel" ? run[0] : 0, over === "sel" ? run[run.length - 1] : P.shots.length - 1, autoOpts()); } })));
   }
 
@@ -5105,7 +5106,7 @@ void main() {
     if (active && active.closest && active.closest("#dlg .wiz") && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;   // typing in it: left as it is
     wizAt = step = Math.max(0, Math.min(WIZ.length - 1, step)); dlgBack = null;
     const body = el("div", { class: "wizbody" }, ...[wizSong, wizCast, wizPlaces, () => [paceRows()]][step]().filter(Boolean));
-    if (basic()) for (const r of body.querySelectorAll('[data-tier="2"], [data-tier="3"]')) r.style.display = "none";   // basic: what every film needs; anything set still shows (its tier is taken off)
+    if (basic()) for (const r of body.querySelectorAll('.pr[data-tier="2"], .pr[data-tier="3"]')) r.style.display = "none";   // basic: what every film needs; anything set still shows (its tier is taken off)
     const steps = el("div", { class: "wizsteps" }, ...WIZ.map((t, k) => el("button", { class: k === step ? "on" : k < step ? "done" : "", onclick: () => songWizard(k) }, el("i", { text: String(k + 1) }), t)));
     const end = () => { wizAt = -1; closeDialog(); if (!songUse() && songCardAny() && songCardAny().file && P.shots.length) putSong(); draw(); };
     const last = step === WIZ.length - 1;
@@ -5132,7 +5133,8 @@ void main() {
     await guarded(() => {
       if (!c.dur) c.dur = dur;
       const lineAt = S.lines.filter((l) => (l.text || "").trim()).map((l) => (l.t + off - t0) * FPS);
-      const { shots } = shotsFor(Math.round((t1 - t0) * FPS), lineAt, o, false); if (!shots.length) return;
+      const beatAt = ((songAn.get(c.file) || {}).beats || []).map((t) => (t - t0) * FPS).filter((f) => f >= 0);
+      const { shots } = shotsFor(Math.round((t1 - t0) * FPS), lineAt, o, false, beatAt); if (!shots.length) return;
       if (!P.loop) shots[shots.length - 1].join.kind = "cut";
       P.shots = shots; derive();
       const a = sref(shots[0]), b = sref(shots[shots.length - 1]), whole = (card) => { P.uses = P.uses.filter((u) => u.card !== card.id); P.uses.push({ id: uid(), card: card.id, a, b }); };

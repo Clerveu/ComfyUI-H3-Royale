@@ -1,5 +1,5 @@
 // A song for the storyboard page's music video mode: nothing here touches the page. Copied from the older music
-// video page's mv_core.js (which keeps its own), with the shot filler rewritten for the storyboard page's blocks.
+// video page's mv_core.js (which keeps its own); the shot filler is this page's own.
 //
 //   SONG.analyze(arrayBuffer)            -> {dur, buffer, peaks, vocal, beatEnv}: the song read in the browser, 100 frames a second
 //   SONG.beats(an)                       -> beat times in seconds
@@ -7,7 +7,7 @@
 //   SONG.parseLRC(text)                  -> [{t, text}]
 //   SONG.toLRC(lines)                    -> the same lines as .lrc text
 //   SONG.autoOffset(lines, an)           -> {offset, sure}: how far the lyrics have to move to land on the singing in this file
-//   SONG.fill(o)                         -> [{shot, bridge}]: shots (and the bridge after each, or 0 for a cut) over a stretch
+//   SONG.fill(o)                         -> {pieces: [{shot, bridge}], used}: clips over a stretch, as long as they can be, each cut just ahead of a sung line
 (function () {
   const FPS = 24, HOP = 100, MIN_LEN = 22, MAX_LEN = 362;   // the engine's numbers (royale_fields.py, storyboard.py)
   const LANGS = ["English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese", "Korean", "Chinese", "Russian", "Dutch", "Swedish", "Polish"];
@@ -96,59 +96,70 @@
   }
 
   // ---------------------------------------------------------------- shots over a stretch
-  // Shot, bridge, shot, bridge ... (or shot, shot, shot with cuts) over o.frames frames, built straight from the
-  // lengths H3 makes (17k+5 frames). o.lines: where sung lines start, in frames from the stretch's start. Each step
-  // tries every shot length and bridge length allowed and keeps the pair whose next shot starts best: just ahead of a
-  // sung line (about half a second before it), never on one or in its first 0.75 s (what the page flags), else
-  // nearest the middle lengths. A bridge overlaps each of its shots by 5 frames, so on screen it adds its length
-  // less 10. o.exact: the stretch has shots after it, so the last pieces are picked to end on its last frame, or as
-  // near as H3's lengths allow.
-  // o: {frames, lines, smin, smax, bmin, bmax (seconds), bridges: true | false, exact}
+  // Clips over o.frames frames, each as long as it can be, every cut just ahead of a sung line. A clip is a shot or
+  // a bridge, handled alike: shot, bridge, shot ... ending on a shot (or shot, shot, shot with cuts), in the lengths
+  // H3 makes (17k+5 frames; a bridge shares 5 frames with each of its shots, so on screen it adds its length less 10).
+  // Only where a line starts is known, so a cut is good where the next line starts 0.25 to 1.2 s after it (0.5 s is
+  // the aim): then no line straddles a cut and each clip holds whole lines. H3's lengths are 0.7 s apart and that
+  // window is about 1 s wide, so a cut can be put ahead of any line within reach. Where nothing is sung a cut is free,
+  // better on a beat. A cut on a line or inside one is the last resort (a line longer than the longest clip).
+  // The whole stretch is solved at once (the fewest clips whose cuts are all good), so going long early never forces
+  // a cut through a line later.
+  // o: {frames, lines: where sung lines start (frames from the stretch's start), beats: the same for beats, max: the
+  //     longest clip in seconds, bridges: true | false, exact: the stretch has shots after it, so it ends on its last
+  //     frame or as near as H3's lengths allow}
   // -> {pieces: [{shot, bridge}] (frames; bridge: the bridge after it as rendered, 0 = a cut or the end), used: frames covered}
   function fill(o) {
-    const H = 5, end = Math.floor(o.frames), lines = o.lines || [];
-    const grid = (lo, hi) => { const g = []; for (let f = MIN_LEN; f <= MAX_LEN; f += 17) if (f >= lo * FPS - 0.5 && f <= hi * FPS + 0.5) g.push(f);
-      return g.length ? g : [Math.min(MAX_LEN, Math.max(MIN_LEN, 17 * Math.max(1, Math.round((((lo + hi) / 2) * FPS - 5) / 17)) + 5))]; };
-    const S = grid(o.smin, o.smax), B = o.bridges ? grid(o.bmin, o.bmax) : [0];
-    const own = (lb) => (lb ? lb - 2 * H : 0);   // what a bridge adds on screen
-    const midS = (o.smin + o.smax) / 2 * FPS, midB = o.bridges ? (o.bmin + o.bmax) / 2 * FPS : 0;
-    const onLine = (f) => lines.some((L) => L - f >= -0.75 * FPS && L - f < 0.05 * FPS);
-    const score = (f, ls, lb, bf) => {   // lower is better; f: the next shot's start, bf: the bridge's start
-      let best = Infinity;
-      for (const L of lines) { const d = (L - f) / FPS; if (d >= 0.25 && d <= 1.2) best = Math.min(best, Math.abs(d - 0.5)); }
-      return (onLine(f) ? 10 : 0) + (lb && onLine(bf) ? 10 : 0) + (best < Infinity ? best : 2) + 0.03 * (Math.abs(ls - midS) + Math.abs(lb - midB)) / FPS;
-    };
-    const out = []; let f = 0;
-    for (let guard = 0; guard < 2000; guard++) {
-      const room = end - f, last = S.filter((ls) => ls <= room).pop();
-      if (room < S[0] + own(B[0]) + S[0]) {   // no room for another shot after this one: this one is the last
-        if (last) { out.push({ shot: last, bridge: 0 }); f += last; }
-        break;
-      }
-      let pick = null;
-      for (const ls of S) for (const lb of B) {
-        const nf = f + ls + own(lb); if (end - nf < S[0]) continue;
-        const sc = score(nf, ls, lb, f + ls); if (!pick || sc < pick[0]) pick = [sc, ls, lb, nf];
-      }
-      if (!pick) { if (last) { out.push({ shot: last, bridge: 0 }); f += last; } break; }
-      out.push({ shot: pick[1], bridge: pick[2] }); f = pick[3];
+    const end = Math.floor(o.frames), H = 5, lines = [...(o.lines || [])].sort((a, b) => a - b), beats = o.beats || [];
+    if (end < MIN_LEN) return { pieces: [], used: 0 };
+    const maxF = Math.min(MAX_LEN, Math.max(MIN_LEN, Math.round((o.max || 15) * FPS)));
+    const shots = [], owns = [];   // what a shot, and a bridge, can add on screen
+    for (let g = MIN_LEN; g <= MAX_LEN; g += 17) { if (g <= maxF || !shots.length) shots.push(g); if (g - 2 * H <= maxF || !owns.length) owns.push(g - 2 * H); }
+    // how long a line is taken to last: to the next line, or one and a half times the usual gap (3 to 8 s)
+    const gaps = lines.slice(1).map((t, i) => t - lines[i]).sort((a, b) => a - b), usual = gaps.length ? gaps[gaps.length >> 1] : 4 * FPS;
+    const D = Math.min(8 * FPS, Math.max(3 * FPS, 1.5 * usual)), ends = lines.map((t, i) => Math.min(i + 1 < lines.length ? lines[i + 1] : Infinity, t + D));
+    const top = end + 9, cut = new Float32Array(top + 1);   // what a cut at each frame costs
+    let li = 0, bi = 0;
+    for (let f = 0; f <= top; f++) {
+      while (li < lines.length && ends[li] <= f) li++;          // lines[li]: the first line not over yet
+      while (bi < beats.length && beats[bi] < f - 1.5) bi++;
+      let lead = Infinity, hit = false;
+      for (let k = li; k < lines.length && lines[k] - f <= 1.2 * FPS; k++) { const d = lines[k] - f;
+        if (d < 0.25 * FPS && d >= -0.75 * FPS) hit = true;        // on a line, or in its first 0.75 s: what the page flags
+        else if (d >= 0.25 * FPS) lead = Math.min(lead, Math.abs(d - 0.5 * FPS)); }
+      if (hit) { cut[f] = 100; continue; }
+      if (lead < Infinity) { cut[f] = 0.02 * lead; continue; }   // just ahead of a line
+      if (li < lines.length && lines[li] <= f) { cut[f] = 40; continue; }   // inside a line that is still going
+      cut[f] = bi < beats.length && Math.abs(beats[bi] - f) <= 1.5 ? 0.3 : 0.6;   // nothing sung here
     }
-    if (o.exact && out.length && f !== end) {   // the last three shots again, any length H3 makes, to end where the stretch ends
-      const k = Math.max(0, out.length - 3), head = out.slice(0, k), tail = out.slice(k);
-      const f0 = head.reduce((a, p) => a + p.shot + own(p.bridge), 0), all = []; for (let g = MIN_LEN; g <= MAX_LEN; g += 17) all.push(g);
-      const Bs = o.bridges ? [...new Set([...B, ...all.filter((g) => g <= Math.max(...B) + 34)])] : [0];
-      let best = null;
-      const walk = (i, at, acc) => {
-        if (i === tail.length) { const miss = Math.abs(end - at), far = acc.reduce((a, p, j) => a + Math.abs(p.shot - tail[j].shot) + Math.abs(p.bridge - tail[j].bridge), 0);
-          if (!best || miss < best[0] || (miss === best[0] && far < best[1])) best = [miss, far, acc.slice(), at]; return; }
-        const lastOne = i === tail.length - 1;
-        for (const ls of all) { if (at + ls > end + 8) break;
-          for (const lb of lastOne ? [0] : Bs) { acc.push({ shot: ls, bridge: lb }); walk(i + 1, at + ls + own(lb), acc); acc.pop(); } }
-      };
-      walk(0, f0, []);
-      if (best) { out.length = 0; out.push(...head, ...best[2]); f = best[3]; }
+    // a clip under 2.5 s only when nothing else fits; and of two ways with as many clips, the one without a short one among long ones
+    const short = (n) => (n < 60 ? 0.8 * (60 - n) / 60 : 0) + 0.15 * Math.pow(Math.max(0, maxF - n) / maxF, 2);
+    const INF = 1e18, cs = new Float64Array(top + 1).fill(INF), cb = new Float64Array(top + 1).fill(INF), ps = new Int32Array(top + 1).fill(-1), pb = new Int32Array(top + 1).fill(-1);
+    const limit = o.exact ? end + 8 : end, last = (e) => (o.exact ? 60 * Math.abs(end - e) : 600 * (end - e) / FPS);   // the stretch is covered, whatever the cuts cost
+    let best = INF, bestAt = -1, bestLen = 0;
+    cs[0] = 0;
+    for (let f = 0; f <= limit; f++) {
+      if (cs[f] < INF) for (const g of shots) {   // a shot from f: the film's last, or on to what follows
+        const e = f + g; if (e > limit) break;
+        const c = cs[f] + 1 + short(g), fin = c + last(e);
+        if (fin < best) { best = fin; bestAt = f; bestLen = g; }
+        if (e + MIN_LEN > limit) continue;
+        const to = o.bridges ? cb : cs, from = o.bridges ? pb : ps, v = c + cut[e];
+        if (v < to[e]) { to[e] = v; from[e] = f; }
+      }
+      if (o.bridges && cb[f] < INF) for (const n of owns) {   // a bridge from f, to the shot after it
+        const e = f + n; if (e + MIN_LEN > limit) break;
+        const v = cb[f] + 1 + short(n) + cut[e];
+        if (v < cs[e]) { cs[e] = v; ps[e] = f; }
+      }
     }
-    return { pieces: out, used: f };
+    if (bestAt < 0) return { pieces: [], used: 0 };
+    const out = [{ shot: bestLen, bridge: 0 }];
+    for (let f = bestAt; f > 0;) {   // back along the way it came
+      if (o.bridges) { const b0 = ps[f], s0 = pb[b0]; out.unshift({ shot: b0 - s0, bridge: f - b0 + 2 * H }); f = s0; }
+      else { const s0 = ps[f]; out.unshift({ shot: f - s0, bridge: 0 }); f = s0; }
+    }
+    return { pieces: out, used: bestAt + bestLen };
   }
 
   window.SONG = { FPS, LANGS, analyze, beats, findLyrics, parseLRC, toLRC, autoOffset, fill };
