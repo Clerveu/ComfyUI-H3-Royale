@@ -6,7 +6,7 @@
                                       a timeline of shots, written out as a storyboard for the Royale node
   GET  /h3royale/storyboard           the storyboard page (royale_page/storyboard.html): a film as shots, joins and
                                       cards, written out as a storyboard for the Royale node
-  POST /h3royale/sb/plan              {storyboard, prompt, pictures, tracks, sounds, seed, checks}: what each piece would be sent;
+  POST /h3royale/sb/plan              {storyboard, prompt, pictures, tracks, sounds, seed, checks, refmods}: what each piece would be sent;
                                       with checks (the film's settings), everything a run refuses before rendering
                                       (storyboard.build, nothing rendered): {pieces: [{kind, prompt, media, frames,
                                       seed}], notes} or {error}
@@ -515,7 +515,8 @@ def register(routes):
         shape = rolling_timeline.refs_shape(refs)
         rolling_timeline.plan_pins(pieces, None, loaded, sv=sv, wired=(False, False), shape=shape)
         runup = 17 if ck.get("lead_in") else 0
-        rolling_timeline.set_kind(pieces, rolling_timeline.read_kind(ck.get("model_kind") or "reference"), runup, loaded)
+        rolling_timeline.set_kind(pieces, rolling_timeline.read_kind(ck.get("model_kind") or "reference"), runup, loaded,
+                                  has_mods=any(p.get("mods") for p in pieces))
         rolling_timeline.pre_checks(pieces, runup, built["solo"])
         for p in pieces:   # a block's own eta / s noise, on a sampler that has them
             o = p.get("own") or {}
@@ -553,6 +554,24 @@ def register(routes):
         refs = {"videos": vids, "tracks": tracks, "sounds": [x for x in snds if x is not None], "names": {"videos": vn, "sounds": sn}} if vids or snds else None
         return pics, refs
 
+    def _mods_said(said):
+        """The RefMods a film's cards use, as the page lists them from the library: [{"name", "look": "image" |
+        "video" | None, "voice": bool}] (rolling_refmods.shape's form), or None when it names none."""
+        out = [{"name": str(m.get("name") or ""), "look": m.get("look") if m.get("look") in ("image", "video") else None, "voice": bool(m.get("voice"))}
+               for m in (said if isinstance(said, list) else []) if isinstance(m, dict) and m.get("name")]
+        return out or None
+
+    def _mods_stand_in(said):
+        """A bundle with the shape of the stack a run would be handed, for /sb/check: nothing of a RefMod is read."""
+        from types import SimpleNamespace
+        rows = []
+        for m in _mods_said(said) or []:
+            if m["look"]:
+                rows.append((SimpleNamespace(kind=m["look"], path="", name=m["name"], latent=None), 1.0))
+            if m["voice"]:
+                rows.append((SimpleNamespace(kind="audio", path="", name=m["name"], latent=None), 1.0))
+        return rows or None
+
     @routes.post("/h3royale/sb/check")
     async def sb_check(request):
         """{settings, prompt, storyboard, media}: the storyboard page's film through the Royale box's own run, up to
@@ -562,13 +581,14 @@ def register(routes):
             b = await request.json()
             settings, media = b.get("settings"), b.get("media")
             prompt, sb = str(b.get("prompt") or ""), str(b.get("storyboard") or "")
+            mods = _mods_stand_in(b.get("refmods"))
         except (ValueError, TypeError, AttributeError):
             return _fail("the request isn't in the shape expected")
         pkg = sys.modules[__package__]
 
         def go():
             try:
-                pkg.royale(prompt, settings, sb, None, None, None, None, None, {}, check=_check_media(media))
+                pkg.royale(prompt, settings, sb, None, mods, None, None, None, {}, check=_check_media(media))
                 return {"ok": True}
             except ValueError as e:
                 return {"error": str(e)}
@@ -585,8 +605,9 @@ def register(routes):
             n_s, trk = int(b.get("sounds") or 0), [bool(t) for t in b.get("tracks") or []]   # tracks: a video each, has its sound
             refs = {"videos": len(trk), "tracks": trk, "sounds": n_s} if n_s or trk else None
             loaded = list(range(1, int(b.get("pictures") or 0) + 1))
+            mods = _mods_said(b.get("refmods"))
             built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
-                                     loaded, refs=refs, view=True)
+                                     loaded, refs=refs, view=True, mods=mods)
             ck = b.get("checks")
             if isinstance(ck, dict):   # what a run checks before it renders anything, with the film's settings
                 _sb_checks(built, str(b.get("prompt") or ""), ck, loaded, refs)
@@ -601,8 +622,25 @@ def register(routes):
             p["prompt"] = p["prompt"].replace(storyboard.COPIED, tag)
             if p.get("marked"):
                 p["marked"] = p["marked"].replace(storyboard.COPIED, tag)
+        # a card's RefMod, by the tag the page shows it under: a picture numbered after the piece's own, a video or a
+        # sound after the media loader's (as every video and sound tag is here). "refmods": [[name, look | voice,
+        # strength, its tag]]
+        kinds = {m["name"]: m for m in mods or []}
+        for p in built["pieces"]:
+            at = {"image": sum(1 for m in p["media"] if m.startswith("picture_")), "video": len(trk), "audio": sum(trk) + n_s}
+            word, tags = {"image": "Picture", "video": "Video", "audio": "Audio"}, []
+            for r in p.get("refmods") or []:
+                kind = "audio" if r[1] == "voice" else kinds[r[0]]["look"]
+                at[kind] += 1
+                tags.append(f"<{word[kind]} {at[kind]}>")
+                r.append(tags[-1])
+            if tags:
+                put = lambda t, tags=tags: storyboard.MOD_TAG.sub(lambda m: tags[int(m.group(1))] if int(m.group(1)) < len(tags) else m.group(0), t)
+                p["prompt"] = put(p["prompt"])
+                if p.get("marked"):
+                    p["marked"] = put(p["marked"])
         # marked: what it is sent with where each part came from (storyboard.mk); subjects: {"1": "zara"}
-        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends", "own", "marked", "subjects")} for p in built["pieces"]],
+        return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends", "own", "marked", "subjects", "refmods")} for p in built["pieces"]],
                       "notes": built["notes"]})
 
     @routes.post("/h3royale/sb/read")

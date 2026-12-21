@@ -13,6 +13,10 @@ made from one picture is a <Picture n>, a voice is an <Audio n>.
 Here a RefMod is one name with a look weight and a voice weight (either may be missing), which is what an
 arm changes:  refmod 1 look = 0.6   refmod 1 voice = 0   refmod mira = off
 
+A RefMod that a storyboard card names ("refmod: Mira v2, look 0.8" under the card) is handed only to the pieces
+that card is on, at the card's strength, and to no other piece; the rest of the stack goes to every piece, as
+it always did. storyboard.build says which (a piece's "refmods"), rolling_timeline.set_mods settles the rows.
+
 No Comfy imports at the top, so the arm handling can be tested on its own.
 """
 import os
@@ -68,6 +72,12 @@ def groups(mods):
             g[ch] = mod
         g["weights"][ch] = round((g["weights"][ch] or 0.0) + strength, 4)
     return out
+
+
+def shape(gs):
+    """What the storyboard needs to know of the stack: each RefMod's name, what H3 counts its look as, and
+    whether it has a voice."""
+    return [{"name": g["name"], "look": g["look"].kind if g["look"] is not None else None, "voice": g["voice"] is not None} for g in gs]
 
 
 def state(gs):

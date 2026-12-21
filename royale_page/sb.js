@@ -363,14 +363,36 @@
   const heardOnly = (cards, c) => !!cards.heard && (cards.heard.has(c.id) || P.cards.some((v) => v.of === c.id && cards.heard.has(v.id)));
   // How H3 gets a file, from what its bar is for. sound: copy (the recording is the sound), under (mixed in afterwards),
   // roll (runs along as a reference), whole (handed over as it is). video: whole, or frames (carried on from)
-  const howOf = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" ? (u.use === "continue" ? "frames" : u.use === "guide" ? "guide" : u.use === "swap" || (u.use === "own" && u.how === "roll") ? "roll" : "whole")
+  const howOf = (u) => { const c = cardOf(u.card) || {}; return isMod(c) ? "whole" : c.kind === "video" ? (u.use === "continue" ? "frames" : u.use === "guide" ? "guide" : u.use === "swap" || (u.use === "own" && u.how === "roll") ? "roll" : "whole")
     : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll", "guide"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
   // a place is somewhere to stage shots in, or that exact framing: its picture on the first frame of each shot under the bar
   const placePic = (c) => (c.pics || [])[0] || (c.of && (cardOf(c.of) || {}).pics || [])[0] || null;
   const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
-  const freshUse = (c) => (c.kind === "sound" ? { use: "copy", who: [] } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
+  // ---- RefMods: saved, already encoded references of the Fantastic H3 Prompt Builder pack, picked from its library by
+  // name. A card's look (c.mod: {name, w}) or voice (c.vmod) can be one, beside or in place of pictures or a sample; a
+  // sound or video card can be one in place of its file. A RefMod is not a file: nothing that needs the file's own
+  // frames or samples is offered for it. Without that pack, or with nothing in its library, none of this is shown.
+  // One the library no longer has stays on its card, marked, and is left out of what is sent
+  let modLib = [];   // [{name, look: {file, kind: image | video} | null, voice: {file} | null, preview, mtime}]
+  async function readMods() {
+    try { const d = await getJSON("/minimax_h3/refmods");
+      modLib = (d.items || []).filter((x) => x && x.name && (x.visual || x.audio)).map((x) => ({ name: x.name, preview: x.preview || null, mtime: x.mtime || 0, folder: x.folder || "",
+        look: x.visual && x.visual.file ? { file: x.visual.file, kind: x.visual.kind === "image" ? "image" : "video" } : null, voice: x.audio && x.audio.file ? { file: x.audio.file } : null })); }
+    catch (e) { modLib = []; }
+  }
+  const modOf = (name) => modLib.find((m) => m.name === name) || null;
+  const modW = (x) => (x && said(x.w) ? Math.min(2, Math.max(0.05, +x.w || 1)) : 1);
+  // a card's RefMod look and voice as they are sent: a variant with no look of its own is seen by the one it is a variant of
+  const lookMod = (c) => { const m = c && c.mod && modOf(c.mod.name); return m && m.look ? { name: m.name, kind: m.look.kind, file: m.look.file, w: modW(c.mod), mtime: m.mtime } : null; };
+  const voiceMod = (c) => { const m = c && c.vmod && modOf(c.vmod.name); return m && m.voice ? { name: m.name, kind: "audio", file: m.voice.file, w: modW(c.vmod), mtime: m.mtime } : null; };
+  const isMod = (c) => isFile(c) && !c.file && !!(c.kind === "sound" ? c.vmod : c.mod);   // a sound or video card that is a RefMod, not a file
+  const fileMod = (c) => (!isMod(c) ? null : c.kind === "sound" ? voiceMod(c) : lookMod(c));
+  const modPic = (name) => { const m = modOf(name); return m && m.preview ? "/minimax_h3/refmods/preview?name=" + encodeURIComponent(m.preview) : null; };
+  // what a bar of a RefMod card can be for: a reference, or the person's own words. Never copied, mixed, rolled, carried on from, a guide or a swap
+  const modUses = (c) => (c.kind === "sound" ? ["ref", "own"] : ["own"]);
+  const freshUse = (c) => (isMod(c) ? (c.kind === "sound" ? { use: "ref" } : { use: "own", how: "whole" }) : c.kind === "sound" ? { use: "copy", who: [] } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
 
   // ---- the lines a sound or a video sends, by what its bar is for. The wording is the owner's, from jobs of his that
   // worked (a swap, a motion reference, a copied song); what is left open is who, and in whose place. Change none of it
@@ -589,17 +611,17 @@
   };
   // the size a video is handed to H3 at, by its short edge: 480p (detail), 360p (motion only), or H3's own (about 768p)
   const VSIZES = [["480", "480p, for detail"], ["360", "360p, motion only"], ["own", "H3's own size (about 768p)"]];
-  const vidSize = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && ["roll", "whole"].includes(howOf(u)) ? u.size || "480" : null; };
+  const vidSize = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.file && ["roll", "whole"].includes(howOf(u)) ? u.size || "480" : null; };
   function fileEntries() {
     const pos = posMap(), out = new Map(), names = new Set();
     for (const u of [...P.uses].sort((x, y) => pos.get(x.a) - pos.get(y.a))) {
-      const c = cardOf(u.card); if (!c || !isFile(c) || !c.file) continue;
+      const c = cardOf(u.card); if (!c || !isFile(c) || !(c.file || fileMod(c))) continue;
       const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? +(u.db == null ? -8 : u.db) : null;
       const key = JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
                                   how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, vidSize(u)]);
       if (!out.has(key)) {
         let nm = `${c.name}.${u.use}`, k = 1; while (names.has(nm)) nm = `${c.name}.${u.use}${++k}`; names.add(nm);
-        out.set(key, { name: nm, card: c, how, lines, snd, db, uses: [], like: u });
+        out.set(key, { name: nm, card: c, how, lines, snd, db, uses: [], like: u, mod: fileMod(c) });
       }
       out.get(key).uses.push(u);
     }
@@ -621,13 +643,16 @@
     // videos: the ones a person, place or thing comes from (no sound), then each way a video card is used
     const vids = [], clipNo = new Map(), entries = fileEntries();
     for (const c of P.cards) if (isSubject(c)) for (const f of c.clips || []) if (!clipNo.has(f)) { vids.push({ file: refFile(f), key: f, snd: false, set: loaderSet(refSet(f)) }); clipNo.set(f, vids.length); }
-    for (const e of entries) if (e.card.kind === "video") { vids.push({ file: e.card.file, key: fileKey(e.card), snd: e.snd, set: Object.assign(trimOf(e.card) ? { trim: trimOf(e.card) } : {}, vidSet(e.card)) }); e.n = vids.length; }
+    for (const e of entries) if (e.card.kind === "video" && !e.mod) { vids.push({ file: e.card.file, key: fileKey(e.card), snd: e.snd, set: Object.assign(trimOf(e.card) ? { trim: trimOf(e.card) } : {}, vidSet(e.card)) }); e.n = vids.length; }
     // sounds as the loader numbers them: the videos' own first, then the rest (voices, then each way a sound card is used)
     const tracks = vids.filter((v) => v.snd).length, trackNo = (n) => vids.slice(0, n).filter((v) => v.snd).length;
     const sounds = [], snum = new Map(), trims = new Map();
     for (const c of P.cards) if (c.kind === "person" && c.voice && !snum.has(c.voice)) { sounds.push(c.voice); snum.set(c.voice, tracks + sounds.length); }
-    for (const e of entries) if (e.card.kind === "sound") { sounds.push(e.card.file); trims.set(sounds.length - 1, e.card); e.n = tracks + sounds.length; }
-    const head = [];
+    for (const e of entries) if (e.card.kind === "sound" && !e.mod) { sounds.push(e.card.file); trims.set(sounds.length - 1, e.card); e.n = tracks + sounds.length; }
+    const head = [], mods = new Map();   // mods: the RefMods the film's cards use, by name: which of its look and voice
+    const modLine = (x, ch) => { if (!x || opt.noMods) return;
+      const m = mods.get(x.name) || { name: x.name, look: null, voice: false, mtime: x.mtime }; if (ch === "look") { m.look = x.kind; m.vfile = x.file; } else { m.voice = true; m.afile = x.file; } mods.set(x.name, m);
+      head.push(`  refmod: ${x.name}, ${ch} ${numW(x.w)}`); };
     for (const c of orderedCards()) {
       const nm = cardName(c);
       if (isFile(c)) continue;
@@ -654,6 +679,7 @@
         if (is) head.push(`  is: ${wrapNames(typed(is) ? is : "<Picture> is " + stopped(is), c)}`);
         if (keep) head.push(`  keep: ${wrapNames(typed(keep) || LEVELS.some(([l]) => keep.startsWith(l)) ? keep : `${c.level || "weak_reference"} - ${keep}`, c)}`);
         head.push("  job: reference generation");
+        if (!n.length) modLine(lookMod(c), "look");
         continue;
       }
       if (oneLine(c.is)) head.push(`  is: ${oneLine(c.is)}`);
@@ -662,17 +688,21 @@
       if (c.of && !(c.pics || []).length && !(c.clips || []).length && !c.level) {
         const base = cardOf(c.of) || {}, is = oneLine(c.is).replace(/[.]+$/, "").replace(/^(?:an?)\s+/i, "the ");   // it means the one shown
         level = "partially_preserved";
-        if (!keep && is) keep = (base.pics || []).length || (base.clips || []).length ? `${is}, from <Picture>` : is;
+        if (!keep && is) keep = (base.pics || []).length || (base.clips || []).length || (!opt.noMods && lookMod(base)) ? `${is}, from <Picture>` : is;
       }
       if (keep || level) head.push(`  keep: ${level ? level + (keep ? " - " + keep : "") : keep}`);
       const voice = c.voice;
       if (c.kind === "person" && voice) head.push(`  voice: audio ${snum.get(voice)}`);   // the note goes in their line
+      modLine(lookMod(c), "look");
+      if (c.kind === "person" && !voice) modLine(voiceMod(c), "voice");
       // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
       if (c.kind === "person" && !c.of) head.push(`  heard: ${narrator(c).toLowerCase()}`);
     }
     for (const e of entries) {
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
-      head.push(`${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : ""}`);
+      if (e.mod && opt.noMods) continue;
+      head.push(e.mod ? `${kind} ${e.name}:` : `${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : ""}`);
+      if (e.mod) modLine(e.mod, kind === "video" ? "look" : "voice");
       if (kind === "video" && masked(e.like)) head.push(`  mask: ${oneLine(e.like.of)}`);
       if (kind === "video" && masked(e.like) && maskWords(e.like)) head.push(`  mask shape: ${maskWords(e.like)}`);
       if (kind === "video" && vidSize(e.like) && vidSize(e.like) !== "own") head.push(`  size: ${vidSize(e.like)}p`);
@@ -698,7 +728,7 @@
         if (!on.includes(w)) { on = on.filter((x) => !x.startsWith(w.split(".")[0] + ".")); on.push(w); }
       });
       for (const w of lw) if (!on.includes(w)) { names.push(w); on.push(w); }
-      const shot = ref[0] === "s", here = entries.filter((e) => e.uses.some((u) => all.uses.includes(u)));
+      const shot = ref[0] === "s", here = entries.filter((e) => !(e.mod && opt.noMods) && e.uses.some((u) => all.uses.includes(u)));
       for (const [e, u0] of [...going]) if ((!here.includes(e) && (shot || e.how !== "under")) || (shot && here.includes(e) && !e.uses.some((u) => u === u0 && all.uses.includes(u)))) {   // a mixed sound stops on a shot, gliding over the flow before it; on another bar of it, it starts again
         names.push("-" + e.name); going.delete(e);
         if (e.snd) names.push("-audio " + trackNo(e.n));
@@ -773,7 +803,7 @@
     // start: with nothing after it: nothing loaded is handed over by default. Everything the page loads is on a card
     // or pinned, and goes only where that says; a pinned picture of a block left out of a partial run stays a pin
     head.unshift("start:");
-    return { entries, vids, tracks: vids.map((v) => v.snd), soundKeys: sounds.map((f, k) => (trims.has(k) ? fileKey(trims.get(k)) : f)), sounds, prompt: (P.scene || "").trim() || layoutText(), storyboard: noMark(head.join("\n")) + "\n\n" + lines.join("\n\n"), media, pics, refs };
+    return { mods: [...mods.values()], entries, vids, tracks: vids.map((v) => v.snd), soundKeys: sounds.map((f, k) => (trims.has(k) ? fileKey(trims.get(k)) : f)), sounds, prompt: (P.scene || "").trim() || layoutText(), storyboard: noMark(head.join("\n")) + "\n\n" + lines.join("\n\n"), media, pics, refs };
   }
   function postTokens(b) {   // what is done to a block after rendering, as the text says it (storyboard.py)
     const t = [];
@@ -890,7 +920,7 @@
     const seq = ++planSeq, C = compile({ marks: true });
     if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); drawStates(); return; }
     let r;
-    try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks() }); }
+    try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks(), refmods: C.mods }); }
     catch (e) { r = { error: "couldn't ask what each clip is sent: " + e.message }; }
     if (seq !== planSeq) return;
     plan = { pieces: r.pieces || [], refs: C.refs, notes: r.notes || [], error: r.error ? limitWords(r.error, C) : null, pics: C.pics, sounds: C.sounds, vids: C.vids,
@@ -913,7 +943,9 @@
           .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? +(u.db == null ? -8 : u.db) : 0, begins.get(ref) - begins.get(u.a)]);
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
-        const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k), ...looks(k)]; };
+        const stamp = new Map(C.mods.map((m) => [m.name, m.mtime]));   // a RefMod made again under its name is another RefMod
+        const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k), ...looks(k),
+          ...(p.refmods && p.refmods.length ? [p.refmods.map(([n, ch, w]) => [n, ch, w, stamp.get(n) || 0])] : [])]; };
         C.refs.forEach((ref, k) => { if (ref[0] === "s") {
           const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
           out.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? out.get(first) : 0, ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
@@ -945,18 +977,19 @@
   // more on a block than H3 takes, said with what the page shows (the storyboard's own words for it tell someone
   // typing the text how to write around it)
   function limitWords(err, C) {
-    const m = /^(.+?) is handed (\d+) (pictures|videos|sounds) \(([^)]*)\) and H3 takes (\d+) at a time/.exec(err);
+    const m = /^(.+?) is handed (\d+) (pictures|videos|sounds) \((.*)\) and H3 takes (\d+) at a time/.exec(err);
     if (!m) return err;
     const base = (f) => refFile(f || "").split("/").pop(), nT = C.vids.filter((v) => v.snd).length;
     const ofVid = (n) => { const e = C.entries.find((x) => x.card.kind === "video" && x.n === n), c = !e && P.cards.find((x) => (x.clips || []).some((f) => refFile(f) === (C.vids[n - 1] || {}).file));
       return e ? cardName(e.card) : c ? `${cardName(c)}'s video` : base((C.vids[n - 1] || {}).file); };
     const what = m[4].split(", ").map((x) => { const n = +x.split(" ").pop();
+      if (x.startsWith("refmod ")) { const nm = x.slice(7), c = P.cards.find((o) => (o.mod && o.mod.name === nm) || (o.vmod && o.vmod.name === nm)); return c ? `${cardName(c)}'s RefMod` : nm; }
       if (m[3] === "pictures") { const c = P.cards.find((x) => (x.pics || []).includes(C.pics[n - 1])); return c ? cardName(c) : "a pinned picture"; }
       if (m[3] === "videos") return ofVid(n);
       if (n <= nT) return `the sound of ${ofVid(C.vids.findIndex((v, k) => v.snd && C.vids.slice(0, k + 1).filter((w) => w.snd).length === n) + 1)}`;
       const e = C.entries.find((x) => x.card.kind === "sound" && x.n === n), v = !e && P.cards.find((x) => x.kind === "person" && x.voice === C.sounds[n - nT - 1]);
       return e ? cardName(e.card) : v ? `${cardName(v)}'s voice` : base(C.sounds[n - nT - 1]); });
-    const one = { pictures: "a card with a picture", videos: "a video bar", sounds: "a sound bar or a voice" }[m[3]];
+    const one = { pictures: "a card with a picture", videos: "a video bar or a card that comes from a video", sounds: "a sound bar or a voice" }[m[3]];
     return `${m[1][0].toUpperCase() + m[1].slice(1)} would be handed ${m[2]} ${m[3]} (${what.join(", ")}); H3 takes ${m[5]}. Take ${one} off it.`;
   }
   function checks() {   // the film's settings a run checks the storyboard against before rendering
@@ -987,7 +1020,11 @@
   const finState = (ref) => { const t = picked(ref); return !t || !t.fin ? null : t.fin.up === upSig() ? "fin" : "stale"; };
   const clipOf = (ref) => { const t = picked(ref); return !t ? null : (finOf(ref) || t).file; };   // the finished version where there is one
   // the film as a run puts it together: what it says and what it is made with, as one short name
-  const filmKey = (C, S) => hash([C.prompt, C.storyboard, C.media, Object.entries(S).filter(([k]) => k !== "name").sort()]);
+  const filmKey = (C, S) => hash([C.prompt, C.storyboard, C.media, Object.entries(S).filter(([k]) => k !== "name").sort(), ...(C.mods.length ? [C.mods] : [])]);
+  // the film's RefMods as the stack node takes them: each one's look and voice, whichever its cards use, at full strength
+  // (a card's own strength is in the text, for the clips it is on)
+  const modStack = (C) => ({ class_type: "MiniMaxH3RefModStack", inputs: { stack_state: JSON.stringify({ budget: 0,
+    picks: C.mods.map((m) => Object.assign({}, m.look ? { visual: { file: m.vfile, w: 1 } } : {}, m.voice ? { audio: { file: m.afile, w: 1 } } : {})) }) } });
 
   // ---------------------------------------------------------------- saving, undo
   let saveTimer = 0;
@@ -1139,6 +1176,8 @@
   const inkOn = (h) => { const n = parseInt(h.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 140 ? "#0b0d10" : "#f4f5f7"; };
   const tintStyle = (c) => { const h = colOf(c); return h ? `background:${h};color:${inkOn(h)};` : ""; };
   const thumbOf = (c) => c.thumb || (c.pics || [])[0] || (c.of && ((cardOf(c.of) || {}).pics || [])[0]) || null;
+  // the picture a card is shown by: its own, or its RefMod's preview from the library
+  const thumbURL = (c) => { const p = thumbOf(c), m = !p && ((c.mod && c.mod.name) || (c.of && ((cardOf(c.of) || {}).mod || {}).name)); return p ? picURL(p, 240) : (m && modPic(m)) || null; };
   const KIND1 = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music (described)", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" };
   let binFind = "", libFind = "", dragLib = null;
   const binTab = () => (lay.binTab === "lib" ? "lib" : "film");
@@ -1171,9 +1210,9 @@
       bin.append(h);
       if (shut) continue;
       for (const c of cards) {
-        const pic = thumbOf(c);
+        const pic = thumbURL(c);
         const d = el("div", { class: `card ${kind}${c.of ? " variant" : ""}${sel.type === "card" && sel.ids[0] === c.id ? " sel" : ""}`, "data-id": c.id, draggable: "true", title: "Drag onto a shot to put it there", style: colOf(c) ? `border-left-color:${colOf(c)}` : null },
-          pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : isWords(c) || isLora(c) ? null : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : "no file") : (c.clips || []).length ? "▶" : "no pic" }),
+          pic ? el("img", { src: pic, draggable: "false" }) : isWords(c) || isLora(c) ? null : el("div", { class: "noimg", text: isFile(c) ? (c.file ? (c.kind === "sound" ? "♪" : "▶") : isMod(c) ? "RefMod" : "no file") : (c.clips || []).length ? "▶" : c.mod ? "RefMod" : "no pic" }),
           el("div", { class: "nm", text: c.name || "(no name)" }));
         d.onclick = () => select("card", c.id);
         d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", c.id); e.dataTransfer.effectAllowed = "copy"; dragCard = c.id; if (lay.lanes[(tlRows().rows.find((r) => r.id === c.id) || {}).lane] === "fold" || hideRow(c.id) || shy.has(c.id)) requestAnimationFrame(drawTimeline); };
@@ -1489,7 +1528,7 @@
         for (const u of mine) {
           const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
           const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
-          const bar = el("div", { class: `bar ${c.kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${shy.has(id) ? " shy" : ""}`, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and bridges; drag the middle to move it; hold Alt and drag for a copy" },
+          const bar = el("div", { class: `bar ${c.kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${shy.has(id) ? " shy" : ""}`, "data-use": u.id, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and bridges; drag the middle to move it; hold Alt and drag for a copy" },
             ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
           bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
           row.append(bar);
@@ -2551,16 +2590,60 @@
   }
   // a button with no words: a glyph, and its hover text
   const ibtn = (glyph, tip, onclick, o = {}) => el("button", { class: "ib" + (o.cls ? " " + o.cls : ""), text: glyph, title: tip, disabled: !!o.disabled, onclick });
-  // adding a file: the button picks one from this computer, the folder beside it one already in Comfy's folders
+  const LAYERS = '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M8 2 14 5 8 8 2 5z"/><path d="M2 8l6 3 6-3"/><path d="M2 11l6 3 6-3"/></svg>';
+  // adding a file: the button picks one from this computer, the folder beside it one already in Comfy's folders, and
+  // (o.mod, where a RefMod can stand in for the file, while the library has any) the layers one from the RefMod library
+  const modBtn = (o, stop) => { if (!o.mod || !modLib.length) return null;
+    const m = el("button", { class: "fb m", title: "From the RefMod library", onclick: (e) => { if (stop) e.stopPropagation(); o.mod(); } }); m.innerHTML = LAYERS; return m; };
   function addBtn(text, pick, comfy, o = {}) {
     const f = el("button", { class: "fb", title: "From Comfy's input or output folder", onclick: comfy }); f.innerHTML = FOLDER;
-    return el("span", { class: "seg fadd" }, el("button", { text, title: o.tip || "From this computer", onclick: pick }), comfy ? f : null);
+    return el("span", { class: "seg fadd" }, el("button", { text, title: o.tip || "From this computer", onclick: pick }), comfy ? f : null, modBtn(o));
   }
   // the same as a dashed tile, among a card's pictures; o.note: what to give, said in the tile while it is empty
   function addTile(text, pick, comfy, o = {}) {
     const f = comfy ? el("button", { class: "fb", title: "From Comfy's input or output folder", onclick: (e) => { e.stopPropagation(); comfy(); } }) : null; if (f) f.innerHTML = FOLDER;
-    return el("div", { class: "add" + (o.wide ? " wide" : ""), title: o.tip || "From this computer", onclick: pick }, el("span", { text }), f);
+    const m = modBtn(o, true);
+    return el("div", { class: "add" + (o.wide ? " wide" : "") + (m ? " two" : ""), title: o.tip || "From this computer", onclick: pick }, el("span", { text }), m, f);
   }
+  // a RefMod on a card: a tile among its pictures, with its name; the ✕ takes it off. key: "mod" (its look) or "vmod" (its voice)
+  function modTile(c, key) {
+    const x = c[key], there = key === "mod" ? lookMod(c) : voiceMod(c), pic = modPic(x.name);
+    return el("div", { class: "p mod" + (there ? "" : " gone"), title: there ? `RefMod ${x.name}: ${key === "mod" ? "its look" : "its voice"}` : `${x.name} isn't in the RefMod library any more, so H3 isn't handed it.` },
+      pic && key === "mod" ? el("img", { src: pic, draggable: "false" }) : el("div", { class: "noimg", text: key === "mod" ? "RefMod" : "♪" }), el("span", { class: "mn", text: x.name }),
+      el("button", { text: "✕", title: "Take this RefMod off", onclick: () => edit(() => { delete c[key]; }) }));
+  }
+  // how strongly H3 holds to a card's RefMod: 1 unless set. key: "mod" or "vmod"
+  function modStrength(c, key) {
+    const was = modW(c[key]);
+    return slider(key === "mod" ? "Look strength" : "Voice strength", { min: 0.05, max: 2, step: 0.05, value: was, rest: 1, fmt: (v) => v.toFixed(2), tier: was === 1 ? 2 : null,
+      tip: "How strongly H3 holds to the RefMod. Above 1 it is handed over a second time, at what is left over.", set: (v) => edit(() => { if (v === 1) delete c[key].w; else c[key].w = v; }) });
+  }
+  // the RefMod library: every one with what is asked for (look: a look; video: a look made from several pictures or a
+  // clip; voice: a voice). done(the one picked)
+  async function fromMods(need, done) {
+    await readMods();
+    const fits = (m) => (need === "voice" ? !!m.voice : need === "video" ? !!m.look && m.look.kind === "video" : !!m.look);
+    const grid = el("div", { class: "fgrid" }), find = el("input", { type: "text", placeholder: "Type part of a name", style: "flex:1" });
+    const paint = () => {
+      grid.textContent = "";
+      const q = find.value.trim().toLowerCase(), hits = modLib.filter((m) => fits(m) && (!q || (m.folder + "/" + m.name).toLowerCase().includes(q)));
+      for (const m of hits) {
+        const pic = need !== "voice" && modPic(m.name), has = [m.look ? "look" : "", m.voice ? "voice" : ""].filter(Boolean).join(" and ");
+        grid.append(el("div", { class: "f", title: `${m.name}: ${has}`, onclick: () => { closeDialog(); done(m); } },
+          pic ? el("img", { src: pic, loading: "lazy", draggable: "false" }) : el("div", { class: "noimg", text: need === "voice" ? "♪" : "▶" }), el("div", { class: "n", text: m.name }), el("div", { class: "n dim", text: has })));
+      }
+      if (!hits.length) grid.append(el("div", { class: "dim sm", text: q ? "Nothing with that in its name." : `No RefMod with a ${need === "voice" ? "voice" : need === "video" ? "look made from several pictures or a clip" : "look"} in the library.` }));
+    };
+    find.oninput = paint;
+    dialog(dlgHead("From the RefMod library"), el("div", { class: "row", style: "gap:6px" }, find), grid);
+    paint(); find.focus();
+  }
+  // a RefMod picked for a card: its look; for a character with no voice yet, its voice too when it has one
+  const setLook = (c, m) => guarded(() => { c.mod = { name: m.name }; if (isFile(c)) Object.assign(c, { file: null, t0: 0, t1: 0, dur: 0, hasAudio: false, crop: null, mirror: false }); if (c.kind === "picture") c.pics = [];
+    if (c.kind === "person" && m.voice && !c.voice && !c.vmod) c.vmod = { name: m.name }; });
+  const setVoice = (c, m) => guarded(() => { c.vmod = { name: m.name }; if (isFile(c)) Object.assign(c, { file: null, t0: 0, t1: 0, dur: 0, hasAudio: false }); });
+  // a sound or video card can become a RefMod while every bar it has is for something a RefMod can be
+  const modFits = (c) => P.uses.every((u) => u.card !== c.id || (modUses(c).includes(u.use) && !(u.use === "own" && (u.sound || (u.how && u.how !== "whole"))) && !u.along));
   // a slider's track filled from where it rests to where it is, so it shows its own effect
   function fillRange(r, rest) {
     const lo = +r.min || 0, hi = +r.max || 100, p = (v) => Math.max(0, Math.min(100, ((v - lo) / (hi - lo)) * 100)), a = p(rest == null ? lo : rest), b = p(+r.value);
@@ -2800,7 +2883,8 @@
         .concat((p.media || []).filter((m) => /^sound_/.test(m)).map((m) => `<Audio ${nT + +m.slice(6)}> = ${base(plan.sounds[+m.slice(6) - 1] || m)}`))
         .concat(onAtRef(sel.ids[0]).uses.filter((u) => timed(u) && cardOf(u.card).file && (cardOf(u.card).kind === "sound" ? howOf(u) !== "roll" : keepsSound(u))).map((u) => { const e = (plan.entryOf || new Map()).get(u.id), n = e && e.n ? (cardOf(u.card).kind === "sound" ? e.n : tk(e.n)) : 0;
           return howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording${n ? `, <Audio ${n}>` : ""}: ${base(cardOf(u.card).file)}`; }))
-        .concat(sel.ids[0][0] === "s" && carriesOnAt(shotOf(sel.ids[0])) ? [`Starts on the last ${carryTail(shotOf(sel.ids[0]))} frames of ${base(carriesOnAt(shotOf(sel.ids[0])).c.file)}`] : []);
+        .concat(sel.ids[0][0] === "s" && carriesOnAt(shotOf(sel.ids[0])) ? [`Starts on the last ${carryTail(shotOf(sel.ids[0]))} frames of ${base(carriesOnAt(shotOf(sel.ids[0])).c.file)}`] : [])
+        .concat((p.refmods || []).map(([n, ch, w, tag]) => `${tag} = the RefMod ${n}'s ${ch}${w !== 1 ? `, at ${w}` : ""}`));
       pre.append(el("div", { class: "svkey" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
         el("div", { class: "sv" }, p.marked ? markedDOM(p.marked, ref) : p.prompt || "(no words)"),
         el("div", { class: "note svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }));
@@ -2974,8 +3058,8 @@
         c.thumb ? ["Remove", () => edit(() => { delete c.thumb; })] : null]);
       thumb = c.thumb ? el("img", { class: "th pick", src: picURL(c.thumb, 240), title: tip, onclick: menu }) : el("div", { class: "th pick", text: "+", title: tip, onclick: menu });
     } else {
-      const pic = thumbOf(c);
-      thumb = pic ? el("img", { class: "th", src: picURL(pic, 240) }) : el("div", { class: "th" + ((c.clips || []).length ? "" : " nopic"), text: (c.clips || []).length ? "▶" : "" });
+      const pic = thumbURL(c);
+      thumb = pic ? el("img", { class: "th", src: pic }) : el("div", { class: "th" + ((c.clips || []).length ? "" : " nopic"), text: (c.clips || []).length ? "▶" : "" });
     }
     const colour = colOf(c) || kindHex(c.kind), pick = el("input", { type: "color", class: "colpick", value: colour });
     const sw = el("label", { class: "sw", style: "background:" + colour, title: "Its colour on this page" }, pick);
@@ -3010,11 +3094,15 @@
       if (c.kind === "look") box.append(colourPanel(c));
     } else if (isFile(c)) {
       const snd = c.kind === "sound", pk = () => pickFiles(c, c.kind), cm = () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got));
-      if (!c.file) box.append(addTile(snd ? "+ A recording: a song, a voice, a sound" : "+ A video", pk, cm, { wide: true }));
+      const md = !inLib && modFits(c) ? () => fromMods(snd ? "voice" : "video", (m) => (snd ? setVoice : setLook)(c, m)) : null, key = snd ? "vmod" : "mod";
+      if (isMod(c)) {   // a RefMod in place of a file: its name, its strength, and a way to another source
+        box.append(el("div", { class: "pics" }, modTile(c, key)), el("div", { class: "row cbtns" }, addBtn("Replace", pk, cm, { mod: md })));
+        if (fileMod(c)) box.append(modStrength(c, key));
+      } else if (!c.file) box.append(addTile(snd ? "+ A recording: a song, a voice, a sound" : "+ A video", pk, cm, { wide: true, mod: md }));
       else {
         const t = [+c.t0 || 0, +c.t1 || 0], cut = !snd && (c.crop || c.mirror);
         box.append(el("div", { class: "note", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }),
-          el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm)));
+          el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm, { mod: md })));
         if (t[0] || t[1] || cut) box.append(el("div", { class: "note", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
       if (sel.type === "card" && !P.uses.some((u) => u.card === c.id)) box.append(el("div", { class: "note", text: "Drag it onto a shot. Its bar says what it is for there." }));
@@ -3022,26 +3110,30 @@
       const pk = () => pickFiles(c, "picture"), cm = () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got));
       if ((c.pics || []).length) box.append(el("div", { class: "pics" }, el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }),
         el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) }))));
-      else box.append(addTile("+ A picture H3 sees", pk, cm, { wide: true }));
+      else if (c.mod) { box.append(el("div", { class: "pics" }, modTile(c, "mod"))); if (lookMod(c)) box.append(modStrength(c, "mod")); }
+      else box.append(addTile("+ A picture H3 sees", pk, cm, { wide: true, mod: inLib ? null : () => fromMods("look", (m) => setLook(c, m)) }));
       const lv = el("select", { title: "How closely H3 is told to keep to it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || "weak_reference"; lv.onchange = () => edit(() => { c.level = lv.value; });
       const lvSet = !!c.level && c.level !== "weak_reference";
       box.append(cf("What it is", textBox("is", "Say what it is: the color palette for the cups")),
         cf("What to take from it", textBox("keep", "Say what to take from it: only its colors; the picture itself is never shown")),
         prow("H3 keeps", [lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null], { tier: lvSet ? null : 3 }));
     } else {   // a character, a place, a thing: what it is, its pictures, what to keep of them, how it is used, its voice
-      const has = !!((c.pics || []).length || (c.clips || []).length);
+      const has = !!((c.pics || []).length || (c.clips || []).length || c.mod);
       box.append(cf({ person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind],
         textBox("is", { person: "Describe them: a woman in a red coat", place: "Describe the place: a wooden pier at dusk", thing: "Describe it: a black electric guitar with white tribal graphics" }[c.kind]),
         { tip: "With a picture, “a woman” is sent as “the woman”: it means the one shown." }));
       const pk = () => pickFiles(c, "media"), cm = () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got));
       const tip = "Pictures, or a video they are in (say which one they are under it: “the man in the blue shirt”).";
-      if (!has) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip }));
+      const md = inLib || c.mod ? null : () => fromMods("look", (m) => setLook(c, m));
+      if (!has) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md }));
       else {
         const pics = el("div", { class: "pics" });
         (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
         (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: refFile(f).split("/").pop() + ". Choose its part, crop or mirror it", style: clipLook(f), onclick: () => editClip(f, false, (r) => edit(() => { c.clips[k] = r; })) }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
-        pics.append(addTile("+", pk, cm, { tip }));
+        if (c.mod) pics.append(modTile(c, "mod"));
+        pics.append(addTile("+", pk, cm, { tip, mod: md }));
         box.append(pics);
+        if (lookMod(c)) box.append(modStrength(c, "mod"));
       }
       if (c.kind === "place" && !inLib) box.append(sec("card:draw", "Have H3 draw it", drawRow(c), { force: !!oneLine(c.drawWords) || !!(c.draws && c.draws.list.length) }));
       if (has || c.of) {
@@ -3063,7 +3155,9 @@
           v.push(el("div", { class: "row voice" }, el("audio", { src: viewURL(c.voice), controls: true }), el("button", { text: "Trim", title: "Choose the part of it H3 is handed", onclick: () => editClip(c.voice, true, (r) => edit(() => { c.voice = r; })) }),
             ibtn("✕", "Remove the voice sample", () => edit(() => { c.voice = null; }))));
           const vs = refSet(c.voice).trim; if (vs) v.push(el("div", { class: "note", text: `H3 is handed ${clock(vs.start)} to ${vs.end ? clock(vs.end) : "its end"}` }));
-        } else v.push(addTile("Provide a clear 4-6 second voice sample starting and ending on a pause.", () => pickFiles(c, "voice"), () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)), { wide: true, tip: parent ? `None: the same voice as ${parent.name}'s.` : null }));
+        } else if (c.vmod) { v.push(el("div", { class: "pics" }, modTile(c, "vmod"))); if (voiceMod(c)) v.push(modStrength(c, "vmod")); }
+        else v.push(addTile("Provide a clear 4-6 second voice sample starting and ending on a pause.", () => pickFiles(c, "voice"), () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)),
+          { wide: true, tip: parent ? `None: the same voice as ${parent.name}'s.` : null, mod: inLib ? null : () => fromMods("voice", (m) => setVoice(c, m)) }));
         v.push(cf("Their voice", textBox("voiceNote", "Describe their voice: a hoarse voice with a Scottish accent", { tag: "input" })));
         box.append(sec("card:voice", "Voice", v, { open: true }));
       }
@@ -3437,7 +3531,7 @@
     if (named.length) {
       const keep = P, sh = Object.assign(newShot(), { text: c.drawWords.trim() });
       let C;
-      try { P = Object.assign({}, keep, { shots: [sh], uses: named.map((x) => ({ id: uid(), card: x.id, a: sref(sh), b: sref(sh) })), takes: {}, picks: {} }); C = compile(); }
+      try { P = Object.assign({}, keep, { shots: [sh], uses: named.map((x) => ({ id: uid(), card: x.id, a: sref(sh), b: sref(sh) })), takes: {}, picks: {} }); C = compile({ noMods: true }); }
       finally { P = keep; }
       let r;
       try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks() }); }
@@ -3495,7 +3589,9 @@
     const tick = (text, v, on, o) => tk(text, v, (x) => edit(() => on(x)), o);
     const people_ = P.cards.filter((x) => x.kind === "person" && !x.of);
     if (c.kind === "person") return [prow("They are", pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], u.voice ? "voice" : "", (v) => { if (v) u.voice = true; else delete u.voice; }))];
-    if (!c.file) return [el("div", { class: "note warn", text: "This card has no file yet." })];
+    if (!c.file && !isMod(c)) return [el("div", { class: "note warn", text: "This card has no file yet." })];
+    if (isMod(c) && !fileMod(c)) return [el("div", { class: "note warn", text: `${(c.vmod || c.mod).name} isn't in the RefMod library any more, so H3 isn't handed it.` })];
+    const md = isMod(c);
     const change = (v) => {
       if (v === "own" && !u.is && !u.keep) {   // starts from what the last choice would have sent, to change
         const L = fileLines(u), how = howOf(u), w = (u.who || []).map(cardOf).filter(Boolean);
@@ -3506,7 +3602,7 @@
       }
       u.use = v;
     };
-    out.push(prow("It is for", pick(USES[c.kind].filter(([k]) => (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k])))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use])));
+    out.push(prow("It is for", pick(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use])));
     if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([prow("Size", pick(VSIZES, vidSize(u), (v) => { u.size = v; }), { tip: "The size H3 is handed it at." })]));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "note" + (warn ? " warn" : ""), text });
@@ -3524,8 +3620,8 @@
     } else if (u.use === "under") {
       if (u.db == null) u.db = -8;
       out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -8, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -8 = a bed under talk.", set: (v) => edit(() => { u.db = v; }) }));
-    } else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
-      tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
+    } else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: md ? "the warm, unhurried tone of the voice" : "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
+      md ? null : tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
     else if (u.use === "swap") {
       const ofBox = lineBox(u, "of", "Say who they replace: the man in the pirate hat");
       ofBox.onchange = () => draw();   // the remake-around tick needs it
@@ -3556,7 +3652,8 @@
         fld("What to take from it", field(u, "keep", "textarea", { placeholder: "only the rhythm of the lightning" }), { cls: "cf" }),
         prow("H3 keeps", pick(level, u.level || (c.kind === "video" ? "weak_reference" : "reference"), (v) => { u.level = v; }), { tip: "A line that names its own level goes by that." }),
         prow("Job", job(), { tip: "The kind of job on the summary's label." }));
-      if (c.kind === "sound") out.push(prow("H3 gets", pick([["whole", "the whole recording, for every shot"], ["roll", "the stretch that falls on each shot"], ["copy", "it is the shots' sound"]], u.how || "whole", (v) => { u.how = v; })));
+      if (md) { /* a RefMod is handed over as it is */ }
+      else if (c.kind === "sound") out.push(prow("H3 gets", pick([["whole", "the whole recording, for every shot"], ["roll", "the stretch that falls on each shot"], ["copy", "it is the shots' sound"]], u.how || "whole", (v) => { u.how = v; })));
       else {
         out.push(prow("H3 gets", pick([["whole", "the whole video, for every shot"], ...(u.a[0] === "s" ? [["roll", "the stretch that falls on each shot"]] : [])], u.how === "roll" ? "roll" : "whole", (v) => { u.how = v; })));
         if (c.hasAudio) out.push(tick("Its own sound is the shot's sound", u.sound, (v) => { u.sound = v; }));
@@ -3594,7 +3691,7 @@
   const kindOf = (what) => (what === "voice" || what === "sound" ? "sound" : what === "video" || what === "clip" ? "video" : "picture");
   async function applyFiles(c, what, got) {   // files now in Comfy's input folder, put on the card
     const info = got.length && (what === "sound" || what === "video") ? await probe({ kind: c.kind, file: got[0] }) : null;
-    if (got.length) edit(() => { if (what === "thumb") c.thumb = got[0]; else if (what === "voice") c.voice = got[0]; else if (info) Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); else if (what === "picture") c.pics = [got[0]]; else if (what === "media") { const v = got.vids || new Set(), ps = got.filter((g) => !v.has(g)), vs = got.filter((g) => v.has(g)); if (ps.length) c.pics = [...(c.pics || []), ...ps]; if (vs.length) c.clips = [...(c.clips || []), ...vs]; } else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
+    if (got.length) edit(() => { if (what === "thumb") c.thumb = got[0]; else if (what === "voice") { c.voice = got[0]; delete c.vmod; } else if (info) { Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); delete c.mod; delete c.vmod; } else if (what === "picture") { c.pics = [got[0]]; delete c.mod; } else if (what === "media") { const v = got.vids || new Set(), ps = got.filter((g) => !v.has(g)), vs = got.filter((g) => v.has(g)); if (ps.length) c.pics = [...(c.pics || []), ...ps]; if (vs.length) c.clips = [...(c.clips || []), ...vs]; } else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
   }
   function pickFiles(c, what) {
     const inp = $("#file"); inp.value = "";
@@ -4240,6 +4337,7 @@ void main() {
       "20": { class_type: "MiniMaxH3MediaLoader", inputs: { media_state: JSON.stringify(C.media) } },
       "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], references: ["20", 0], settings: S } },
     };
+    if (C.mods.length) { G["60"] = modStack(C); G["50"].inputs.mods = ["60", 0]; }
     const canvas = { nodes: [{ id: 10, type: "H3RoyaleWords", widgets_values: [words] }, { id: 50, type: "H3RollingRoyale", inputs: [{ name: "prompt", link: 1 }], widgets_values: [S] }],
                      links: [[1, 10, 0, 50, 0, "STRING"]] };
     let pid;
@@ -4638,8 +4736,12 @@ void main() {
     const f = /frame (-?\d+)/.exec(g.where || ""), w = g.where === "first" ? (flow ? 0 : "first") : g.where === "last" ? (flow ? null : "last") : f ? +f[1] : null;
     return w == null ? null : { id: uid(), file: pics[g.what - 1], where: w };
   }).filter(Boolean);
+  // a card's refmod: line as the page keeps it, by the library's own spelling of the name
+  const modFrom = (c, ch) => { const x = (c.refmod || {})[ch]; if (!x) return null; const m = modLib.find((o) => o.name.toLowerCase() === String(x.name).toLowerCase() && (ch === "look" ? o.look : o.voice));
+    return x.asked === false && !m ? null : Object.assign({ name: m ? m.name : x.name }, +x.weight === 1 ? {} : { w: +x.weight }); };
   async function openText(text) {
     let r;
+    await readMods();
     try { r = await post("/h3royale/sb/read", { text }); } catch (e) { r = { error: e.message }; }
     if (r.error) { await ask(r.error, { only: true }); return; }
     const pieces = r.pieces || [];
@@ -4652,6 +4754,7 @@ void main() {
           const kind = c.kind === "video" ? "video" : "sound", base = name.split(".")[0], was = old.get(base), e = known.get(name);
           let card = cards.find((x) => x.name === base && x.kind === kind);
           if (!card) { card = was && was.kind === kind ? was : { id: uid(), kind, name: base, is: "", keep: "", pics: [], of: null, file: null }; cards.push(card); byName.set(base, card); }
+          if (c.audio == null && c.video == null) { const x = modFrom(c, kind === "video" ? "look" : "voice"); if (x) { Object.assign(card, { file: null, t0: 0, t1: 0, dur: 0, hasAudio: false }); delete card.mod; delete card.vmod; card[kind === "video" ? "mod" : "vmod"] = x; } }
           const mine = e && [e.lines.is, e.lines.keep].map((x) => x.map((t) => wrapNames(t, e.card)).join("\n")).join("|") === [c.desc || "", c.keep || ""].join("|");
           const { id, card: _c, a, b, ...same } = e ? e.like : {};
           const singers = (c.sung || []).map(([n]) => (byName.get(n) || {}).id).filter(Boolean);
@@ -4672,6 +4775,8 @@ void main() {
         const card = { id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.kind === "picture" ? (c.desc || "").replace(/^<Picture> is /, "") : c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
                        clips: was ? was.clips || [] : [], move: c.move || "", pron: was ? was.pron : undefined,
                        voice: was ? was.voice || null : null, voiceNote: c.voice_note || "", lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
+        if (modFrom(c, "look")) card.mod = modFrom(c, "look");
+        if (c.kind === "person" && modFrom(c, "voice")) card.vmod = modFrom(c, "voice");
         const lv = new RegExp(`^(${LEVELS.map(([l]) => l).join("|")})(?: - (.*))?$`).exec(card.keep);   // "partially_preserved - only his boots"
         if (lv) { card.level = lv[1]; card.keep = lv[2] || ""; }
         for (const k of ["is", "move", "keep"]) if (isWords(card) || card.kind === "picture") card[k] = card[k].replace(/\{([a-z]\w*)\}/gi, "$1");
@@ -4706,6 +4811,7 @@ void main() {
           nb.parts = Object.keys(mine).length ? mine : null;
         }
         for (const [kind, n, put] of p.refs || []) { const nm = byNo.get(`${kind} ${n}`); if (nm) (put ? goF(nm, here, {}) : stopF(nm)); }
+        for (const [nm, put] of p.modfiles || []) (put ? goF(nm, here, {}) : stopF(nm));   // a sound or video card that is a RefMod
         if (p.copy != null && byNo.has("audio " + p.copy)) goF(byNo.get("audio " + p.copy), here, {});
         for (const n of p.vroll || []) if (byNo.has("video " + n)) goF(byNo.get("video " + n), here, ways.get(byNo.get("video " + n)).params.use === "own" ? { how: "roll" } : {});
         if (p.guide && byNo.has("video " + p.guide[0])) { const nm = byNo.get("video " + p.guide[0]), c = (r.cards || {})[nm] || {}; goF(nm, here, { use: "guide", strength: p.guide[1], guide: c.guide || "edges, people free" }); }
@@ -4834,7 +4940,7 @@ void main() {
   async function checkFilm() {
     if (!P.shots.length) return null;
     const C = compile();
-    try { const r = await post("/h3royale/sb/check", { settings: runSettings(), prompt: C.prompt, storyboard: C.storyboard, media: C.media }); return r.error ? r.error.replace(/^(arm 0 \(baseline\)|the node's own settings): /, "") : null; }
+    try { const r = await post("/h3royale/sb/check", { settings: runSettings(), prompt: C.prompt, storyboard: C.storyboard, media: C.media, refmods: C.mods }); return r.error ? r.error.replace(/^(arm 0 \(baseline\)|the node's own settings): /, "") : null; }
     catch (e) { return null; }
   }
   // which bucket of the settings inventory each row is in (1 everyone, 2 advanced, 3 expert, 4 the box's own route to
@@ -5224,6 +5330,7 @@ void main() {
     if (H3P.has("sb.tools")) lay.tools = pref["sb.tools"]; else if (lay.tools) H3P.keep("sb.tools", lay.tools);   // picked in this browser before Comfy kept it
     applyTools();
     readLib().then(() => { if (P) drawBin(); });
+    await readMods();   // the RefMod library, where there is one
     const last = localStorage.getItem("h3sb.project");
     if (!(last && await openProject(last))) {
       const list = await listProjects().catch(() => []);

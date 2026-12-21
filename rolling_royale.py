@@ -1325,6 +1325,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             return s_text, p_text, None, [], S["pins"]
         built = storyboard_mod.build(s_text, p_text, shots, take_seed, loaded, ref_video is not None,
                                      rolling_timeline.sound_media(roles_of(S)), "", pins=S["pins"], refs=shape,
+                                     mods=rolling_refmods.shape(mod_groups) if mods is not None else None,
                                      fill=rolling_timeline.fill_of(ref_video, source_video, source_mask, source_for(S),
                                                                    S["shot_seconds"], S["bridge_seconds"],
                                                                    HOLDS[S["hold"]], S["bridge_method"]))
@@ -1385,8 +1386,10 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 rolling_timeline.check_sound_words(pieces, roles, sounds, ref_video is not None,
                                                    len(loaded), runup, shape)
             # the words piece 1 is sent, read the way a take reads them
-            p1 = copy.deepcopy(pieces[0])
             bundle = rolling_refmods.rows(mod_groups, S["refmods"]) if mods is not None and not image else ()
+            rolling_timeline.set_mods(pieces, bundle if mods is not None and not image else None, mod_groups)   # a card's RefMods, on its pieces
+            bundle = [(m, x) for m, x in bundle if rolling_refmods.label(m).lower() not in {str(n).lower() for q in pieces for n in (q["mods_owned"] or ())}]
+            p1 = copy.deepcopy(pieces[0])
             cp = next((kk for kk, r in enumerate(roles) if r == "copy"), None)
             rolling_timeline.piece_media(
                 p1, "shot 1", len(loaded), loaded, ref_video is not None, wired, roles, cp,
@@ -1827,7 +1830,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             control_video=a["cv"], lock=lock_for(S)[0],
             model_kind=S["model_kind"], eta=S["eta"], s_noise=S["s_noise"], pin_hold=S["pin_hold"],
             pin_hold_sound=S["pin_hold_sound"], upscaler=S["upscaler"], upscale_model=S.get("upscale_model"),
-            mods=rolling_refmods.rows(mod_groups, S["refmods"]) if mods is not None else None,
+            mods=rolling_refmods.rows(mod_groups, S["refmods"]) if mods is not None else None, mod_groups=mod_groups,
             stack_pictures=S.get("refmod_pictures", "every 4th"), cond_tag=cond_tag(S), refs=refs, own_model=own_builder(S), **more)
 
     # ---- which pieces of the waiting takes will come from the cache, for the page's strips and its time left.

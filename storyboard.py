@@ -108,6 +108,9 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      picture palette: image 7             (a picture that is no one and nowhere: its lines are sent as typed)
        is: <Picture> is the color palette for the cups.
        keep: weak_reference - only its colors
+     person mira:
+       refmod: Mira v2, look 0.8, voice 1  (a RefMod from the stack wired into mods, by its name in the library:
+                                            its look, its voice, or both, each at a strength; neither said = all it has)
    On a shot's line, after its settings and before its words (the marker's own line only; commas between names):
      > 5s zara, pier, night
      > 7s zara.soaked, -night
@@ -155,6 +158,14 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    for each piece, by who of them is on it. "sung by nobody": a soundtrack no one in the scene sings.
    A picture or sound that is on a card is handed over only where the card is on. Anything without a card goes
    by its number, as in 3 above.
+   A RefMod on a card ("refmod:" under a person, place, thing, picture, sound or video card; twice for a look from one
+   and a voice from another) is handed over only in the pieces that card is on, as its pictures are: the look where
+   the card is seen, the voice where the person speaks (a voice: line's sample comes first) and never under a copied
+   recording. Its lines are the card's own, with the RefMod's tag where a picture's, a video's or a sample's would be:
+   a look made from several pictures is a <Video n>, from one a <Picture n>, a voice an <Audio n>, numbered after the
+   piece's own media. A sound or video card with no "audio N" / "video N" is its RefMod alone: handed over where it is
+   named, and never copied, rolled, mixed, pinned, guided by, edited or carried on from. A RefMod in the stack that no
+   card names goes to every piece, as before. It counts among H3's 9 pictures, 3 videos and 3 sounds a piece.
      start: image 1, image 2     which numbered pictures, videos and sounds the take starts with; left off = every
                                  loaded one that is on no card. "start:" with nothing after it = none of them
 
@@ -454,6 +465,9 @@ LORA_LINE = re.compile(r"(?i)^\s*lora\s*:\s*(.+?)(?:\s*,\s*([+-]?\d+(?:\.\d+)?))
 LORA_SIDE_LINE = re.compile(r"(?i)^\s*(picture|sound|words)\s*:\s*(\d+(?:\.\d+)?)\s*$")
 LORA_BLOCKS_LINE = re.compile(r"(?i)^\s*blocks\s*:\s*(.*?)\s*$")
 GOES_LINE = re.compile(r"(?i)^\s*goes\s+with\s*:\s*([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*$")
+# under a card: a RefMod of the stack by its name, and which of its look and voice at what strength
+REFMOD_LINE = re.compile(r"(?i)^\s*refmod\s*:\s*([A-Za-z0-9._ +()\-]+?)\s*((?:,\s*(?:look|voice)(?:\s+\d+(?:\.\d+)?)?\s*)*)$")
+MOD_TAG = re.compile(r"<RefMod (\d+)>")   # a card's RefMod in a piece's words: its place in the piece's "refmods"; rolling_timeline gives it its tag
 HEARD_LINE = re.compile(r"(?i)^\s*heard\s*:\s*(.*)$")                        # under a person: what they are while only heard
 SUBJECTS = ("person", "place", "thing")       # cards with pictures: a subject each
 WORDS = ("look", "camera", "summary", "soundscape", "music")       # cards that are words
@@ -526,7 +540,7 @@ def parse(text):
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
-                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "mask_shape": None, "guide": "edges, people free", "size": None}
+                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "mask_shape": None, "guide": "edges, people free", "size": None, "refmod": {}}
             last = "desc"
             if kind == "lora":   # lora grimy: grimy_v2.safetensors, 0.8 (a LoRA of its own, on the pieces that name it)
                 a = re.match(r'^"?(.+?)"?\s*(?:,\s*([+-]?\d+(?:\.\d+)?))?$', rest)
@@ -538,6 +552,9 @@ def parse(text):
             elif kind in ("sound", "song", "video"):
                 word = "video" if kind == "video" else "audio"
                 a = re.match(rf"(?i){word}\s+(\d+)\s*(?:,\s*(.*))?$", rest)
+                if not a and not rest and kind != "song":   # nothing loaded: its RefMod, on a refmod: line under it
+                    cur["desc"] = ""
+                    continue
                 if not a:
                     raise ValueError(f"storyboard: {kind} {name}: it names a {'video' if kind == 'video' else 'sound'} of the media loader, "
                                      f"like \"{kind} {name}: {word} 1\"")
@@ -601,6 +618,16 @@ def parse(text):
         m = LORA_LINE.match(line)
         if m and cur is not None and cur.get("kind") in SUBJECTS + WORDS + ("picture",):
             cur["lora"] = [m.group(1).strip().strip('"'), float(m.group(2)) if m.group(2) else 1.0]
+            continue
+        m = REFMOD_LINE.match(line)
+        if m and cur is not None and cur.get("kind") in SUBJECTS + ("picture", "sound", "video"):
+            said = {ch.lower(): float(w) if w else 1.0 for ch, w in re.findall(r"(?i)(look|voice)(?:\s+(\d+(?:\.\d+)?))?", m.group(2))}
+            can = ("voice",) if cur["kind"] == "sound" else ("look", "voice") if cur["kind"] == "person" else ("look",)
+            for ch in said:
+                if ch not in can:
+                    raise ValueError(f"storyboard: {cur['kind']} {cur['name']}: a {cur['kind']} takes a RefMod's {can[0]}, not its {ch}")
+            for ch in (said or can):   # neither said: all it has that the card takes ("asked": False = only if it has one)
+                cur["refmod"][ch] = {"name": m.group(1).strip(), "weight": said.get(ch, 1.0), "asked": ch in said}
             continue
         m = MOVE_LINE.match(line)
         if m and cur is not None and cur.get("kind") == "camera":
@@ -671,6 +698,11 @@ def parse(text):
                          f"{line.strip()[:60]!r}")
 
     for c in cards.values():
+        if c["kind"] in ("sound", "video") and c["audio"] is None and c["video"] is None and not c["refmod"]:
+            word = "video" if c["kind"] == "video" else "audio"
+            raise ValueError(f"storyboard: {c['kind']} {c['name']}: it names a {'video' if c['kind'] == 'video' else 'sound'} of the media loader, "
+                             f"like \"{c['kind']} {c['name']}: {word} 1\", or has a refmod: line under it")
+    for c in cards.values():
         f = c.get("follows") if c["kind"] == "lora" else None
         if f and f not in cards and not any(n.startswith(f + ".") for n in cards):
             notes.append(f"lora {c['name']}: goes with {f}, and there is no card called {f}")
@@ -717,7 +749,9 @@ def parse(text):
             if s:
                 name, on = s.group(2), s.group(1) != "-"
                 c = cards[name]
-                if c["kind"] == "sound":
+                if c["kind"] in ("sound", "video") and c["audio"] is None and c["video"] is None:
+                    p.setdefault("modfiles", []).append((name, on))   # its RefMod alone
+                elif c["kind"] == "sound":
                     p.setdefault("refs", []).append(("audio", c["audio"], on))
                 elif c["kind"] == "video":
                     p.setdefault("refs", []).append(("video", c["video"], on))
@@ -1002,10 +1036,11 @@ def active_cards(cards, on):
         if "." not in name and any(o.startswith(name + ".") for o in on):
             continue
         if base:
-            own = c["images"] or c["clips"]
+            own = c["images"] or c["clips"] or c["refmod"].get("look")
             c = dict(c, images=c["images"] if own else base["images"], clips=c["clips"] if own else base["clips"], desc=c["desc"] or base["desc"], keep=c["keep"] if c["keep"] is not None else base["keep"],
                      voice=c["voice"] if c["voice"] is not None else base["voice"], voice_note=c["voice_note"] or base["voice_note"], heard=c.get("heard") or base.get("heard", ""),
-                     lora=c.get("lora") or base.get("lora"))
+                     lora=c.get("lora") or base.get("lora"),
+                     refmod=dict({ch: x for ch, x in base["refmod"].items() if ch == "voice" or not own}, **c["refmod"]))
         out.append(c)
     return out
 
@@ -1037,7 +1072,7 @@ def _level(kept, unsaid, shown):
     return f"{level} - {kept}" + (f" from {shown}" if shown else "")
 
 
-def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None):
+def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None, mod_files=()):
     """The words one piece is sent. have = the picture slots this piece is handed, in order. refs: the media
     loader's videos and sounds this piece is handed, {"video": [n], "audio": [n], "all": (videos, sounds),
     "videos": described, "audios": described}; their tags stay as the loader numbers them, and the engine rewrites
@@ -1045,7 +1080,10 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     the loader sound that is this piece's own sound (copy), or None. A card marked "offscreen" is a person who is
     heard and not seen: no subject, no pictures, their description ahead of the speaker label instead.
     marks: each part marked with where it came from (mk); parts: {part: words} put in place of those parts (marks
-    only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}."""
+    only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}.
+    A card's RefMod: "mod_look" / "mod_voice" on the card is its tag in this piece (MOD_TAG), written where a
+    picture's or a voice sample's would be. mod_files: the sound and video cards that are a RefMod alone and are on,
+    [("audio" | "video", the card, its tag)]."""
     W = mk if marks else (lambda pid, t: t)
     B = strip_marks if marks else (lambda t: t)
     endp = lambda t: B(t)[-1:] in (".", "!", "?")
@@ -1067,6 +1105,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     for c in cards:
         if c["kind"] == "picture" and c["images"] and c["images"][0] in pos:
             files[c["name"]] = files[c["name"].split(".")[0]] = f"<Picture\x00{pos[c['images'][0]]}>"
+        elif c["kind"] == "picture" and c.get("mod_look"):
+            files[c["name"]] = files[c["name"].split(".")[0]] = c["mod_look"]
     active = []  # the sounds and videos this piece has, with what their cards say: (word, number, card, tag)
     for kind, word in (("video", "Video"), ("audio", "Audio")) if refs else ():
         mine = refs[kind]
@@ -1078,6 +1118,11 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             for name, c in (all_cards or {}).items():
                 if c["kind"] in FILES and c[kind] == n:
                     files[name] = files[name.split(".")[0]] = tag
+    tracks = refs["tracks"] if refs else {}
+    for kind, c, tag in mod_files:   # a sound or video card that is its RefMod alone: its own lines, its tag the RefMod's
+        if c["desc"] or c["keep"] or c["job"] or c["sum"] or c["amb"]:
+            active.append((kind, None, dict({k: c[k] for k in ("desc", "keep", "job", "sum", "amb", "sung")}, _name=c["name"]), tag))
+        files[c["name"]] = files[c["name"].split(".")[0]] = tag
 
     def put_names(t, quiet=False):   # {zara} -> her subject tag, {song} -> its sound's
         def one(m):
@@ -1115,7 +1160,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             sung[n] = line
     beds = [d.get("amb") or (f"{tag} only, copied exactly as the complete final audio track." if n in sung else "")
             for kind, n, d, tag in active]
-    beds = [W("bed:" + d["_name"], put_names(b, True).replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, tag) if kind == "video" else tag))
+    beds = [W("bed:" + d["_name"], put_names(b, True).replace("<Video>", tag).replace("<Audio>", tracks.get(n, tag) if kind == "video" else tag))
             for b, (kind, n, d, tag) in zip(beds, active) if b]
     if beds:   # the copied recording is all the sound there is: its line stands in for a described soundscape
         said["soundscape"] = " ".join(dict.fromkeys(beds))
@@ -1124,9 +1169,9 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     moves = [W("move:" + c["name"], c["move"] if c["move"][-1] in ".!?" else c["move"] + ".") for c in cards if c["kind"] == "camera" and c["move"]]
     if moves:
         beat = (" ".join(put_names(m, True) for m in moves) + " " + (beat or "").strip()).strip()
-    spoken = [c for c in cards if c.get("speaks") and refs and c["voice"] in refs["audio"]]   # their voices go along
+    spoken = [c for c in cards if c.get("speaks") and (c.get("mod_voice") or (refs and c["voice"] in refs["audio"]))]   # their voices go along
     # what the files' cards add to the summary follows the label; a summary card comes after what the prompt has
-    sums = [W("sum:" + d["_name"], put_names(d["sum"], True).replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, tag) if kind == "video" else tag))
+    sums = [W("sum:" + d["_name"], put_names(d["sum"], True).replace("<Video>", tag).replace("<Audio>", tracks.get(n, tag) if kind == "video" else tag))
             for kind, n, d, tag in active if d.get("sum")]
     if "{summary}" in text:
         text = _fill_beat(text, said["summary"], "{summary}")
@@ -1134,7 +1179,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     if "{task}" in text:   # the kind of job, in H3's own words, from what this piece is handed
         jobs = {j.strip().lower() for _, _, d, _ in active for j in d.get("job", "").split("+") if j.strip()}
         jobs |= {j.strip().lower() for c in cards if c["kind"] == "picture" for j in c["job"].split("+") if j.strip()}
-        jobs |= {"reference generation"} if have or any(c.get("clips") for c in cards if c["name"] in subjects) else set()
+        jobs |= {"reference generation"} if have or any(c.get("clips") or c.get("mod_look") for c in cards if c["name"] in subjects) else set()
         jobs |= {"audio reference"} if spoken else set()
         task = [j for j in JOBS if j in jobs] + sorted(jobs - set(JOBS))
         # the label alone says nothing (the owner, 12-14: a dead heading): it is written only ahead of other words
@@ -1167,7 +1212,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         pics = [pos[n] for n in c["images"] if n in pos]
         clips = [n for n in c.get("clips") or () if refs and n in refs["video"]]
         # what it is shown in: its pictures, then the videos it comes from
-        seen_in = [f"<Picture {n}>" for n in pics] + [f"<Video {n}>" for n in clips]
+        seen_in = [f"<Picture {n}>" for n in pics] + [f"<Video {n}>" for n in clips] + ([c["mod_look"]] if c.get("mod_look") else [])
         shown = seen_in[0] if len(seen_in) == 1 else ", ".join(seen_in[:-1]) + " and " + seen_in[-1] if seen_in else ""
         desc = c["desc"]
         def whole(line):   # a whole line typed by hand: once for each picture it has a <Picture> for
@@ -1244,7 +1289,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             heard_as = m and c["heard"].lower()
         if not m:
             continue
-        tag = f"<Audio {c['voice']}>"
+        tag = c.get("mod_voice") or f"<Audio {c['voice']}>"
         # the end of the sentence before: a mark's end may sit between its stop and the space after it
         at = max([0] + [x.end() for x in re.finditer(r"(?:[.?!]|</d>|\])\ue002* |\n", text[:m.start()])])
         note = f", {c['voice_note'].rstrip('.')}" if c["voice_note"] else ""
@@ -1319,7 +1364,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     for kind, n, d, tag in active:
         def fill(t, kind=kind, n=n, tag=tag):
             t = put_names(t, True).replace("\x00", " ")
-            return t.replace("<Video>", tag).replace("<Audio>", refs["tracks"].get(n, "its soundtrack")) if kind == "video" else t.replace("<Audio>", tag)
+            return t.replace("<Video>", tag).replace("<Audio>", tracks.get(n, "its soundtrack")) if kind == "video" else t.replace("<Audio>", tag)
         own_lines(d, tag, fill, d["_name"])
         if n in sung and kind == "audio":
             keeps.append(W("mediakeep:" + d["_name"], f"{tag}: {sung[n]}"))
@@ -1391,7 +1436,7 @@ def fill_shots(n, shot, bridge, hold=5, drop=0):
     return pieces, total
 
 
-def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), beat="", pins=None, fill=None, refs=None, view=False):
+def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), beat="", pins=None, fill=None, refs=None, view=False, mods=None):
     """Everything the node was given -> {"pieces": timeline pieces, "solo": piece index or None, "notes": [...]}.
     loaded = the picture slot numbers (1, 2 ...) that have a picture plugged in.
     audios = the media names of the sounds every piece is handed as references (rolling_timeline.sound_media).
@@ -1400,7 +1445,11 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     refs = the media loader's videos and sounds, {"videos": n, "tracks": [bool], "sounds": n}: which of them each
     piece is handed goes into its media as clip_N, track_N (video N's paired soundtrack) and sound_N.
     view: each piece also says where each part of what it is sent came from ("marked", see mk) and its subjects'
-    names ("subjects"). The page may mark its own sentences in a piece's words; they are read only for that."""
+    names ("subjects"). The page may mark its own sentences in a piece's words; they are read only for that.
+    mods: the RefMods in the stack wired into the node (rolling_refmods.shape): [{"name", "look": "image" | "video" |
+    None, "voice": bool}]. When a card names one, every piece says which it is handed, "refmods": [[name, "look" |
+    "voice", strength]] in the order MOD_TAG counts them, and "mods_owned": the names cards use (those go nowhere
+    else)."""
     storyboard = storyboard or ""
     page_marked = None
     if M_ANY.search(storyboard):
@@ -1475,6 +1524,22 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             notes.append(f"{c['kind']} {c['name']} names " + ", ".join(f"image {n}" for n in gone) + " and the media loader has no such picture")
         if "." in c["name"] and c["name"].split(".")[0] in cards and cards[c["name"].split(".")[0]]["kind"] != c["kind"]:
             notes.append(f"{c['kind']} {c['name']} is a variant of a {cards[c['name'].split('.')[0]]['kind']}; it is read as one")
+    # RefMods on cards: each by its name in the stack, with the kind of thing H3 counts it as
+    lib = {m["name"].lower(): m for m in mods or ()}
+    for c in cards.values():
+        for ch, x in list(c["refmod"].items()):
+            g = lib.get(x["name"].lower())
+            if g is None:
+                raise ValueError(f"{c['kind']} {c['name']}: the RefMod {x['name']} " + (
+                    "isn't in the RefMod Stack wired into mods" if mods is not None else "is asked for and no RefMod Stack is wired into mods"))
+            if not g.get(ch):
+                if x["asked"]:
+                    raise ValueError(f"{c['kind']} {c['name']}: the RefMod {g['name']} has no {ch}")
+                del c["refmod"][ch]
+            else:
+                x.update(name=g["name"], kind=g["look"] if ch == "look" else "audio")
+    owned = sorted({x["name"] for c in cards.values() for x in c["refmod"].values()})
+    modfiles_on = []   # the sound and video cards that are a RefMod alone and are on
     cards_on = []      # the cards that are on, carried from piece to piece
     voice_on = set()   # of those, the people who are only heard ("voice zara"), until they are named again
     # the media loader's videos and sounds, by its numbers: every one, or what the start line names
@@ -1595,12 +1660,43 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         # a person speaks in this piece when the words give them a speaker label ahead of a line: {zara} (S1) ... <d>
         raw_words = (prompt or "") + "\n" + (p["text"] or beat or "")
         for k, c in enumerate(mine_cards):
-            if c["kind"] == "person" and not whole and c["voice"] is not None and 1 <= c["voice"] <= there["audio"]:
+            if c["kind"] == "person" and not whole and ((c["voice"] is not None and 1 <= c["voice"] <= there["audio"]) or c["refmod"].get("voice")):
                 said_as = rf"\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}" + (f"|{re.escape(c['heard'])}" if c.get("heard") else "")   # or as their narrator voice
                 m = re.search(rf"(?:{said_as})\s*\(S\d+\)", raw_words, re.I)
                 if m and "<d>" in raw_words[m.end():]:
                     mine_cards[k] = dict(c, speaks=True)
-        voices = {c["voice"] for c in mine_cards if c.get("speaks")}
+        voices = {c["voice"] for c in mine_cards if c.get("speaks") and c["voice"] is not None and 1 <= c["voice"] <= there["audio"]}
+        # the RefMods this piece is handed, from the cards on it: a look where the card is seen, a voice where they
+        # speak and have no sample. One RefMod's look used by two cards is handed over once
+        rows = []
+
+        def mod_tag(x, ch):
+            if not x["weight"] > 0:
+                return None
+            for k, r in enumerate(rows):
+                if r[0] == x["name"] and r[1] == ch:
+                    r[2] = max(r[2], x["weight"])
+                    return f"<RefMod {k}>"
+            rows.append([x["name"], ch, x["weight"], x["kind"]])
+            return f"<RefMod {len(rows) - 1}>"
+
+        for name, on in p.get("modfiles") or ():
+            modfiles_on = [o for o in modfiles_on if o != name] + ([name] if on else [])
+        for k, c in enumerate(mine_cards):
+            look, voice, tags = c["refmod"].get("look"), c["refmod"].get("voice"), {}
+            if look and c["kind"] in SUBJECTS + ("picture",) and not c.get("offscreen"):
+                tags["mod_look"] = mod_tag(look, "look")
+            if voice and c.get("speaks") and c["voice"] not in voices:
+                tags["mod_voice"] = mod_tag(voice, "voice")
+            if tags:
+                mine_cards[k] = dict(c, **tags)
+        mod_files = []
+        for name in modfiles_on:
+            ch = "voice" if cards[name]["kind"] == "sound" else "look"
+            tag = cards[name]["refmod"].get(ch) and mod_tag(cards[name]["refmod"][ch], ch)
+            if tag:
+                mod_files.append(("audio" if ch == "voice" else "video", cards[name], tag))
+        mod_n = {k: [f"refmod {r[0]}" for r in rows if r[3] == k] for k in ("image", "video", "audio")}
         for kind, n, on in p.get("refs") or ():
             if not 1 <= n <= there[kind]:
                 notes.append(f"{where}: {kind} {n} asked for and the media loader has " + (f"{there[kind]} of them" if there[kind] else "none"))
@@ -1677,9 +1773,10 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         my_videos = sorted(have_refs["video"] | clips)
         my_audio = [n for n in sorted((have_refs["audio"] | voices) - mixed) if ref_items[n - 1][0] == "s" or ref_items[n - 1][1] + 1 in have_refs["video"]]
         my_alone = [n for n in my_audio if ref_items[n - 1][0] == "s"]
-        if len(my_videos) > 3 or len(my_alone) > 3:
-            raise ValueError(f"{where} is handed " + (f"{len(my_videos)} videos (" + ", ".join(f"video {n}" for n in my_videos) + ")"
-                                                      if len(my_videos) > 3 else f"{len(my_alone)} sounds (" + ", ".join(f"audio {n}" for n in my_alone) + ")")
+        if len(my_videos) + len(mod_n["video"]) > 3 or len(my_alone) + len(mod_n["audio"]) > 3:
+            over = [f"video {n}" for n in my_videos] + mod_n["video"]
+            raise ValueError(f"{where} is handed " + (f"{len(over)} videos (" + ", ".join(over) + ")" if len(over) > 3 else
+                                                      f"{len(my_alone) + len(mod_n['audio'])} sounds (" + ", ".join([f"audio {n}" for n in my_alone] + mod_n["audio"]) + ")")
                              + " and H3 takes 3 at a time. Say in the storyboard which the take starts with "
                              "(start: image 1, video 1, audio 2), then video 2 or -audio 1 on a shot's line to hand "
                              "one over or stop handing it over from there on")
@@ -1702,8 +1799,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                                          f"it as a reference, and its words still say <Picture {n}>. Take the tag out "
                                          "of the words, or let the pinned picture stay a reference")
         mine = sorted(mine)
-        if len(mine) > 9:
-            raise ValueError(f"{where} is handed {len(mine)} pictures (" + ", ".join(f"image {n}" for n in mine) + ") and H3 "
+        if len(mine) + len(mod_n["image"]) > 9:
+            raise ValueError(f"{where} is handed {len(mine) + len(mod_n['image'])} pictures (" + ", ".join([f"image {n}" for n in mine] + mod_n["image"]) + ") and H3 "
                              "takes 9 at a time. Say in the storyboard which pictures the take starts with "
                              "(start: image 1, image 2), then image 5 or -image 2 on a shot's line to hand one over "
                              "or stop handing it over from there on")
@@ -1711,7 +1808,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                    "videos": sb["videos"], "audios": sb["audios"],
                    "tracks": {v: f"<Audio {a}>" for v, a in track_no.items() if a in my_audio}} if refs else None)
         c_args = (still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine, images, where)
-        c_kw = dict(refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None)
+        c_kw = dict(refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used
@@ -1741,6 +1838,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                         + ["video"] * bool(has_video) + list(audios)
                         + [f"clip_{n}" for n in my_videos]
                         + [("track_%d" if ref_items[n - 1][0] == "t" else "sound_%d") % (ref_items[n - 1][1] + 1) for n in my_audio]}
+        if owned:
+            out["refmods"], out["mods_owned"] = [r[:3] for r in rows], owned
         if not out["prompt"]:
             notes.append(f"{where} has no words (nothing after its marker and no prompt in the prompt box); H3 gets an empty prompt")
         if copying is not None:

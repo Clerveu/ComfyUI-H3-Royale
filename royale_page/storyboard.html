@@ -149,6 +149,11 @@
   .pics.draws .p.on img { outline:2px solid var(--sel); }
   .pics .p button { position:absolute; top:2px; right:2px; width:20px; height:20px; padding:0; background:#000a; border-color:transparent; opacity:0; transition:opacity .12s; } .pics .p:hover button { opacity:1; }
   .pics > .add { aspect-ratio:1; }
+  /* a RefMod among a card's pictures: its preview, or its kind where it has none, with its name along the bottom */
+  .pics .p.mod { border-radius:5px; overflow:hidden; background:var(--panel2, #1b1f26); outline:1px solid var(--line); outline-offset:-1px; }
+  .pics .p.mod .noimg { width:100%; aspect-ratio:1; display:flex; align-items:center; justify-content:center; color:var(--dim); font-size:11px; letter-spacing:.04em; }
+  .pics .p.mod .mn { position:absolute; left:0; right:0; bottom:0; padding:9px 4px 2px; font-size:10.5px; line-height:1.2; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:#fff; background:linear-gradient(transparent, #000c); pointer-events:none; }
+  .pics .p.mod.gone { outline-color:var(--warn, #d9a23a); } .pics .p.mod.gone .mn { color:var(--warn, #d9a23a); }
   pre.sent { white-space:pre-wrap; background:var(--deep); border:1px solid var(--line); border-radius:6px; padding:8px; font:12px/1.4 ui-monospace, Consolas, monospace; user-select:text; max-height:340px; overflow:auto; }
   details > summary { cursor:pointer; color:var(--dim); margin-top:12px; }
   .blk .cutmark { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--warn); opacity:.85; pointer-events:none; }
@@ -233,6 +238,9 @@
   .add:hover { border-color:var(--dim); color:var(--text); }
   .add .fb { position:absolute; right:3px; bottom:3px; width:22px; height:20px; padding:0; display:flex; align-items:center; justify-content:center; background:var(--panel); color:var(--dim); }
   .add .fb:hover { color:var(--text); }
+  .add .fb.m { right:27px; } .add:not(:has(.fb:not(.m))) .fb.m { right:3px; }
+  .add.wide.two { padding-right:58px; }
+  .pics > .add.two .fb { bottom:2px; } .pics > .add.two > span { margin-bottom:16px; }
   .add.wide { min-height:40px; padding:8px 34px 8px 10px; text-align:left; justify-content:flex-start; margin-top:6px; line-height:1.35; }
   /* sliders: a thin track, filled from where the slider rests to where it is */
   input[type=range] { -webkit-appearance:none; appearance:none; height:18px; margin:0; padding:0; background:transparent; border:0; cursor:pointer; --a:0%; --b:0%; }

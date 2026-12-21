@@ -126,7 +126,10 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     # done to the film's frames once it is put together (post_film); the piece renders the same
                     "post": read_post(p, kind, i),
                     # with the upscale pass on: this piece at its first stage, scaled to the film's size
-                    "draft": bool(p.get("draft"))})
+                    "draft": bool(p.get("draft")),
+                    # [[name, "look" | "voice", strength]]: the RefMods of the cards on this piece, and the names
+                    # cards use at all (those are handed to no other piece). See set_mods
+                    "mods": p.get("refmods"), "mods_owned": p.get("mods_owned")})
     if out[-1]["kind"] == "bridge" and not out[-1]["loop"]:
         raise ValueError("the timeline ends on a bridge: a bridge needs a shot after it to arrive at")
     return number(out), notes
@@ -420,6 +423,53 @@ def set_keystone(pieces, keystone):
     return any(p["key"] for p in pieces)
 
 
+def set_mods(pieces, mods, groups=None):
+    """Which RefMods each piece is handed, settled on the pieces. mods: the run's bundle (rolling_refmods.rows),
+    None with no stack wired or model kind = image. groups: the stack by name (rolling_refmods.groups). A RefMod
+    that a card names goes to the pieces the storyboard says (p["mods"]), at the strength it says, and to no
+    other; the rest of the bundle goes to every piece and comes first, so the words' numbers for those hold.
+      p["mrows"]   the bundle this piece's encoder gets ([] = none), or None: Comfy's own Reference to Video
+                   encodes it. A stack whose RefMods are all on cards leaves a piece with none of them exactly
+                   the piece it was before the stack was wired, cache name included
+      p["mkinds"]  for each of p["mods"]: (image | video | audio, how many rows it has), for its tag (mod_words)
+      p["mfree"]   how many rows of each kind come before them
+    One place, so the Royale's plan reads it exactly as a take does."""
+    owned = {str(n).lower() for p in pieces for n in (p.get("mods_owned") or ())}
+    by = {g["name"].lower(): g for g in groups or ()}
+    free = [(m, x) for m, x in (mods or ()) if rolling_refmods.label(m).lower() not in owned]
+    cards_only = bool(owned) and all(n in owned for n in by)
+    for p in pieces:
+        rows, kinds = [], []
+        for name, ch, w in (p.get("mods") or ()) if mods is not None else ():
+            g = by.get(str(name).lower())
+            if g is None or g.get(ch) is None:
+                raise ValueError(f"{p['name']}: the RefMod {name} " + ("isn't in the RefMod Stack wired into mods" if g is None else f"has no {ch}"))
+            copies = rolling_refmods.expand(w)
+            kinds.append((g[ch].kind, len(copies)))
+            rows += [(g[ch], x) for x in copies]
+        p["mrows"] = None if mods is None or (cards_only and not rows) else free + rows
+        p["mkinds"] = kinds
+        p["mfree"] = {k: sum(1 for m, _ in free if m.kind == k) for k in ("image", "video", "audio")}
+
+
+def mod_words(text, p, n_pics):
+    """A piece's words with its cards' RefMods called what H3 will call them here (storyboard.MOD_TAG -> <Picture
+    n>, <Video n>, <Audio n>): each kind is numbered after the media of that kind the piece is handed (n_pics
+    pictures, the still among them) and after the run's own RefMods; a RefMod handed over more than once is
+    cited by its first."""
+    if "<RefMod " not in text:
+        return text
+    at = dict(p.get("mfree") or {"image": 0, "video": 0, "audio": 0})
+    at["image"] += n_pics
+    at["video"] += int(bool(p["video"])) + len(p.get("refs", ((),))[0])
+    at["audio"] += p.get("n_snd", 0)
+    tags = []
+    for kind, copies in p.get("mkinds") or ():
+        tags.append(f"<{rolling_refmods._TAG[kind]} {at[kind] + 1}>")
+        at[kind] += copies
+    return re.sub(r"<RefMod (\d+)>", lambda m: tags[int(m.group(1))] if int(m.group(1)) < len(tags) else m.group(0), text)
+
+
 def look_words(text, all_pics, my_pics, all_video, my_video, looks):
     """A piece's words with its RefMod look tags renumbered. H3 numbers the pictures (and the video) a piece is
     handed first and the RefMods after them, so the words name a look by its number when a piece has all the
@@ -445,7 +495,7 @@ def sent_words(p, all_pics, all_video, looks, with_the_still):
     k = n + 1 if p["still"] and with_the_still else n
     text = look_words(p["text"], all_pics, k, int(bool(all_video)) + p.get("refs_all", 0),
                       int(bool(p["video"])) + len(p.get("refs", ((),))[0]), looks)
-    return with_still(text, f"<Picture {k}>" if k > n else None), k
+    return mod_words(with_still(text, f"<Picture {k}>" if k > n else None), p, k), k
 
 
 def piece_media(p, where, n_pics, slot_at, had_video, wired, roles, cp, ended, image, voices, has_video, later, shape=None):
@@ -453,7 +503,10 @@ def piece_media(p, where, n_pics, slot_at, had_video, wired, roles, cp, ended, i
     p["auds"], whether it gets the still, and p["text"] with its picture and sound tags renumbered to what H3 will
     call them in this piece. where: the piece's name for a refusal. n_pics, slot_at: the loaded pictures and their
     slots. wired: is a sound wired, per input. cp: which sound is copied (None: none); ended: that sound has run
-    out before this piece. voices: how many RefMod voices follow the sounds. later: not the first piece."""
+    out before this piece. voices: how many RefMod voices follow the sounds (after set_mods: the piece's own count).
+    later: not the first piece."""
+    if "mrows" in p:
+        voices = sum(1 for m, _ in p["mrows"] or () if m.kind == "audio")
     p["pics"], p["video"], p["auds"] = pick_media(p["media"], n_pics, had_video, wired, where)
     shape = refs_shape(shape)
     p["refs"], p["refs_all"] = pick_refs(p["media"], shape, where), shape["videos"]   # shape: the loader's videos and sounds
@@ -469,12 +522,14 @@ def piece_media(p, where, n_pics, slot_at, had_video, wired, roles, cp, ended, i
     if image:  # nothing is handed over as a reference, and set_kind has refused any tag
         p["pics"], p["video"], p["auds"], p["still"] = [], False, [], False
         p["refs"] = ([], [], [])
+        p["n_snd"] = 0
         p["text"] = with_still(p["text"], None)
         return
     if not p["final"]:  # the storyboard box has already numbered its pieces' pictures
         p["text"] = renumber_pictures(p["text"], p["pics"], n_pics, where)
     p["text"] = all_sound_words(p["text"], roles, has_video, p["auds"], p["video"], ended, where, voices, shape, p["refs"])
     p["text"] = video_words(p["text"], shape, p["refs"][0], had_video, p["video"])
+    p["n_snd"] = len(p["refs"][1]) + len(p["refs"][2]) + len(sound_order(roles, has_video, p["auds"], p["video"]))   # the sounds ahead of a RefMod's voice
     p["still"] = later and "{still}" in p["text"]
     n_vid, n_snd = len(p["refs"][0]) + bool(p["video"]), len(p["refs"][2]) + len(p["auds"])
     if n_vid > REF_MAX or n_snd > REF_MAX:
@@ -1069,9 +1124,9 @@ def set_kind(pieces, kind, runup, loaded=(), has_video=False, roles=(None, None)
     lines, pinned = [], set()
     for i, p in enumerate(pieces):
         nm = p["name"]
-        m = re.search(r"<(?:Picture|Video|Audio) \d+>", p["text"])
+        m = re.search(r"<(?:Picture|Video|Audio|RefMod) \d+>", p["text"])
         if m:
-            raise ValueError(f"{nm}: its words say {m.group(0)}, and model kind = image hands H3 no references "
+            raise ValueError(f"{nm}: its words say {'a RefMod of a card on it' if 'RefMod' in m.group(0) else m.group(0)}, and model kind = image hands H3 no references "
                              "(Image to Video takes a prompt, a first frame and a last frame). Take the tag out, "
                              "pin the picture to the first or last frame, or use model kind = reference")
         lead = runup if (p["kind"] == "shot" and p["no"] > 1) else 0
@@ -2092,7 +2147,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                  same_seed=False, frame_pins=None, source_video=None, source_mask=None, source=None,
                  model_kind=None, eta=None, s_noise=None, pin_hold=None, pin_hold_sound=None, upscaler=None,
                  control_video=None, lock=None, upscale_model=None, runup=17, bridge_color=True,
-                 names_only=False, refs=None, own_model=None):
+                 names_only=False, refs=None, own_model=None, mod_groups=None):
+    # mod_groups: the stack by name (rolling_refmods.groups), for the RefMods cards name: see set_mods.
     # own_model: a function handed a piece's own settings ({"loras", "shift", "audio_shift"}, see read_own) that
     # returns the model that piece is sampled with: the take's chain with those LoRAs at those strengths, those
     # shifts. A piece with own LoRAs or shifts and no such function is refused.
@@ -2172,6 +2228,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     if runup % 17 or runup < 0:
         raise ValueError(f"runup {runup}: it has to be a multiple of 17 frames (H3's block size) so the pins line up")
     pieces, notes = parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames)
+    set_mods(pieces, mods, mod_groups)
+    if mods is not None:   # the run's own: what every piece is handed. A card's are on its pieces (p["mrows"])
+        mods = [(m, x) for m, x in mods if rolling_refmods.label(m).lower() not in {str(n).lower() for p in pieces for n in (p["mods_owned"] or ())}]
     keystone = set_keystone(pieces, keystone)
     notes = list(extra_notes) + notes
     slot_at = [n + 1 for n, x in enumerate(pictures) if x is not None]  # loaded picture k is slot slot_at[k]
@@ -2818,7 +2877,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             up_parts = ([upscale_megapixels, up_model, [round(float(x), 6) for x in up_sigmas]] if upscaler else None)
             if upscaler and up_kind != "3d":
                 up_parts.append(up_kind)
-            mod_ids = ([[_tensor_id(m.latent), m.kind, round(float(x), 4)] for m, x in mods] if mods is not None else None)
+            for p in pieces:   # each piece by the RefMods it is handed
+                p["mod_ids"] = [[_tensor_id(m.latent), m.kind, round(float(x), 4)] for m, x in p["mrows"]] if p["mrows"] is not None else None
             for p in pieces:  # the source video by the frames a piece actually uses, so another video with those frames is a hit
                 for g in p["fpins"]:
                     if g.get("clip"):
@@ -2860,8 +2920,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         lo = [p["kind"], common, text, p["render"], s_lo, [pic_ids[j] for j in p["pics"]],
               [vid_id, p["vstart"]] if p["video"] else None, [aud_ids[k] for k in p["auds"]] or None,
               still_from if p["still"] else None]
-        if mod_ids is not None:
-            lo += ["refmods", mod_ids]
+        if p["mod_ids"] is not None:
+            lo += ["refmods", p["mod_ids"]]
         if any(p["refs"]):   # the loader's videos (each with its paired sound or without) and sounds this piece is handed
             lo += ["loader", [[ref_ids["v"][v], ref_ids["t"][v] if v in p["refs"][1] else None] for v in p["refs"][0]],
                    [ref_ids["s"][j] for j in p["refs"][2]]]
@@ -2971,10 +3031,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         tracks = [(snd_stretch(refs["tracks"][v], vr[v], p["render"]) if v in vr else refs["tracks"][v]) if v in rt else None
                   for v in rv] + ([track] if video is not None else [])
         voices = [p["rolled"][j][0] if j in p["rolled"] else refs["sounds"][j] for j in rs] + voices
-        if refmod_encoder is not None:
+        if refmod_encoder is not None and p["mrows"] is not None:
             cond, ref_map, latent = refmod_encoder.encode(
                 clip, words, width=w, height=h, length=p["render"],
-                ref_image_size=ref_image_size, mods=list(mods), vae=vae, audio_vae=audio_vae,
+                ref_image_size=ref_image_size, mods=list(p["mrows"]), vae=vae, audio_vae=audio_vae,
                 stack_pictures="all" if stack_pictures == "all" else "every 4th",
                 references={"pictures": images, "videos": videos,
                             "video_audios": tracks if any(t is not None for t in tracks) else [],
