@@ -1175,6 +1175,24 @@ def _debug():
         return {}
 
 
+def _tidy_after_failure():
+    """What Comfy does when a node fails (execution.py), done here because the take's error stops here and the run
+    goes on. It has to happen while the error is still held: letting go of a failed step's memory with Comfy's
+    memory plan still open aborts the whole process (12-22)."""
+    try:
+        import comfy.memory_management
+        if not getattr(comfy.memory_management, "aimdo_enabled", False):
+            return
+        import comfy.model_management
+        import comfy.model_prefetch
+        import comfy_aimdo.model_vbar
+        comfy.model_prefetch.cleanup_prefetch_queues()
+        comfy.model_management.reset_cast_buffers()
+        comfy_aimdo.model_vbar.vbars_reset_watermark_limits()
+    except Exception as e:
+        print(f"{TAG} couldn't tidy the card's memory after the failure: {e}")
+
+
 def _set_args(values, quiet=False):
     """Set Comfy launch flags (comfy.cli_args.args) and return what they were, to hand back here afterwards."""
     if not values:
@@ -2093,6 +2111,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 import traceback
                 print(f"{TAG} where it failed:")
                 print("".join(traceback.format_exc().splitlines(True)[-24:]))
+                _tidy_after_failure()
             finally:
                 _set_args(was_args, quiet=True)
             done += 1

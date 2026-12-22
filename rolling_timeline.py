@@ -14,6 +14,7 @@ In this file, in order: the timeline as data (parse_timeline; the storyboard box
 pins (plan_pins), the source video (read_source, set_source), the structure lock (read_lock, lock_control), frame labels, the piece cache and what a fingerprint holds, what each wired sound is for and whether the file gets sound,
 run_timeline itself, and place_frame (a picture of a place drawn by H3).
 """
+import contextlib
 import json
 import math
 import os
@@ -1790,6 +1791,32 @@ def model_id(model):
     return h.hexdigest()
 
 
+@contextlib.contextmanager
+def halved_mlp():
+    """While H3 samples: each block's MLP runs on half of the sequence at a time, which halves its largest buffer
+    (over 9 GB on a 379-frame piece at 1.5 MP). Comfy's own change of 12-09-2026 (ComfyUI PR 18298), for a Comfy from
+    before it; the same numbers bit for bit on int8 weights. A Comfy that has it is left alone."""
+    import comfy.ldm.minimax.model as h3
+    import comfy.model_management
+    if hasattr(h3, "MLP_CHUNK_TOKENS"):
+        yield
+        return
+    whole = h3.MLP.forward
+
+    def forward(self, x):
+        if x.shape[0] <= 8192 or comfy.model_management.in_training:
+            return whole(self, x)
+        for part in x.tensor_split(2):   # x is the block's own normed copy: written over, as Comfy does
+            part.copy_(whole(self, part))
+        return x
+
+    h3.MLP.forward = forward
+    try:
+        yield
+    finally:
+        h3.MLP.forward = whole
+
+
 def sampler_id(sampler, sampler_name):
     import hashlib
     h = hashlib.sha1()
@@ -3270,8 +3297,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 tell(piece=cur["i"], tick=len(ticks), of=sig.shape[-1] - 1)
             return show(*a, **k)
 
-        result = guider.sample(noise, latent_samples, R(cur["i"])["sampler"], sig, denoise_mask=mask, callback=callback,
-                               disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=noise_seed)
+        with halved_mlp():
+            result = guider.sample(noise, latent_samples, R(cur["i"])["sampler"], sig, denoise_mask=mask, callback=callback,
+                                   disable_pbar=not comfy.utils.PROGRESS_BAR_ENABLED, seed=noise_seed)
         # the steps alone: first step's end to the last one's, plus one step's worth for the first. Loading the
         # model onto the card happens before the first step ends, so it isn't in this number.
         timing["secs"] = (ticks[-1] - ticks[0]) * len(ticks) / (len(ticks) - 1) if len(ticks) > 1 else None
@@ -3428,10 +3456,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         hd = own_holds(holds, pieces[cur["i"]]["own"] if cur["i"] is not None else None)
         if hd:
             cond = node_helpers.conditioning_set_values(cond, hd)
-        out = split.execute(latent={"samples": big}, conditioning=cond, model=M(cur["i"]), noise=Noise_RandomNoise(noise_seed),
-                            sampler=R(cur["i"])["sampler"], sigmas=R(cur["i"])["up"],
-                            temporal_split_param=t_par.execute(73, 22, 0.999, "22", 24).args[0],
-                            spatial_split_param=s_par.execute(512, 512, 0.25, 0.50, 256, 1.0).args[0])
+        with halved_mlp():
+            out = split.execute(latent={"samples": big}, conditioning=cond, model=M(cur["i"]), noise=Noise_RandomNoise(noise_seed),
+                                sampler=R(cur["i"])["sampler"], sigmas=R(cur["i"])["up"],
+                                temporal_split_param=t_par.execute(73, 22, 0.999, "22", 24).args[0],
+                                spatial_split_param=s_par.execute(512, 512, 0.25, 0.50, 256, 1.0).args[0])
         timing["secs"] = None
         return out.args[0]["samples"].to(comfy.model_management.intermediate_device())
 
