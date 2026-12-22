@@ -4472,30 +4472,15 @@ void main() {
   const fmt = (s) => { s = Math.round(s); return s >= 3600 ? `${Math.floor(s / 3600)}h ${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}m` : s >= 60 ? `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s` : `${s}s`; };
   const pstate = (p) => { const s = [p.lo, p.hi].filter((x) => x != null); return s.includes("rendering") ? "rendering" : s.some((x) => x === "waiting" || x === "render") ? (s.includes("done") ? "rendering" : "waiting") : s.includes("done") ? "done" : s.includes("shared") ? "shared" : "cached"; };
   const PWORDS = { waiting: "to render", rendering: "rendering", done: "rendered", cached: "in the cache", shared: "rendered by an earlier take of this run" };
-  function timeLeft(man) {
-    const now = Date.now() / 1000 + skew, ST = ["lo", "hi"], a = (man.arms || [])[0], t = a && a.takes[0];
-    if (!t) return null;
-    const ev = []; let s = 0, u = 0, gap = 0, ng = 0;
-    for (const p of (t.progress && t.progress.pieces) || []) for (const k of ST)
-      if (p[k] === "done" && p[k + "_at"] != null && p[k + "_s"] != null && p["u_" + k]) ev.push({ at: p[k + "_at"], s: p[k + "_s"], u: p["u_" + k] });
-    ev.sort((x, y) => x.at - y.at);
-    ev.forEach((e, i) => { s += e.s; u += e.u; if (i) { gap += Math.max(0, e.at - ev[i - 1].at - e.s); ng++; } });   // the first piece carries the model load: no gap
-    const r = man.rate || {}, rate = u ? s / u : r.k, over = ng ? gap / ng : r.overhead || 0;
-    if (rate == null) return null;
-    const stage = (st, uu, t0) => (st === "waiting" || st === "render" ? uu * rate + over : st === "rendering" ? Math.max(0, uu * rate - (now - (t0 || now))) + over : 0);
-    const P = takePieces(t);
-    let x = 0;
-    if (P && P.length) { for (const p of P) for (const k of ST) if (p[k] != null) x += stage(p[k], p["u_" + k] || 0, p[k + "_t0"]); }
-    else x = (a.units || 0) * rate + (a.n_pieces || 0) * over;
-    return x;
-  }
+  const timeLeft = (man) => { const x = H3G.left(man, Date.now() / 1000 + skew, takePieces); return x ? x.run : null; };   // progress.js, shared with the results page
   const takePieces = (t) => (t.progress && t.progress.pieces && t.progress.pieces.length ? t.progress.pieces : t.expect && t.expect.pieces) || [];
   function progressRow(man) {
     const t = ((man.arms || [])[0] || { takes: [] }).takes[0]; if (!t) return null;
-    const P = takePieces(t), left = timeLeft(man), spent = Math.max(0, Date.now() / 1000 + skew - (man.started || 0)), now = P.find((p) => pstate(p) === "rendering");
+    const all = (man.arms || []).map((a) => (a.takes || [])[0]).filter(Boolean), doing = H3G.said(all.find((x) => x.status === "rendering") || t);
+    const P = takePieces(t), left = timeLeft(man), spent = Math.max(0, Date.now() / 1000 + skew - (man.started || 0));
     return el("div", { class: "qprog" },
       el("div", { class: "strip" }, ...P.map((p) => el("i", { class: pstate(p), title: `${p.name}: ${PWORDS[pstate(p)]}` }))),
-      el("div", { class: "dim sm", text: (now ? `rendering ${now.name} · ` : "") + `${fmt(spent)} in` + (left == null ? "" : `, about ${fmt(left)} left`) }));
+      el("div", { class: "dim sm", text: (doing ? `${doing} · ` : "") + `${fmt(spent)} in` + (left == null ? "" : `, about ${fmt(left)} left`) }));
   }
   function queueDialog() {
     const rows = [...queue.running.map((x) => [x, "running"]), ...queue.pending.map((x) => [x, "waiting"])];
@@ -4531,12 +4516,12 @@ void main() {
         if (said) skew = said / 1000 + 0.5 - Date.now() / 1000;
         const man = j.man = await resp.json();
         const all = (man.arms || []).map((a) => (a.takes || [])[0]).filter(Boolean), take = all.find((t) => t.status === "rendering") || all[0] || {}, ps = (take.progress || {}).pieces || [];
-        const now = ps.find((p) => p.lo === "rendering" || p.hi === "rendering");
+        const now = H3G.said(take);   // what the take is busy with: reading, a sampling step, decoding, the film's end
         const left = ps.filter((p) => p.lo === "waiting").length;
         if (ps.length) {
           j.busy = new Set(ps.filter((p) => ["waiting", "rendering"].includes(p.lo) || (j.finish && ["waiting", "rendering"].includes(p.hi))).map((p) => j.refs[j.names.indexOf(p.name)]).filter(Boolean));
           const of = j.cmp && all.length > 1 ? ` (${all.indexOf(take) + 1} of ${all.length})` : "";
-          say(now ? `Rendering ${now.name}${of}` + (left ? `, ${left} more to go` : "") : left ? "Getting ready…" : "Putting it together…");
+          say(now ? now[0].toUpperCase() + now.slice(1) + of + (left ? `, ${left} more to go` : "") : left ? "Getting ready…" : "Putting it together…");
           drawStates();
         }
       }

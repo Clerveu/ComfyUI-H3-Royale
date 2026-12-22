@@ -184,32 +184,8 @@
     frame: (id, name, n) => `${API}/run/${id}/frame/${encodeURIComponent(name)}/${Math.max(0, n)}`,
     exportVideo: (id, body) => post(`${API}/run/${id}/export`, body),
     // how long the rest of a run will take: {run: seconds, takes: {"arm-take": seconds}}, or null when nothing says.
-    // Only the pieces that will render count. Seconds per unit of work, and per piece for the rest (decode, encode),
-    // from this run's own rendered pieces from its first one; before that, from this machine's earlier runs.
-    left(man) {
-      const now = RY.now(), ST = ["lo", "hi"];
-      let s = 0, u = 0, gap = 0, ng = 0;
-      for (const a of man.arms) for (const t of a.takes) {
-        const ev = [];
-        for (const p of (t.progress && t.progress.pieces) || []) for (const k of ST)
-          if (p[k] === "done" && p[k + "_at"] != null && p[k + "_s"] != null && p["u_" + k]) ev.push({ at: p[k + "_at"], s: p[k + "_s"], u: p["u_" + k] });
-        ev.sort((x, y) => x.at - y.at);
-        ev.forEach((e, i) => { s += e.s; u += e.u; if (i) { gap += Math.max(0, e.at - ev[i - 1].at - e.s); ng++; } });  // a take's first piece carries the model load: no gap
-      }
-      const r = man.rate || {}, rate = u ? s / u : r.k, over = ng ? gap / ng : r.overhead || 0;
-      if (rate == null) return null;
-      const stage = (st, uu, t0) => st === "waiting" || st === "render" ? uu * rate + over : st === "rendering" ? Math.max(0, uu * rate - (now - (t0 || now))) + over : 0;
-      const takes = {}; let run = 0;
-      man.arms.forEach((a) => a.takes.forEach((t, i) => {
-        if (t.status !== "rendering" && t.status !== "waiting") return;
-        const P = RY.pieces(t);
-        let x = 0;
-        if (P && P.length) { for (const p of P) for (const k of ST) if (p[k] != null) x += stage(p[k], p["u_" + k] || 0, p[k + "_t0"]); }
-        else x = (a.units || 0) * rate + (a.n_pieces || 0) * over;   // not named yet: every piece counted as a render
-        takes[`${a.n}-${i}`] = x; run += x;
-      }));
-      return { run, takes };
-    },
+    // Every step that is still to come counts (progress.js), at this run's own speeds once it has some.
+    left(man) { return H3G.left(man, RY.now(), RY.pieces); },   // progress.js, shared with the storyboard page
     settingsLines(arm) {
       const s = arm.settings, l = (s.loras || []).filter((x) => x.on).map(lora), opt = (k, name) => s[k] != null && s[k] !== "" ? `, ${name} ${s[k]}` : "";
       return [`model: ${s.model} (${s.model_kind})`, `encoder: ${s.encoder}`, `loras: ${l.join("; ") || "none"}`,

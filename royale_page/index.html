@@ -498,6 +498,7 @@
 <div id="modal"><div class="box"></div></div>
 
 <script src="/h3royale/page/prefs.js"></script>
+<script src="/h3royale/page/progress.js"></script>
 <script src="/h3royale/page/core.js"></script>
 <script>
 "use strict";
@@ -987,7 +988,7 @@ function patchCell(el) {
   if (t.status === "done") { if (!media.firstChild) media.innerHTML = `<img src="${esc(t.still)}" alt="" loading="lazy">`; }
   else { if (live.has(key)) dropLive(key); media.innerHTML = ""; }
   const tl = t.status === "rendering" && man.status === "running" && RY.left(man), tleft = tl && tl.takes[key];
-  const sh = t.status === "rendering" ? `rendering${tleft != null ? ` - about ${RY.fmt(tleft)} left` : ""}${stripHTML(RY.pieces(t) || [])}`
+  const sh = t.status === "rendering" ? `${esc(H3G.said(t) || "rendering")}${tleft != null ? ` - about ${RY.fmt(tleft)} left` : ""}${stripHTML(RY.pieces(t) || [])}`
     : t.status === "waiting" && t.expect ? `waiting${fromCache(t.expect.pieces)}${stripHTML(t.expect.pieces)}`
     : t.status === "failed" ? `failed<div class="err">${esc(t.error)}</div>` : t.status === "done" ? "" : esc(t.status);
   const stt = el.querySelector(".stt"); if (stt._h !== sh) { stt.innerHTML = sh; stt._h = sh; }

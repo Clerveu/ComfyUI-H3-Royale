@@ -1056,10 +1056,77 @@ def _remember(S, frames_list, seconds):
     try:
         ks = (_timings() + [round(k, 3)])[-50:]
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"k": ks}, f)
+            json.dump({"k": ks, "steps": _step_timings()}, f)
         os.replace(tmp, _timing_file())
     except Exception as e:  # only the time estimate reads this; a take never fails over it
         print(f"{TAG} couldn't save the timing for the estimate ({e})")
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+
+
+# Beside the sampling steps, what a take spends its time on: reading each piece's words and references ("read",
+# seconds a piece), turning each piece into frames ("dec") and easing a bridge's colour ("ease"), putting the film
+# together and writing it ("fin"), each in seconds per unit of picture (_size_units); and "sample", the sampling
+# steps alone in seconds per unit of work (_units), where k above is a whole take's time spread over them. The page
+# counts its time left from these (royale_page/progress.js): from the run's own finished steps, and until it has
+# some, from this machine's earlier takes, kept in the timing file under "steps".
+STEP_DEFAULTS = {"read": 12.0, "dec": 5.0, "ease": 4.0, "fin": 1.6}
+
+
+def _size_units(S, frames, up=False):
+    px = (S["upscale_mp"] * 1024 * 1024 if up else (S["width"] // 32 * 32) * (S["height"] // 32 * 32)) / BASE_PIXELS
+    return round(px * frames / BASE_FRAMES, 4)
+
+
+def _step_timings():
+    try:
+        with open(_timing_file(), encoding="utf-8") as f:
+            d = json.load(f).get("steps")
+        return {k: [float(x) for x in v if isinstance(x, (int, float)) and not isinstance(x, bool) and 0 < x < 600]
+                for k, v in d.items() if isinstance(v, list)} if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _step_rates():
+    got = _step_timings()
+    out = {k: round(float(statistics.median(got[k][-20:])), 3) if got.get(k) else v for k, v in STEP_DEFAULTS.items()}
+    if got.get("sample"):
+        out["sample"] = round(float(statistics.median(got["sample"][-20:])), 3)
+    return out
+
+
+def _remember_steps(prog):
+    """A finished take's own step times into the timing file."""
+    P = prog.get("pieces") or []
+    new = {}
+    reads = [p["read_s"] for p in P if p.get("read_s")]
+    if reads:
+        new["read"] = sum(reads) / len(reads)
+    for k in ("dec", "ease"):
+        s, u = sum(p[k + "_s"] for p in P if p.get(k + "_s") and p.get("u_" + k)), sum(p["u_" + k] for p in P if p.get(k + "_s") and p.get("u_" + k))
+        if u:
+            new[k] = s / u
+    s = sum(p[k + "_s"] for p in P for k in ("lo", "hi") if p.get(k) == "done" and p.get(k + "_s") and p.get("u_" + k))
+    u = sum(p["u_" + k] for p in P for k in ("lo", "hi") if p.get(k) == "done" and p.get(k + "_s") and p.get("u_" + k))
+    if u:
+        new["sample"] = s / u
+    if prog.get("fin_s") and prog.get("u_fin"):
+        new["fin"] = prog["fin_s"] / prog["u_fin"]
+    if not new:
+        return
+    tmp = _timing_file() + ".tmp"
+    try:
+        steps = _step_timings()
+        for k, v in new.items():
+            steps[k] = (steps.get(k, []) + [round(v, 3)])[-50:]
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"k": _timings(), "steps": steps}, f)
+        os.replace(tmp, _timing_file())
+    except Exception as e:  # only the time left reads this; a take never fails over it
+        print(f"{TAG} couldn't save the step timings for the time left ({e})")
         try:
             os.remove(tmp)
         except OSError:
@@ -1564,7 +1631,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                     for a in arms]}
     man["order"] = [a["n"] for a in order]   # the arms in the order they render, unless the page asks otherwise
     # for the page's time left before this run has finished a piece: this machine's seconds per unit, and per piece
-    man["rate"] = {"k": round(_k()[0], 3), "overhead": PIECE_OVERHEAD}
+    man["rate"] = dict(_step_rates(), k=round(_k()[0], 3), overhead=PIECE_OVERHEAD)
     if mode == "places only":
         man["mode"] = mode
     if place_on:
@@ -1894,8 +1961,16 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                     else:
                         row[stage], _ = "render", will.add(fp)
                 row.setdefault("hi", None)
+                # the steps beside the sampling (see STEP_DEFAULTS): read unless it is kept or a take before reads it
+                work = any(row[s] == "render" for s in ("lo", "hi") if row[s])
+                if work and not (p.get("read") and (rolling_timeline.read_has(p["read"]) or p["read"] in will)):
+                    row["read"], _ = "waiting", will.add(p.get("read") or id(row))
+                row["dec"], row["u_dec"] = "waiting", _size_units(a["S"], p["render"], nm["upscale"])
+                if p.get("ease"):
+                    row["ease"], row["u_ease"] = "waiting", _size_units(a["S"], p["frames"], nm["upscale"])
                 out.append(row)
-            entry["expect"] = {"upscale": nm["upscale"], "pieces": out}
+            entry["expect"] = {"upscale": nm["upscale"], "pieces": out, "fin": "waiting",
+                               "u_fin": _size_units(a["S"], nm.get("frames") or sum(p["frames"] for p in nm["pieces"]), nm["upscale"])}
 
     done = 0
     try:
@@ -1918,7 +1993,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             take = entry["takes"][t]
             take_seed = seed + SEED_STEP * t
             name = f"arm{a['n']:02d}_seed{t + 1}.mp4"
-            prog = {"upscale": False, "pieces": []}
+            prog = {"upscale": False, "pieces": [], "doing": {"what": "start", "t0": round(time.time(), 2)}}
             take.update({"status": "rendering", "file": name, "started": round(time.time(), 2), "progress": prog})
             _write(mpath, man)
 
@@ -1934,13 +2009,41 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                     for p in ev["pieces"]:
                         u_lo, u_hi = _piece_units(S, p["render"], up)
                         has = p.get("cached") or (False, False)
-                        prog["pieces"].append({"name": p["name"], "kind": p["kind"], "frames": p["frames"], "u_lo": u_lo, "u_hi": u_hi,
-                                               "lo": "cached" if has[0] else "waiting",
-                                               "hi": ("cached" if has[1] else "waiting") if up else None})
+                        row = {"name": p["name"], "kind": p["kind"], "frames": p["frames"], "u_lo": u_lo, "u_hi": u_hi,
+                               "lo": "cached" if has[0] else "waiting",
+                               "hi": ("cached" if has[1] else "waiting") if up else None,
+                               # the steps beside the sampling: its words and references read, the piece turned into
+                               # frames, a bridge's colour eased ("waiting", then "doing", then "done", each with its times)
+                               "dec": "waiting", "u_dec": _size_units(S, p["render"], up)}
+                        if p.get("read"):
+                            row["read"] = "waiting"
+                        if p.get("ease"):
+                            row["ease"], row["u_ease"] = "waiting", _size_units(S, p["frames"], up)
+                        prog["pieces"].append(row)
+                    # and the film put together and written, once the last piece is in
+                    prog.update(fin="waiting", u_fin=_size_units(S, ev.get("frames") or sum(p["frames"] for p in ev["pieces"]), up), doing=None)
+                elif ev.get("event") == "doing":   # what it is busy with outside the pieces: start, lock, together, write
+                    w = ev.get("what")
+                    if w in ("together", "write") and prog.get("fin") != "doing":
+                        prog.update(fin="doing", fin_t0=now)
+                    if w == "done":
+                        prog.update(fin="done", fin_at=now, fin_s=round(now - prog.get("fin_t0", now), 2), doing=None)
+                    else:
+                        prog["doing"] = {"what": w, "t0": now}
+                elif "tick" in ev:   # a sampling step done
+                    prog["pieces"][ev["piece"]]["tick"] = [int(ev["tick"]), int(ev["of"])]
+                    _write(mpath, man, patience=0.2)
+                    return
                 else:
-                    p, stage = prog["pieces"][ev["piece"]], ev["stage"]
-                    p[stage] = ev["state"]
-                    p[stage + ("_t0" if ev["state"] == "rendering" else "_at")] = now
+                    p, stage, state = prog["pieces"][ev["piece"]], ev["stage"], ev["state"]
+                    p[stage] = state
+                    if state in ("rendering", "doing"):
+                        p[stage + "_t0"] = now
+                        p.pop("tick", None)
+                    else:
+                        p[stage + "_at"] = now
+                        if stage not in ("lo", "hi") and state == "done" and p.get(stage + "_t0") is not None:
+                            p[stage + "_s"] = round(now - p[stage + "_t0"], 2)
                     if ev.get("seconds") is not None:
                         p[stage + "_s"] = round(ev["seconds"], 2)
                 _write(mpath, man, patience=1.0)
@@ -1980,6 +2083,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                              "cached": len(used.get("cached", [])), "plan": take_plan if keep else ""})
                 if not used.get("cached") and not used.get("upscaled") and rep.get("pieces"):
                     _remember(S, a["frames_list"], secs)
+                _remember_steps(prog)
             except mm.InterruptProcessingException:
                 take.update({"status": "stopped"})
                 raise

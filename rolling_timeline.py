@@ -1957,6 +1957,10 @@ def _unpack(x):
     return x
 
 
+def read_has(key):
+    return bool(key) and os.path.exists(os.path.join(_read_dir(), key + ".pt"))
+
+
 def read_get(key):
     if not key:
         return None
@@ -2517,6 +2521,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     check_lock(lk, up_kind, upscale_pass)
     ctrl = lock_checks = lock_preview = None
     if lk is not None:
+        if progress is not None and not names_only:   # drawn here when no plan drew it already: tracking can take minutes
+            try:
+                progress({"event": "doing", "what": "lock"})
+            except Exception:
+                pass
         ctrl, lock_checks, lock_preview = lock_control(lk, control_video, source_video)
         if ctrl.shape[0] < F:
             notes.append(f"structure lock: the control video is {ctrl.shape[0]} frames and the take is longer; its last "
@@ -3165,8 +3174,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         fingerprint(i, still_from)
     if names_only:
         return {"upscale": bool(upscaler), "cache": use_cache,
+                "frames": F, "post": has_post(pieces),
                 "pieces": [{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
-                            "lo": fps[i][0], "hi": fps[i][1]} for i, p in enumerate(pieces)]}
+                            "lo": fps[i][0], "hi": fps[i][1],
+                            # for the time left: the name its words and references are read under (read_has), and is it eased
+                            "read": p.get("enc_fp") if use_cache else None, "ease": bool(bridge_color) and p["kind"] == "bridge"}
+                           for i, p in enumerate(pieces)]}
 
     used = {"rendered": [], "upscaled": [], "cached": []}
     timing = {"secs": None}
@@ -3187,7 +3200,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if out is not None:
             read_before.append(p["name"])
             return out
+        i = next(k for k, q in enumerate(pieces) if q is p)
+        tell(piece=i, stage="read", state="doing")
         out = encode_now(p, still)
+        tell(piece=i, stage="read", state="done")
         read_put(key, out)
         return out
 
@@ -3250,6 +3266,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
         def callback(*a, **k):
             ticks.append(time.perf_counter())
+            if cur["i"] is not None:
+                tell(piece=cur["i"], tick=len(ticks), of=sig.shape[-1] - 1)
             return show(*a, **k)
 
         result = guider.sample(noise, latent_samples, R(cur["i"])["sampler"], sig, denoise_mask=mask, callback=callback,
@@ -3628,6 +3646,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return out
 
     def decode(r, paste=True):
+        if r.get("i") is not None:
+            tell(piece=r["i"], stage="dec", state="doing")
         samples = r["hi"] if r["hi"] is not None else r["lo"]
         imgs = nodes.VAEDecode().decode(vae, {"samples": samples})[0].float().cpu()
         aud = vae_decode_audio(audio_vae, {"samples": samples})
@@ -3639,6 +3659,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             imgs, wf = imgs[lead:], wf[..., round(lead / FPS * sr):]
         if r.get("i") is not None and pieces[r["i"]].get("draft") and r["hi"] is None and upscaler:
             imgs = to_film_size(imgs, r["lo"])
+        if r.get("i") is not None:
+            tell(piece=r["i"], stage="dec", state="done")
         return imgs, wf, sr
 
     st = {"sink": None, "audio": None, "sr": None, "stamped": 0}
@@ -3676,6 +3698,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         out[..., a0 + ab:a0 + want] = seg_a[..., ab:]
 
     def colorfix(i, br_dec, b_imgs):
+        tell(piece=i, stage="ease", state="doing")
+        try:
+            return colorfix_now(i, br_dec, b_imgs)
+        finally:
+            tell(piece=i, stage="ease", state="done")
+
+    def colorfix_now(i, br_dec, b_imgs):
         """Ease the bridge's free frames onto the real frames at both ends: a per-channel quantile curve where the
         free part starts (vs the left shot's frames just before it) and one where it ends (vs the right shot's
         first frames), blended linearly across the free part. Takes out the brightness step where free frames
@@ -3780,9 +3809,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                  + ("a finished bridge is made from its shots' finished frames" if p["kind"] == "bridge" else
                                     "the keystone is shot 1's finished first frame")
                                  + f". Take draft off {name(k)}, or put draft on {name(i)} as well")
-    tell(event="pieces", upscale=bool(upscaler),
+    # every step the take will go through, for the page's progress line and its time left: which pieces render, which
+    # have their words and references to read first, which bridges are eased; then each step is told as it starts
+    tell(event="pieces", upscale=bool(upscaler), frames=F,
          pieces=[{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
-                  "cached": [cache_has(fps[i][0]), bool(upscaler) and cache_has(fps[i][1])]}
+                  "cached": [cache_has(fps[i][0]), bool(upscaler) and cache_has(fps[i][1])],
+                  "read": not (use_cache and cached(i)) and not (use_cache and read_has(p.get("enc_fp"))),
+                  "ease": color and p["kind"] == "bridge"}
                  for i, p in enumerate(pieces)])
 
     # shot 1: from the pictures alone
@@ -3831,6 +3864,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if key not in seen:  # pieces with the same words, length and media (the same stretch of the video) share one encode
             seen[key] = encode(p, still)
             _mark(f"encode piece {i + 1}/{P}")
+        else:
+            tell(piece=i, stage="read", state="done")
         enc[i] = seen[key]
     if read_before:
         print(f"{tag} words and references read on an earlier take and not again: {', '.join(read_before)}")
@@ -3881,6 +3916,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         del br
 
     settle(F)
+    tell(event="doing", what="together" if has_post(pieces) else "write")
     vol = read_volume(volume)
     mixing, fades = bool(sound and refs and mix_ev), None
     if mixing and vol == "level":
@@ -3894,7 +3930,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     if mixing:   # under the film as it is shown: a song isn't cut, stretched or silenced with the shots over it
         mix_under(st["audio"], st["sr"], mix_ev, refs, tag, mix_shift, fades)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None
+    tell(event="doing", what="write")
     frames_out = st["sink"].finish(final_audio, vol)
+    tell(event="doing", what="done")
     if st["sink"].path:
         plan += f"\n  full video: {st['sink'].path}"
     if use_cache:
