@@ -436,6 +436,7 @@
   #track > .edge { position:absolute; top:0; width:7px; height:64px; cursor:ew-resize; z-index:3; }   /* a shot's, past the dissolve over its end */
   #tlin.sizing, #tlin.sizing * { cursor:ew-resize; }
   .blk.over { box-shadow:inset 0 0 0 2px var(--b); }
+  .dropbox.over { outline:2px solid var(--b); outline-offset:1px; border-radius:5px; } .dropbox.over:has(.over) { outline:none; }   /* a box with a file held over it */
   .blk.join { background:var(--bridge); padding:4px 7px; cursor:pointer; }
   .blk.join .w { font-size:11px; line-height:1.25; }
   .blk.join.cut { background:transparent; border-style:dashed; color:var(--dim); }
@@ -537,6 +538,7 @@
   .wrow { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); }
   .wrow .wpic { flex:none; display:flex; gap:4px; } .wrow .wth { width:64px; height:64px; object-fit:cover; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:10.5px; color:var(--dim); background:var(--bg); }
   .wrow .wpic .add { width:84px; height:64px; font-size:11px; padding:4px 4px 22px; } .wrow .wpic .wth + .add { width:30px; } .wrow .wpic .wth + .add > span { font-size:16px; } .wrow .wpic .wth + .add .fb { display:none; }
+  .picsall { flex:none; display:flex; flex-wrap:wrap; gap:4px; max-width:268px; }
   .wrow .wbody { flex:1; min-width:0; display:flex; flex-direction:column; gap:6px; } .wrow .wnm { width:130px; font-weight:600; } .wrow .wside { margin:0; }
   .pr.lens .pc { gap:6px; align-items:center; } .pr.lens input { width:64px; } .pr.lens input.clk { width:72px; }
   .lane .rowl.run { height:32px; } .lane .rowl .bar.run { height:30px; line-height:18px; } .bar.run .h { bottom:10px; }

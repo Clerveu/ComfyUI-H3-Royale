@@ -263,13 +263,13 @@
              dis: "a dissolve goes on a cut, up to the frames both shots have to spare." }[t] || "a clip would be a length H3 can't make.";
   }
   // a video or sound file dropped on a shot from the computer: a card of its own, put on that shot
-  function nameFrom(f, kind) {   // a card's name from a file's: one word, free in this film
+  function nameFrom(f, kind, also) {   // a card's name from a file's: one word, free in this film (and not one of also's)
     let base = f.name.replace(/\.[^.]*$/, "").toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, "").slice(0, 20);
     if (base.length < 2 || RESERVED.has(base)) base = { video: "clip", sound: "track", person: "person", place: "place", thing: "thing", picture: "pic" }[kind] || kind;
-    let name = base, n = 1; while (P.cards.some((c) => c.name === name && !c.of)) name = base + ++n;
+    let name = base, n = 1; while (P.cards.some((c) => c.name === name && !c.of) || (also && also.has(name))) name = base + ++n;
     return name;
   }
-  // files dropped anywhere but on a block: a card each for videos and sounds; pictures go on one card, of the kind asked.
+  // files dropped anywhere but on a block: a card each for videos and sounds; for pictures it is asked (several: see askCards).
   // Dropped below a block, put(id) puts each card made onto it
   async function filesToCards(files, put) {
     const pics = files.filter((f) => f.type.startsWith("image/")), media = files.filter((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
@@ -282,26 +282,66 @@
       const c = { id: uid(), kind, name: nameFrom(f, kind), pics: [], is: "", keep: "", of: null, voice: null, voiceNote: "", file: got, t0: 0, t1: 0, ...(await probe({ kind, file: got })) };
       edit(() => { P.cards.push(c); }); last = c.id; made.push(c.id);
     }
-    if (pics.length) {
-      const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(pics.length === 1 && !basic() ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
+    if (pics.length > 1) {
+      const asked = await askCards(pics);
+      if (asked) for (const c of await picCards(asked)) { last = c.id; made.push(c.id); }
+    } else if (pics.length) {
+      const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(!basic() ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
       const kind = await new Promise((done) => {
         const end = (k) => { closeDialog(); done(k); };
-        dialog(el("h2", { text: pics.length === 1 ? "Make a card from this picture" : `Make one card from these ${pics.length} pictures` }),
-          el("div", { class: "dim sm", text: pics.map((f) => f.name).join(", ") }),
+        dialog(el("h2", { text: "Make a card from this picture" }),
+          el("div", { class: "dim sm", text: pics[0].name }),
           el("div", { class: "row", style: "margin-top:12px;gap:6px;flex-wrap:wrap" }, ...kinds.map(([k, t]) => el("button", { text: t, onclick: () => end(k) }))),
           el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: () => end(null) })));
       });
-      if (kind) {
-        const got = [];
-        for (const f of pics) { try { got.push(await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }
-        if (got.length) {
-          const c = { id: uid(), kind, name: nameFrom(pics[0], kind), pics: kind === "picture" ? [got[0]] : got, is: "", keep: "", of: null, voice: null, voiceNote: "", ...(kind === "picture" ? { level: "weak_reference" } : {}) };
-          edit(() => { P.cards.push(c); }); last = c.id; made.push(c.id);
-        }
-      }
+      if (kind) for (const c of await picCards([{ files: pics, kind, name: null }])) { last = c.id; made.push(c.id); }
     }
     if (put) for (const id of made) await put(id);
     if (last && !put) { if (binTab() !== "film") { lay.binTab = "film"; keepLay(); } edit(() => { sel = { type: "card", ids: [last] }; }); }
+  }
+  // several pictures at once: a card each, or one from all of them, each with its kind and its name.
+  // only: the kind, where it is already settled (a step of the wizard). -> [{files, kind, name}], or null
+  function askCards(pics, only) {
+    return new Promise((done) => {
+      const urls = pics.map((f) => URL.createObjectURL(f)), blank = () => ({ kind: only || "person", typed: null });
+      const each = pics.map(blank), all = blank(); let one = false;
+      const names = () => { if (one) return [nameFrom(all.typed ? { name: all.typed + ".x" } : pics[0], all.kind)];
+        const used = new Set(); return each.map((r, k) => { const n = nameFrom(r.typed ? { name: r.typed + ".x" } : pics[k], r.kind, used); used.add(n); return n; }); };
+      const boxes = [], allBox = [];
+      const show = () => names().forEach((n, k) => { (one ? allBox : boxes)[k].value = n; });
+      const seg = (opts, get, set) => { const bs = opts.map(([v, t]) => el("button", { text: t, onclick: () => { set(v); paint(); } }));
+        const paint = () => bs.forEach((b, k) => b.classList.toggle("on", opts[k][0] === get())); paint(); return el("div", { class: "seg" }, ...bs); };
+      const thumb = (k) => el("img", { class: "wth", src: urls[k], title: pics[k].name });
+      const row = (r, into, lead) => {
+        const nm = el("input", { type: "text", class: "wnm", title: "One word. It is what a shot's words call them." }); into.push(nm);
+        nm.oninput = () => { r.typed = nm.value = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); };
+        nm.onchange = show;
+        return el("div", { class: "wrow" }, lead, el("div", { class: "wbody" }, nm,
+          only ? null : el("div", {}, seg([["person", "Character"], ["place", "Place"], ["thing", "Thing"]], () => r.kind, (v) => { r.kind = v; show(); }))));
+      };
+      const eachRows = el("div", {}, ...each.map((r, k) => row(r, boxes, thumb(k))));
+      const allRow = el("div", { style: "display:none" }, row(all, allBox, el("div", { class: "picsall" }, ...pics.map((f, k) => thumb(k)))));
+      const go = el("button", { class: "go", text: "Make the cards" });
+      const how = seg([[false, "A card each"], [true, "One card from all of them"]], () => one, (v) => { one = v; eachRows.style.display = one ? "none" : ""; allRow.style.display = one ? "" : "none"; go.textContent = one ? "Make the card" : "Make the cards"; show(); });
+      const end = (ok) => {
+        const n = ok && names(), out = !ok ? null : one ? [{ files: pics, kind: all.kind, name: n[0] }] : each.map((r, k) => ({ files: [pics[k]], kind: r.kind, name: n[k] }));
+        closeDialog(); urls.forEach((u) => URL.revokeObjectURL(u)); done(out);
+      };
+      go.onclick = () => end(true);
+      dialog(el("h2", { text: `${pics.length} pictures` }), how, eachRows, allRow, dlgFoot(null, el("button", { text: "Cancel", onclick: () => end(false) }), go));
+      show();
+    });
+  }
+  // the cards asked for, their pictures uploaded: one step to undo
+  async function picCards(asked) {
+    const made = [];
+    for (const a of asked) {
+      const got = [];
+      for (const f of a.files) { try { got.push(await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }
+      if (got.length) made.push({ id: uid(), kind: a.kind, name: a.name || nameFrom(a.files[0], a.kind), pics: a.kind === "picture" ? [got[0]] : got, is: "", keep: "", of: null, voice: null, voiceNote: "", ...(a.kind === "picture" ? { level: "weak_reference" } : {}) });
+    }
+    if (made.length) edit(() => { P.cards.push(...made); });
+    return made;
   }
   async function fileOnShot(f, shotIds) {
     const kind = f.type.startsWith("video/") ? "video" : "sound";
@@ -2086,17 +2126,13 @@
         ibtn("✕", "Remove", () => edit(() => { b.pins = b.pins.filter((x) => x !== p); }))));
     }
     const at = () => (flow ? Math.floor(pinCount(b) / 2) : (b.pins || []).some((p) => pinFrame(p, b) === pinBottom(b)) ? pinTop(b) : pinBottom(b));
-    const add = el("div", { class: "pinadd" }, addBtn("+ Picture", () => pickPin(b, at()), () => fromComfy("picture", false, (got) => addPin(b, got[0], at()))));
+    const add = dropBox(el("div", { class: "pinadd" }, addBtn("+ Picture", () => openFiles(pinFiles(b, at())), () => fromComfy("picture", false, (got) => addPin(b, got[0], at())))),
+      { accept: "image/*", not: "That box takes a picture.", take: (fs) => pinFiles(b, at()).take(fs) });
     return [out, add];
   }
-  function pickPin(b, f) {
-    const inp = $("#file"); inp.value = ""; inp.accept = "image/*"; inp.multiple = false;
-    inp.onchange = async () => {
-      const file = inp.files[0]; if (!file) return;
-      try { addPin(b, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
-    };
-    inp.click();
-  }
+  const pinFiles = (b, f) => ({ accept: "image/*", not: "That box takes a picture.", take: async ([file]) => {
+    try { addPin(b, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
+  } });
   // A shot's or a bridge's right edge, dragged for its length in H3's steps. The timeline is drawn again at each step as
   // it will be, so everything after the edge moves with it; the film itself changes when the edge is let go. The drag is
   // held by the timeline, as the edge is drawn anew with the rest
@@ -2684,7 +2720,31 @@
   function addTile(text, pick, comfy, o = {}) {
     const f = comfy ? el("button", { class: "fb", title: "From Comfy's input or output folder", onclick: (e) => { e.stopPropagation(); comfy(); } }) : null; if (f) f.innerHTML = FOLDER;
     const m = modBtn(o, true);
-    return el("div", { class: "add" + (o.wide ? " wide" : "") + (m ? " two" : ""), title: o.tip || "From this computer", onclick: pick }, el("span", { text }), m, f);
+    const t = el("div", { class: "add" + (o.wide ? " wide" : "") + (m ? " two" : ""), title: o.tip || "From this computer", onclick: pick }, el("span", { text }), m, f);
+    return o.drop ? dropBox(t, o.drop) : t;
+  }
+  // ---- a box that opens a file window also takes a file dropped on it. into: what its window takes (accept, multi),
+  // what it says to anything else (not), and take(files)
+  const taken = (into, f) => into.accept.split(",").some((a) => (a.endsWith("/*") ? f.type.startsWith(a.slice(0, -1)) : f.name.toLowerCase().endsWith(a)));
+  function openFiles(into) {
+    const inp = $("#file"); inp.value = ""; inp.accept = into.accept; inp.multiple = !!into.multi;
+    inp.onchange = () => { if (inp.files.length) into.take([...inp.files]); };
+    inp.click();
+  }
+  function dropBox(n, into) {
+    // a file from outside: a picture of the page's own being dragged comes with its address
+    const files = (e) => [...e.dataTransfer.types].includes("Files") && !e.dataTransfer.types.includes("text/uri-list");
+    n.classList.add("dropbox");
+    n.ondragenter = n.ondragover = (e) => { if (!files(e)) return; e.preventDefault(); e.stopPropagation(); n.classList.add("over"); };
+    n.ondragleave = (e) => { if (!n.contains(e.relatedTarget)) n.classList.remove("over"); };
+    n.ondrop = (e) => {
+      if (!files(e)) return;
+      e.preventDefault(); e.stopPropagation(); n.classList.remove("over");
+      const all = [...e.dataTransfer.files], got = all.filter((f) => taken(into, f));
+      if (!got.length || (into.multi && got.length < all.length)) say(into.not, true);
+      if (got.length) into.take(into.multi ? got : got.slice(0, 1));
+    };
+    return n;
   }
   // a RefMod on a card: a tile among its pictures, with its name; the ✕ takes it off. key: "mod" (its look) or "vmod" (its voice)
   function modTile(c, key) {
@@ -3145,7 +3205,7 @@
       const tip = "Pick a picture to show for this card in the list. H3 is never sent it.";
       const menu = (e) => popMenu(e.currentTarget, [["From this computer", () => pickFiles(c, "thumb")], ["From Comfy's folders", () => fromComfy("picture", false, (got) => applyFiles(c, "thumb", got))],
         c.thumb ? ["Remove", () => edit(() => { delete c.thumb; })] : null]);
-      thumb = c.thumb ? el("img", { class: "th pick", src: picURL(c.thumb, 240), title: tip, onclick: menu }) : el("div", { class: "th pick", text: "+", title: tip, onclick: menu });
+      thumb = dropBox(c.thumb ? el("img", { class: "th pick", src: picURL(c.thumb, 240), title: tip, onclick: menu }) : el("div", { class: "th pick", text: "+", title: tip, onclick: menu }), cardFiles(c, "thumb"));
     } else {
       const pic = thumbURL(c);
       thumb = pic ? el("img", { class: "th", src: pic }) : el("div", { class: "th" + ((c.clips || []).length ? "" : " nopic"), text: (c.clips || []).length ? "▶" : "" });
@@ -3185,13 +3245,13 @@
       const snd = c.kind === "sound", pk = () => pickFiles(c, c.kind), cm = () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got));
       const md = !inLib && modFits(c) ? () => fromMods(snd ? "voice" : "video", (m) => (snd ? setVoice : setLook)(c, m)) : null, key = snd ? "vmod" : "mod";
       if (isMod(c)) {   // a RefMod in place of a file: its name, its strength, and a way to another source
-        box.append(el("div", { class: "pics" }, modTile(c, key)), el("div", { class: "row cbtns" }, addBtn("Replace", pk, cm, { mod: md })));
+        box.append(dropBox(el("div", {}, el("div", { class: "pics" }, modTile(c, key)), el("div", { class: "row cbtns" }, addBtn("Replace", pk, cm, { mod: md }))), cardFiles(c, c.kind)));
         if (fileMod(c)) box.append(modStrength(c, key));
-      } else if (!c.file) box.append(addTile(snd ? "+ A recording: a song, a voice, a sound" : "+ A video", pk, cm, { wide: true, mod: md }));
+      } else if (!c.file) box.append(addTile(snd ? "+ A recording: a song, a voice, a sound" : "+ A video", pk, cm, { wide: true, mod: md, drop: cardFiles(c, c.kind) }));
       else {
         const t = [+c.t0 || 0, +c.t1 || 0], cut = !snd && (c.crop || c.mirror);
-        box.append(el("div", { class: "note", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }),
-          el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm, { mod: md })));
+        box.append(dropBox(el("div", {}, el("div", { class: "note", text: c.file.split("/").pop() + (c.dur ? ` · ${c.dur.toFixed(1)} s` : "") + (snd ? "" : c.hasAudio ? " · has sound" : " · no sound") }),
+          el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm, { mod: md }))), cardFiles(c, c.kind)));
         if (t[0] || t[1] || cut) box.append(el("div", { class: "note", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
       if (sel.type === "card" && !P.uses.some((u) => u.card === c.id)) box.append(el("div", { class: "note", text: "Drag it onto a shot. Its bar says what it is for there." }));
@@ -3200,7 +3260,7 @@
       if ((c.pics || []).length) box.append(el("div", { class: "pics" }, el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }),
         el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics = []; }) }))));
       else if (c.mod) { box.append(el("div", { class: "pics" }, modTile(c, "mod"))); if (lookMod(c)) box.append(modStrength(c, "mod")); }
-      else box.append(addTile("+ A picture H3 sees", pk, cm, { wide: true, mod: inLib ? null : () => fromMods("look", (m) => setLook(c, m)) }));
+      else box.append(addTile("+ A picture H3 sees", pk, cm, { wide: true, drop: cardFiles(c, "picture"), mod: inLib ? null : () => fromMods("look", (m) => setLook(c, m)) }));
       const lv = el("select", { title: "How closely H3 is told to keep to it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || "weak_reference"; lv.onchange = () => edit(() => { c.level = lv.value; });
       const lvSet = !!c.level && c.level !== "weak_reference";
       box.append(cf("What it is", textBox("is", "Say what it is: the color palette for the cups")),
@@ -3215,14 +3275,14 @@
       const pk = () => pickFiles(c, "media"), cm = () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got));
       const tip = "Pictures, or a video they are in (say which one they are under it: “the man in the blue shirt”).";
       const md = inLib || c.mod ? null : () => fromMods("look", (m) => setLook(c, m));
-      if (!has) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md }));
+      if (!has) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md, drop: cardFiles(c, "media") }));
       else {
         const pics = el("div", { class: "pics" });
         (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
         (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: refFile(f).split("/").pop() + ". Choose its part, crop or mirror it", style: clipLook(f), onclick: () => editClip(f, false, (r) => edit(() => { c.clips[k] = r; })) }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
         if (c.mod) pics.append(modTile(c, "mod"));
-        pics.append(addTile("+", pk, cm, { tip, mod: md }));
-        box.append(pics);
+        pics.append(addTile("+", pk, cm, { tip, mod: md, drop: cardFiles(c, "media") }));
+        box.append(dropBox(pics, cardFiles(c, "media")));
         if (lookMod(c)) box.append(modStrength(c, "mod"));
       }
       if (c.kind === "place" && !inLib) box.append(sec("card:draw", "Have H3 draw it", drawRow(c), { force: !!oneLine(c.drawWords) || !!(c.draws && c.draws.list.length) }));
@@ -3247,7 +3307,7 @@
           const vs = refSet(c.voice).trim; if (vs) v.push(el("div", { class: "note", text: `H3 is handed ${clock(vs.start)} to ${vs.end ? clock(vs.end) : "its end"}` }));
         } else if (c.vmod) { v.push(el("div", { class: "pics" }, modTile(c, "vmod"))); if (voiceMod(c)) v.push(modStrength(c, "vmod")); }
         else v.push(addTile("Provide a clear 4-6 second voice sample starting and ending on a pause.", () => pickFiles(c, "voice"), () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)),
-          { wide: true, tip: parent ? `None: the same voice as ${parent.name}'s.` : null, mod: inLib ? null : () => fromMods("voice", (m) => setVoice(c, m)) }));
+          { wide: true, drop: cardFiles(c, "voice"), tip: parent ? `None: the same voice as ${parent.name}'s.` : null, mod: inLib ? null : () => fromMods("voice", (m) => setVoice(c, m)) }));
         v.push(cf("Their voice", textBox("voiceNote", "Describe their voice: a hoarse voice with a Scottish accent", { tag: "input" })));
         box.append(sec("card:voice", "Voice", v, { open: true }));
       }
@@ -3499,10 +3559,11 @@
     const on = lutOn(c), name = el("span", { class: "lutname" + (on ? "" : " dim"), text: on ? c.lut.file.split("/").pop() : "none" });
     lutList().then((all) => { const x = on && all.find((e) => e.file === c.lut.file); if (x) name.textContent = `${x.name} · ${LUT_BY[x.by] || x.by}`; });
     const fileIn = el("input", { type: "file", accept: ".cube", style: "display:none" });
-    fileIn.onchange = async () => { const f = fileIn.files[0]; if (!f) return; try { await setLut(c, await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } };
-    const out = [prow("LUT", [name, on ? ibtn("✕", "Take the LUT off", () => edit(() => { delete c.lut; })) : null]),
+    const into = { accept: ".cube", not: "That box takes a .cube LUT.", take: async ([f]) => { try { await setLut(c, await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } } };
+    fileIn.onchange = () => { if (fileIn.files.length) into.take([...fileIn.files]); };
+    const out = [dropBox(el("div", {}, prow("LUT", [name, on ? ibtn("✕", "Take the LUT off", () => edit(() => { delete c.lut; })) : null]),
       el("div", { class: "row lutbtns" }, el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; drawInspector(); } }),
-        addBtn("+ File", () => { fileIn.value = ""; fileIn.click(); }, () => fromComfy("lut", false, (got) => setLut(c, got[0]))), fileIn)];
+        addBtn("+ File", () => { fileIn.value = ""; fileIn.click(); }, () => fromComfy("lut", false, (got) => setLut(c, got[0]))), fileIn)), into)];
     if (on) {
       let live = false;
       out.push(slider("Strength", { min: 0, max: 1, step: 0.01, value: mixOf(c), rest: 1, fmt: (v) => v.toFixed(2),
@@ -3783,17 +3844,17 @@
     const info = got.length && (what === "sound" || what === "video") ? await probe({ kind: c.kind, file: got[0] }) : null;
     if (got.length) edit(() => { if (what === "thumb") c.thumb = got[0]; else if (what === "voice") { c.voice = got[0]; delete c.vmod; } else if (info) { Object.assign(c, info, { file: got[0], t0: 0, t1: 0 }); delete c.mod; delete c.vmod; } else if (what === "picture") { c.pics = [got[0]]; delete c.mod; } else if (what === "media") { const v = got.vids || new Set(), ps = got.filter((g) => !v.has(g)), vs = got.filter((g) => v.has(g)); if (ps.length) c.pics = [...(c.pics || []), ...ps]; if (vs.length) c.clips = [...(c.clips || []), ...vs]; } else if (what === "clip") c.clips = [...(c.clips || []), ...got]; else c.pics = [...(c.pics || []), ...got]; });
   }
-  function pickFiles(c, what) {
-    const inp = $("#file"); inp.value = "";
-    const single = ["voice", "sound", "video", "picture", "thumb"].includes(what);
-    inp.accept = what === "voice" || what === "sound" ? "audio/*,video/*" : what === "video" || what === "clip" ? "video/*" : what === "media" ? "image/*,video/*" : "image/*"; inp.multiple = !single;
-    inp.onchange = async () => {
+  function cardFiles(c, what) {   // a card's box: what its window takes from this computer, and what is done with it
+    const multi = !["voice", "sound", "video", "picture", "thumb"].includes(what);
+    const accept = what === "voice" || what === "sound" ? "audio/*,video/*" : what === "video" || what === "clip" ? "video/*" : what === "media" ? "image/*,video/*" : "image/*";
+    const not = "That box takes " + ({ voice: "a sound", sound: "a sound", video: "a video", clip: "videos", media: "pictures or videos" }[what] || "a picture") + ".";
+    return { accept, multi, not, take: async (files) => {
       const got = [];
-      for (const f of inp.files) { try { const g = await upload(f); got.push(g); if (what === "media" && f.type.startsWith("video/")) (got.vids = got.vids || new Set()).add(g); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }   // media: pictures and videos together, each put where its kind goes
+      for (const f of files) { try { const g = await upload(f); got.push(g); if (what === "media" && f.type.startsWith("video/")) (got.vids = got.vids || new Set()).add(g); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }   // media: pictures and videos together, each put where its kind goes
       applyFiles(c, what, got);
-    };
-    inp.click();
+    } };
   }
+  const pickFiles = (c, what) => openFiles(cardFiles(c, what));
   // files already on Comfy's machine, anywhere in its input or output folder, newest first. One from the output
   // folder is copied into the input folder first, where the media loader takes its files from
   function fromComfy(kind, multi, done) {
@@ -5086,15 +5147,15 @@ void main() {
     });
     analysis(c).catch(() => say("Couldn't read that file as sound.", true));
   }
+  const songFiles = (take) => ({ accept: "audio/*,video/*", not: "That box takes a sound.", take: async ([f]) => { try { take([await upload(f)]); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } } });
   function wizSong() {
     const S = theSong(), c = songCardAny(), out = [];
     const take = async (got) => { if (got && got[0]) setSongFile(got[0], await probe({ kind: "sound", file: got[0] })); };
-    const pick = () => { const inp = $("#file"); inp.value = ""; inp.accept = "audio/*,video/*"; inp.multiple = false;
-      inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { take([await upload(f)]); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }; inp.click(); };
+    const into = songFiles(take), pick = () => openFiles(into);
     const comfy = () => { wizBack(); fromComfy("sound", false, take); };
-    if (!c || !c.file) { out.push(addTile("+ The song: a recording with the singing in it", pick, comfy, { wide: true })); return out; }
+    if (!c || !c.file) { out.push(addTile("+ The song: a recording with the singing in it", pick, comfy, { wide: true, drop: into })); return out; }
     const dur = c.dur || (songAn.get(c.file) || {}).dur || 0;
-    out.push(el("div", { class: "row wizfile" }, el("span", { class: "grow", text: c.file.split("/").pop() + (dur ? ` · ${mmss(dur)}` : "") }), addBtn("Replace", pick, comfy)));
+    out.push(dropBox(el("div", { class: "row wizfile" }, el("span", { class: "grow", text: c.file.split("/").pop() + (dur ? ` · ${mmss(dur)}` : "") }), addBtn("Replace", pick, comfy)), into));
     out.push(part("Lyrics", [lyricFind(() => wizPaint()), S.lines.length ? timingRow() : null,
       el("div", { class: "row cbtns" }, el("button", { text: "Paste lyrics", title: "An .lrc with times, or plain lines for new words on the lines there are", onclick: () => { wizBack(); pasteDialog(); } }))]));
     const lang = el("input", { type: "text", list: "langs" }); lang.value = P.language || ""; lang.onfocus = () => snap(); lang.oninput = () => { P.language = lang.value; changed(); };
@@ -5112,7 +5173,7 @@ void main() {
     const nm = el("input", { type: "text", class: "wnm", title: "One word. It is what a shot's words call them." }); nm.value = c.name;
     nm.onfocus = () => snap(); nm.oninput = () => { nm.value = c.name = nm.value.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, ""); changed(); };
     nm.onblur = () => { const bad = (n) => !n || n.length < 2 || RESERVED.has(n) || P.cards.some((x) => x !== c && x.name === n && !x.of); if (!bad(c.name)) return; let k = 2, b = c.name.length < 2 ? c.kind : c.name; while (bad(b + k)) k++; edit(() => { c.name = b + k; }); };
-    return el("div", { class: "wrow", "data-id": c.id }, el("div", { class: "wpic" }, tile, addTile(tile ? "+" : "+ Pictures", pk, cm, { mod: md, tip: hint + ", from this computer" })), el("div", { class: "wbody" }, el("div", { class: "row", style: "gap:6px" }, nm, ...[extra].flat().filter(Boolean).filter((x) => x.classList.contains("wside"))),
+    return el("div", { class: "wrow", "data-id": c.id }, el("div", { class: "wpic" }, tile, addTile(tile ? "+" : "+ Pictures", pk, cm, { mod: md, tip: hint + ", from this computer", drop: cardFiles(c, "media") })), el("div", { class: "wbody" }, el("div", { class: "row", style: "gap:6px" }, nm, ...[extra].flat().filter(Boolean).filter((x) => x.classList.contains("wside"))),
       ...[extra].flat().filter(Boolean).filter((x) => !x.classList.contains("wside"))), ibtn("✕", "Remove", () => edit(() => { P.cards = P.cards.filter((x) => x !== c && x.of !== c.id); P.uses = P.uses.filter((u) => u.card !== c.id); })));
   }
   const newCard = (kind, base) => { let name = base, n = 1; while (P.cards.some((c) => c.name === name && !c.of) || RESERVED.has(name)) name = base + ++n; const c = { id: uid(), kind, name, pics: [], is: "", keep: "", of: null, voice: null, voiceNote: "" }; edit(() => { P.cards.push(c); }); return c; };
@@ -5147,9 +5208,15 @@ void main() {
       return;
     }
     const kind = step === 1 ? "person" : "place", media = files.filter((f) => f.type.startsWith("image/") || f.type.startsWith("video/")), got = []; if (!media.length) return;
+    const fresh = !(row && cardOf(row.dataset.id));
+    if (fresh && media.length > 1 && media.every((f) => f.type.startsWith("image/"))) {
+      wizBack(); const asked = await askCards(media, kind), cards = asked ? await picCards(asked) : [];
+      if (kind === "person" && cards.length && !whoSings().length) edit(() => { whoSings().push(cards[0].id); });
+      return;
+    }
     for (const f of media) { try { const g = await upload(f); got.push(g); if (f.type.startsWith("video/")) (got.vids = got.vids || new Set()).add(g); } catch (er) { say("Couldn't add " + f.name + ": " + er.message, true); } }
     if (!got.length) return;
-    const fresh = !(row && cardOf(row.dataset.id)), c = fresh ? newCard(kind, nameFrom(media[0], kind)) : cardOf(row.dataset.id);
+    const c = fresh ? newCard(kind, nameFrom(media[0], kind)) : cardOf(row.dataset.id);
     if (fresh && kind === "person" && !whoSings().length) whoSings().push(c.id);
     applyFiles(c, "media", got);
   }
@@ -5220,13 +5287,12 @@ void main() {
   function songSection() {
     const c = songCardAny(), S = theSong(), kids = [];
     const take = async (got) => { if (got && got[0]) setSongFile(got[0], await probe({ kind: "sound", file: got[0] })); };
-    const pick = () => { const inp = $("#file"); inp.value = ""; inp.accept = "audio/*,video/*"; inp.multiple = false;
-      inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { take([await upload(f)]); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } }; inp.click(); };
+    const into = songFiles(take), pick = () => openFiles(into);
     const comfy = () => fromComfy("sound", false, take);
-    if (!c || !c.file) kids.push(addTile("+ The song: a recording with the singing in it", pick, comfy, { wide: true }));
+    if (!c || !c.file) kids.push(addTile("+ The song: a recording with the singing in it", pick, comfy, { wide: true, drop: into }));
     else {
       const dur = c.dur || (songAn.get(c.file) || {}).dur || 0;
-      kids.push(el("div", { class: "row wizfile" }, el("span", { class: "grow", text: c.file.split("/").pop() + (dur ? ` · ${mmss(dur)}` : ""), title: "Click to see the song's card", onclick: () => select("card", c.id) }), addBtn("Replace", pick, comfy)),
+      kids.push(dropBox(el("div", { class: "row wizfile" }, el("span", { class: "grow", text: c.file.split("/").pop() + (dur ? ` · ${mmss(dur)}` : ""), title: "Click to see the song's card", onclick: () => select("card", c.id) }), addBtn("Replace", pick, comfy)), into),
         lyricFind(() => draw()), S.lines.length ? timingRow() : null);
       if (!songUse() && P.shots.length) kids.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: "The song isn't on the shots yet." }), el("button", { text: "Put it on the film", onclick: () => guarded(putSong) })));
     }
@@ -5926,6 +5992,7 @@ void main() {
   document.addEventListener("drop", (e) => {
     if (e.defaultPrevented) return;
     e.preventDefault();
+    if ($("#veil2").classList.contains("open")) return;
     if ($("#veil").classList.contains("open")) { if (wizAt >= 0 && $("#dlg .wiz")) wizDrop(e); return; }
     const files = [...(e.dataTransfer.files || [])];
     if (files.length) { filesToCards(files); return; }
