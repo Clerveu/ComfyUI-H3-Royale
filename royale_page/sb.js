@@ -1432,16 +1432,22 @@
   const addUseAt = (cardId, ref) => (follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
 
   // ---- the timeline
+  const small = () => Math.min(1, P.zoom / 6);   // zoomed out past 6, the least a block is drawn at shrinks with the rest
+  // the furthest the wheel zooms out: 6, or where the whole film fits (under 6 everything on the timeline is in proportion)
+  function minZoom() {
+    const sc = $("#tlscroll"), was = P.zoom; P.zoom = 6; const w = layout().width; P.zoom = was;
+    return Math.min(6, 6 * Math.max(100, sc.clientWidth - $("#tlin").offsetLeft - 12) / Math.max(1, w));
+  }
   function layout() {   // each block at its length on screen (at: where it starts in the film as shown, rat: as rendered)
-    const z = P.zoom, items = [], at = screenAt(), ra = startsAt(); let x = 0;
+    const z = P.zoom, m = small(), items = [], at = screenAt(), ra = startsAt(); let x = 0;
     P.shots.forEach((sh, i) => {
       const dW = disOf(sh) / FPS * z;   // a dissolve: the shot starts under the end of the one before
       x -= dW;
-      const w = Math.max(46, onScreen(sh) / FPS * z);
+      const w = Math.max(46 * m, onScreen(sh) / FPS * z);
       items.push({ ref: sref(sh), kind: "shot", x, w, sh, i, at: at.get(sref(sh)), rat: ra.get(sref(sh)), dW }); x += w;
       if (hasJoin(i)) {
         const j = sh.join, add = j.kind === "flow" ? onScreen(j) : 0, nx = P.shots[i + 1];
-        const jw = j.kind === "flow" ? Math.max(34, add / FPS * z) : nx && disOf(nx) ? 0 : 18;
+        const jw = j.kind === "flow" ? Math.max(34 * m, add / FPS * z) : nx && disOf(nx) ? 0 : 18 * m;
         items.push({ ref: jref(sh), kind: "join", x, w: jw, sh, i, at: at.get(jref(sh)), rat: ra.get(jref(sh)) }); x += jw;
       }
     });
@@ -1573,6 +1579,7 @@
             const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) { if (shy.has(id)) setShy(id, false); addUseAt(id, it.ref); } };
         }
       }
+      if (P.zoom < 6 && it.w < 30) b.classList.add("thin");
       if (tights.has(it.ref)) { b.classList.add("late"); b.append(el("div", { class: "latemark", title: tights.get(it.ref) })); }
       track.append(b);
     }
@@ -1580,11 +1587,12 @@
     renderLines(L);
     drawRuler(L, ruler);
     track.append(el("div", { id: "dropmark" }));
-    track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", onclick: addShot }));
+    track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", title: "With the cards and length of the selected shot", onclick: () => addShot() }),
+      el("button", { id: "addbare", style: `left:${L.width + 76}px`, text: "+ empty", title: "With no cards", onclick: () => addShot(true) }));
     if (P.shots.length && !P.loop) {
       const last = P.shots[P.shots.length - 1], ok = fits(() => { P.loop = true; last.join.kind = "flow"; });
       P.loop = false; derive();   // fits puts the shots back, not the film's own switch: their lengths again without the loop
-      track.append(el("button", { id: "addloop", style: `left:${L.width + 76}px`, text: "Loop to shot 1", disabled: !ok,
+      track.append(el("button", { id: "addloop", style: `left:${L.width + 154}px`, text: "Loop to shot 1", disabled: !ok,
         title: ok ? "A bridge after the last shot that arrives back at shot 1, so the film plays round and round" : "Shot 1 or the last shot is trimmed, or too short for a bridge to overlap",
         onclick: () => { edit(() => { P.loop = true; last.join.kind = "flow"; derive(); }); select("join", jref(last)); } }));
     }
@@ -1740,11 +1748,13 @@
   function drawRuler(L, ruler) {
     const STEPS = [0.25, 0.5, 1, 2, 5, 10, 15, 30, 60, 120, 300];
     const items = L.items.filter(onTime);
+    let timed = -99;   // zoomed far out, a shot's start is timed only where the last time leaves room
     for (const it of items) {
       const n = lenOf(it), w = Math.max(1, it.w - 2), pps = w / Math.max(1 / FPS, n / FPS), t0 = it.at / FPS, t1 = (it.at + n) / FPS;
       const step = STEPS.find((v) => v * pps >= 56) || 600, sub = step * pps / 5 >= 7 ? step / 5 : step * pps / 2 >= 7 ? step / 2 : step;
       const xOf = (t) => it.x + (t - t0) * pps, skipA = it.kind === "shot" ? (it.dW || 0) + 34 : 26;
-      if (it.kind === "shot") ruler.append(el("i", { class: "maj", style: `left:${it.x}px`, text: clockOf(t0, true) }));
+      if (it.kind === "shot") { const room = P.zoom >= 6 || it.x - timed >= (pref["sb.time"] === "tc" ? 56 : 36); if (room) timed = it.x;
+        ruler.append(el("i", { class: "maj", style: `left:${it.x}px`, text: room ? clockOf(t0, true) : null })); }
       for (let k = Math.ceil((t0 + 1e-6) / sub); k * sub < t1 - 1e-6; k++) {
         const t = k * sub, x = xOf(t), major = Math.abs(t / step - Math.round(t / step)) < 1e-6;
         const room = x - it.x >= skipA && it.x + w - x >= 26;
@@ -2133,6 +2143,20 @@
   const pinFiles = (b, f) => ({ accept: "image/*", not: "That box takes a picture.", take: async ([file]) => {
     try { addPin(b, await upload(file), f); } catch (x) { say("Couldn't add " + file.name + ": " + x.message, true); }
   } });
+  // A drag held at either end of the visible timeline, or past it, scrolls it, faster the further out. at(event) on each
+  // move; again(event) redoes the drag where the timeline now is; stop() when the drag is over
+  function edgeScroll(x0, again) {
+    const sc = $("#tlscroll"); let m = null, raf = 0, t = 0;
+    const tick = (now) => {
+      const lo = $("#tlhead").getBoundingClientRect().right + 24, hi = sc.getBoundingClientRect().left + sc.clientWidth - 24, x = m.clientX;
+      const d = x > hi && x > x0 ? x - hi : x < lo && x < x0 ? x - lo : 0;   // only the way it has been taken
+      if (!d) { raf = 0; return; }
+      const was = sc.scrollLeft; sc.scrollLeft = was + Math.sign(d) * Math.min(2400, 200 + 10 * Math.abs(d)) * Math.min(0.05, (now - t) / 1000); t = now;
+      if (sc.scrollLeft !== was) again(m);
+      raf = requestAnimationFrame(tick);
+    };
+    return { at: (e) => { m = e; if (!raf) { t = performance.now(); raf = requestAnimationFrame(tick); } }, stop: () => { cancelAnimationFrame(raf); raf = 0; } };
+  }
   // A shot's or a bridge's right edge, dragged for its length in H3's steps. The timeline is drawn again at each step as
   // it will be, so everything after the edge moves with it; the film itself changes when the edge is let go. The drag is
   // held by the timeline, as the edge is drawn anew with the rest
@@ -2140,7 +2164,7 @@
     h.onpointerdown = (e) => {
       if (e.button) return;
       e.preventDefault();
-      const b = it.kind === "shot" ? it.sh : it.sh.join, line = $("#tlin"), x0 = e.clientX, least = it.kind === "shot" ? 46 : 34;
+      const b = it.kind === "shot" ? it.sh : it.sh.join, line = $("#tlin"), x0 = e.clientX, least = (it.kind === "shot" ? 46 : 34) * small();
       const f0 = rawOn(b), sp = spd(b), [z1, z2] = isFlow(b) ? [0, 0] : frz(b); let f = f0;   // what it renders
       const shown = (c) => (sp !== 1 ? Math.max(1, Math.round(c / sp)) : c) + z1 + z2;   // and what the film shows of that, untrimmed
       const marks = () => { for (let k = -4; k <= 4; k++) if (f0 + 17 * k > 0) $("#gridmarks").append(el("i", { style: `left:${it.x + Math.max(least, shown(f0 + 17 * k) / FPS * P.zoom)}px` })); };
@@ -2148,8 +2172,11 @@
       line.setPointerCapture(e.pointerId); line.classList.add("sizing"); marks();
       const sc = $("#tlscroll");   // nothing less to scroll while held, or a scrolled timeline slides under the pointer
       line.style.minWidth = sc.scrollWidth - sc.scrollLeft - line.getBoundingClientRect().left + sc.getBoundingClientRect().left + "px";
+      const s0 = sc.scrollLeft, roll = edgeScroll(x0, (m) => {   // and as wide as it is scrolled, or it slides back under the pointer
+        line.style.minWidth = Math.max(parseFloat(line.style.minWidth) || 0, sc.scrollLeft + sc.clientWidth - line.offsetLeft - 12) + "px"; line.onpointermove(m); });
       line.onpointermove = (m) => {
-        let c = f0 + 17 * Math.round((m.clientX - x0) / P.zoom * FPS * sp / 17);
+        roll.at(m);
+        let c = f0 + 17 * Math.round((m.clientX - x0 + sc.scrollLeft - s0) / P.zoom * FPS * sp / 17);
         while (c !== f0 && !fits(() => set(c))) c += c > f0 ? -17 : 17;
         if (c === f) return;
         f = c;
@@ -2160,7 +2187,7 @@
         marks(); say(`${isFlow(b) ? "bridge" : "shot " + (it.i + 1)} · ${secs(shown(f))}`);
       };
       line.onpointerup = line.onpointercancel = (u) => {
-        line.onpointermove = line.onpointerup = line.onpointercancel = null; line.classList.remove("sizing"); line.style.minWidth = ""; say("");
+        roll.stop(); line.onpointermove = line.onpointerup = line.onpointercancel = null; line.classList.remove("sizing"); line.style.minWidth = ""; say("");
         if (f !== f0 && u.type === "pointerup") edit(() => set(f)); else if (isFlow(b) && u.type === "pointerup") select("join", it.ref, u.shiftKey); else drawTimeline();
       };
     };
@@ -2175,9 +2202,10 @@
       const going = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids : [it.ref];
       const holes = L.items.filter((i) => i.kind === "shot" && isBlank(i.sh) && !going.includes(i.ref));
       let fill = null;
+      const roll = edgeScroll(x0, (m) => b.onpointermove(m));
       b.onpointermove = (m) => {
         if (!moved && Math.abs(m.clientX - x0) < 6) return;
-        moved = true; b.classList.add("moving");
+        moved = true; b.classList.add("moving"); roll.at(m);
         const x = tlX(m), h = holes.find((i) => x > i.x + i.w * 0.2 && x < i.x + i.w * 0.8), mark = $("#dropmark");
         if (fill !== (h || null)) { if (fill) $(`#track .blk[data-ref="${fill.ref}"]`).classList.remove("over"); fill = h || null; if (fill) $(`#track .blk[data-ref="${fill.ref}"]`).classList.add("over"); }
         if (fill) { mark.style.display = "none"; return; }   // dropped on a blank shot's middle: in its place
@@ -2185,7 +2213,7 @@
         mark.style.display = "block"; mark.style.left = gaps[target] - 2 + "px";
       };
       b.onpointerup = (u) => {
-        b.onpointermove = b.onpointerup = null; b.classList.remove("moving"); $("#dropmark").style.display = "none";
+        roll.stop(); b.onpointermove = b.onpointerup = null; b.classList.remove("moving"); $("#dropmark").style.display = "none";
         if (!moved) { pickShot(it.ref, u); return; }
         const ids = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
         const into = fill && fill.sh; if (fill) $(`#track .blk[data-ref="${fill.ref}"]`).classList.remove("over");
@@ -2238,7 +2266,8 @@
       g.onpointermove = (m) => {
         if (!moved && Math.abs(m.clientX - x0) < 3) return;
         moved = true;
-        let c = Math.max(0, Math.min(o.max == null ? 1e9 : o.max, v0 + Math.round((way ? way * (m.clientX - x0) : Math.abs(m.clientX - x0)) / (P.zoom / FPS) * (o.k || 1))));
+        const per = (o.k || 1) / (P.zoom / FPS);   // frames a pixel; o.fine: never more than one, however far out
+        let c = Math.max(0, Math.min(o.max == null ? 1e9 : o.max, v0 + Math.round((way ? way * (m.clientX - x0) : Math.abs(m.clientX - x0)) * (o.fine ? Math.min(1, per) : per))));
         while (c !== v0 && !fits(() => o.set(c))) c += c > v0 ? -1 : 1;
         v = c; o.show(c);
       };
@@ -2278,14 +2307,16 @@
     const cx = d0 ? it.x - dW / 2 : it.x + 9;   // the band stays centred on the cut
     // away from its middle is longer, whichever side is dragged; a plain cut opens either way
     const way = (x) => { const r = chip.getBoundingClientRect(); return !d0 ? 0 : x < (r.left + r.right) / 2 ? -1 : 1; };
-    dragFrames(chip, { k: 2, way, get: () => disOf(B), set: (v) => { B.dis = v || null; }, click: (sh) => select("join", it.ref, sh),
+    dragFrames(chip, { k: 2, fine: true, way, get: () => disOf(B), set: (v) => { B.dis = v || null; }, click: (sh) => select("join", it.ref, sh),
       show: (v) => { const w = wide(v); Object.assign(chip.style, { left: cx - w / 2 + "px", width: w + "px" }); chip.classList.toggle("dis", !!v); say(v ? `dissolve over ${v} frames · ${secs(v)}` : "a cut"); } });
   }
   function barPointer(bar, u, L) {
     for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
       e.stopPropagation(); h.setPointerCapture(e.pointerId);
       const left = h.classList.contains("l"), was = JSON.stringify(P.uses); let did = false;
+      const roll = edgeScroll(e.clientX, (m) => h.onpointermove(m));
       h.onpointermove = (m) => {
+        if (Math.abs(m.clientX - e.clientX) > 3) roll.at(m);
         const s = blockAtX(L, tlX(m)); if (!s) return;
         const a = L.items.find((i) => i.ref === (left ? s.ref : u.a)), z = L.items.find((i) => i.ref === (left ? u.b : s.ref));
         if (!a || !z || a.x > z.x) return;
@@ -2296,7 +2327,7 @@
         did = true; bar.style.left = a.x + "px"; bar.style.width = z.x + z.w - a.x - 2 + "px";
       };
       h.onpointerup = () => {
-        h.onpointermove = h.onpointerup = null;
+        roll.stop(); h.onpointermove = h.onpointerup = null;
         if (!did || JSON.stringify(P.uses) === was) return;
         const now = JSON.stringify(P.uses); P.uses = JSON.parse(was); guarded(() => { P.uses = JSON.parse(now); });
       };
@@ -2350,6 +2381,7 @@
       const light = (b) => { if (lit && lit !== b) lit.classList.remove("over"); lit = b; if (b) b.classList.add("over"); };
       const name = (r) => (r[0] === "s" ? `shot ${pos.get(r).i + 1}` : `the bridge after shot ${pos.get(r).i + 1}`);
       bar.setPointerCapture(e.pointerId);
+      const sc = $("#tlscroll"), roll = edgeScroll(x0, (m) => bar.onpointermove(m));
       bar.onpointermove = (m) => {
         if (!on && Math.abs(m.clientX - x0) < 4 && Math.abs(m.clientY - y0) < 4) return;
         if (!on) {
@@ -2360,7 +2392,9 @@
           if (!copy) bar.style.visibility = "hidden";
         }
         Object.assign(float.style, { left: m.clientX - offX + "px", top: m.clientY - offY + "px" });
-        const hit = document.elementFromPoint(m.clientX, m.clientY), blk = hit && hit.closest("#track .blk[data-ref]");
+        roll.at(m);
+        const lo = sc.scrollLeft > 0 ? $("#tlhead").getBoundingClientRect().right + 1 : 0, hi = sc.getBoundingClientRect().left + sc.clientWidth - 13;   // held past an end: what shows at that end
+        const hit = document.elementFromPoint(Math.max(lo, Math.min(hi, m.clientX)), m.clientY), blk = hit && hit.closest("#track .blk[data-ref]");
         to = null; light(null);
         if (blk) { const t = tb.find((i) => i.ref === blk.dataset.ref), pl = t && onBlock(t); if (pl && fitsAt(pl)) { to = pl; light(blk); } }
         else if (hit && hit.closest("#tlscroll") && !hit.closest("#tlhead")) { const x = tlX(m); if (x >= 0 && x <= L.width + 4) to = nearest(x - offX); }   // its start where the floating bar's left edge is
@@ -2368,7 +2402,7 @@
         say(to ? `${copy ? "A copy on" : "Moves to"} ${to.a === to.b ? name(to.a) : name(to.a) + " to " + name(to.b)}` : "Drop it on a shot, a bridge or the lanes below them");
       };
       bar.onpointerup = bar.onpointercancel = (m) => {
-        bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+        roll.stop(); bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
         if (!on) return;
         barMoved = Date.now(); light(null);
         if (float) float.remove(); if (ghost) ghost.remove();
@@ -2383,16 +2417,23 @@
       };
     };
   }
-  function addShot() {
+  // a new shot at the end. "+ shot": the cards and length of the selected shot, else of the last; "+ empty" (bare):
+  // no cards. Either way a sound or video runs on only from the last shot, and a music video's song always does
+  function addShot(bare) {
     edit(() => {
       const last = P.shots[P.shots.length - 1], sh = newShot();
-      if (last) sh.len = rawOn(last);
+      const picked = sel.type === "shot" ? P.shots.filter((s) => sel.ids.includes(sref(s))) : [], src = bare ? null : picked[picked.length - 1] || last;
+      if (src) sh.len = rawOn(src);
+      const pos = posMap(), covers = (u, s) => !!s && pos.get(u.a) <= pos.get(sref(s)) && pos.get(sref(s)) <= pos.get(u.b);
+      const song = songUse(), file = (u) => isFile(cardOf(u.card) || {}), loopEnd = last && P.loop ? jref(last) : null;
+      const on = P.uses.filter((u) => (P.mv && u === song) || (covers(u, last) && (file(u) || covers(u, src))));   // bars that run on over it
+      const over = P.uses.filter((u) => !file(u) && covers(u, src) && !covers(u, last) && !on.some((x) => x.card === u.card));   // and ones it gets of its own
       const cut = !!last && pref["sb.join"] === "cut";   // Settings: how a new shot joins the one before
       const room = !last || cut || fits(() => { P.shots.push(sh); });   // the shot before now renders what a flow holds of it
       P.shots.push(sh);
       if (cut || !room) last.join.kind = "cut";
-      // a card that was on the last shot is on the new one too
-      if (last) for (const u of P.uses) if (u.b === sref(last)) u.b = sref(sh);
+      for (const u of on) u.b = u.b === loopEnd ? jref(sh) : sref(sh);
+      for (const u of over) P.uses.push(Object.assign(JSON.parse(JSON.stringify(u)), { id: uid(), a: sref(sh), b: sref(sh) }));
       sel = { type: "shot", ids: [sref(sh)] };
     });
     toMarker();
@@ -2865,11 +2906,32 @@
     paint();
     return [el("div", { class: "hl" }, back, ta), list, chips];
   }
+  // a length as typed, in frames: as Settings prints it, or plain seconds (frames, where Settings shows frames), or with s or f
+  function typedLen(text) {
+    const t = text.trim().toLowerCase().replace(",", "."); let m;
+    if ((m = /^(\d+(?:\.\d*)?|\.\d+)\s*(s|secs?|seconds?|f|frames?)?$/.exec(t))) {
+      const inF = m[2] ? m[2][0] === "f" : pref["sb.time"] === "f" && !m[1].includes(".");
+      return { f: inF ? +m[1] : +m[1] * FPS, secs: !inF };
+    }
+    if ((m = /^(?:(\d+):)?(\d\d?):(\d\d?):(\d\d?)$/.exec(t))) return { f: (((+m[1] || 0) * 60 + +m[2]) * 60 + +m[3]) * FPS + +m[4] };
+    return null;
+  }
   function lenRow(b) {   // its length on screen, in H3's steps
     const base = rawOn(b), n = onScreen(b), can = (d) => fits(() => { b.len = base + 17 * d; b.trim = null; });
     const step = (d) => edit(() => { b.len = base + 17 * d; b.trim = null; });   // a new length is a new shot: untrimmed
+    const box = el("input", { type: "text", value: secs(base), title: "Type the length, then press Enter" });
+    box.onchange = () => {   // to the nearest length H3 can make
+      const want = typedLen(box.value); if (!want) { box.value = secs(base); return; }
+      const lead_ = b.frames - base;   // what it renders beside its own length
+      let k = Math.max(Math.ceil((GRID[0] - lead_ - base) / 17), Math.min(Math.floor((GRID[GRID.length - 1] - lead_ - base) / 17), Math.round((want.f - base) / 17)));
+      while (k && !can(k)) k -= Math.sign(k);
+      const got = base + 17 * k, off = want.secs ? (got / FPS).toFixed(1) !== (want.f / FPS).toFixed(1) : got !== Math.round(want.f);
+      if (k) step(k); else box.value = secs(base);
+      if (off) say(`${secs(got)} is the nearest H3 can make.`);
+    };
+    box.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") box.value = secs(base); if (e.key === "Enter" || e.key === "Escape") box.blur(); };
     return prow("Length", el("div", { class: "len" }, el("button", { text: "−", disabled: !can(-1), onclick: () => step(-1) }),
-      el("span", {}, pref["sb.time"] === "f" ? `${base} frames` : `${secs(base)} · ${base} frames`, n !== base ? el("i", { text: `${secs(n)} on screen` }) : null), el("button", { text: "+", disabled: !can(1), onclick: () => step(1) })), { cls: "lenrow" });
+      el("span", {}, box, pref["sb.time"] === "f" ? null : el("i", { text: `${base} frames` }), n !== base ? el("i", { text: `${secs(n)} on screen` }) : null), el("button", { text: "+", disabled: !can(1), onclick: () => step(1) })), { cls: "lenrow" });
   }
   const SPEEDS = [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1, 1.1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4];
   function volumeRow(b) {   // in dB, or muted: done after rendering, on any shot or flow
@@ -4278,15 +4340,17 @@ void main() {
     }
     const fadeAudio = (g, j) => { const [fi, fo] = g.fade; return Math.max(0, Math.min(1, fi ? j / fi : 1, fo ? (g.out - j) / fo : 1)); };
     function placeholder(g) {   // a block with no take yet: its words on grey, in its place in the film
-      const c = el("canvas", { width: 640, height: 360 }), x = c.getContext("2d");
-      x.fillStyle = "#202226"; x.fillRect(0, 0, 640, 360); x.fillStyle = "#9aa"; x.font = "22px sans-serif"; x.textAlign = "center";
-      x.fillText(`${g.label} · not rendered yet`, 320, 170); x.font = "16px sans-serif"; x.fillText((g.b.text || "").slice(0, 70), 320, 205);
+      const ar = filmShape() || 16 / 9, W = 640, H = Math.round(W / ar), k = Math.max(1, Math.sqrt(1 / ar));   // the film's shape; a tall one is shown small, so larger letters
+      const c = el("canvas", { width: W, height: H }), x = c.getContext("2d");
+      x.fillStyle = "#202226"; x.fillRect(0, 0, W, H); x.fillStyle = "#9aa"; x.font = 22 * k + "px sans-serif"; x.textAlign = "center";
+      x.fillText(`${g.label} · not rendered yet`, W / 2, H / 2 - 10 * k, W - 20); x.font = 16 * k + "px sans-serif";
+      x.fillText((g.b.text || "").slice(0, 70), W / 2, H / 2 + 25 * k, W - 20);
       return c;
     }
     function bind(unit, p, g) {
       gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
       if (!g) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
-      if (!g.url) { const k = g.label + "|" + (g.b.text || ""); if (!phs.has(k)) { const t = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, placeholder(g)); phs.set(k, t); } gl.bindTexture(gl.TEXTURE_2D, phs.get(k)); return; }
+      if (!g.url) { const k = g.label + "|" + (g.b.text || "") + "|" + filmShape(); if (!phs.has(k)) { const t = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, placeholder(g)); phs.set(k, t); } gl.bindTexture(gl.TEXTURE_2D, phs.get(k)); return; }
       if (!p) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
       gl.bindTexture(gl.TEXTURE_2D, p.tex);   // still finding a frame: its last one stays
       if (p.ready && p.v.readyState >= 2 && !p.v.seeking) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p.v); p.hasTex = true; }
@@ -5046,7 +5110,16 @@ void main() {
     const typed = quotes(b, cards).some((q) => q.sing), singers = (M.u.who || []).map(cardOf).filter(Boolean), here = people(cards).filter((p) => !heardOnly(cards, p));
     const pick = el("select", { title: "Who sings in this clip" }, el("option", { value: "", text: singers.length ? "as the song says" : "no one: the song has no singer" }), ...singers.map((p) => el("option", { value: p.id, text: p.name + (here.includes(p) ? "" : " (not on this clip)") })), el("option", { value: "none", text: "no one" }));
     pick.value = b.sing || ""; pick.onchange = () => edit(() => { if (pick.value) b.sing = pick.value; else delete b.sing; });
-    const rows = runs.map((r) => el("div", { class: "sungl" + (r.p ? "" : " off") }, el("b", { text: r.p ? r.p.name : "no one", style: r.p && colOf(r.p) ? `color:${colOf(r.p)}` : null }), el("span", { text: r.t.join(" ") })));
+    const sings = (id) => edit(() => {   // ticked under Who sings it; where the lyrics or the clip still say otherwise, this clip says them
+      M.u.who = [...(M.u.who || []).filter((x) => x !== id), id]; delete b.sing;
+      if (sungRuns(b, cards).some((r) => !r.p)) b.sing = id;
+    });
+    const noOne = () => {   // a list of who is on it, to pick a singer
+      if (!here.length) return el("b", { text: "no one" });
+      const s = el("select", { title: "Choose who sings this" }, el("option", { value: "", text: "no one" }), ...here.map((p) => el("option", { value: p.id, text: p.name })));
+      s.onchange = () => { if (s.value) sings(s.value); }; return s;
+    };
+    const rows = runs.map((r) => el("div", { class: "sungl" + (r.p ? "" : " off") }, r.p ? el("b", { text: r.p.name, style: colOf(r.p) ? `color:${colOf(r.p)}` : null }) : noOne(), el("span", { text: r.t.join(" ") })));
     const none = !runs.some((r) => r.p);
     return part("Sung here", [...rows, typed ? el("div", { class: "note", text: "Its words have a sung line of their own, so these are left out." }) : null,
       !typed && none && b.sing !== "none" && singers.length ? el("div", { class: "note warn", text: `No one who sings is on this clip. Drag ${listed(singers.map((p) => p.name)).replace(/ and /, " or ")} onto it.` }) : null,
@@ -5968,10 +6041,10 @@ void main() {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
     e.preventDefault();
     const sc = $("#tlscroll"), x = tlX(e), was = P.zoom, left = sc.scrollLeft;
-    P.zoom = Math.max(6, Math.min(400, P.zoom * Math.pow(1.0015, -e.deltaY)));
+    P.zoom = Math.max(Math.min(minZoom(), was), Math.min(400, P.zoom * Math.pow(1.0015, -e.deltaY)));
     drawTimeline(); sc.scrollLeft = Math.max(0, left + x * (P.zoom / was) - x); save();
   }, { passive: false });
-  // ---- the panels: resized by their edges, folded by their arrows (or C, D, T), kept that way in this browser
+  // ---- the panels: resized by their edges, folded by their arrows (or Alt+1, 2, 3), kept that way in this browser
   function applyLay() {
     const app = $("#app"), tl = $("#tl");
     app.style.setProperty("--binW", (lay.bin ? 30 : lay.binW) + "px");
@@ -5980,10 +6053,10 @@ void main() {
     tl.classList.toggle("folded", lay.tl); tl.classList.toggle("sized", !lay.tl && lay.tlH != null);
     if (lay.tlH != null) tl.style.setProperty("--tlH", lay.tlH + "px");
     const fb = $("#foldBin"), fi = $("#foldInsp"), ft = $("#foldTl");
-    fb.innerHTML = lay.bin ? "&rsaquo;" : "&lsaquo;"; fb.title = (lay.bin ? "Show" : "Hide") + " the cards (C)";
-    fi.innerHTML = lay.insp ? "&lsaquo;" : "&rsaquo;"; fi.title = (lay.insp ? "Show" : "Hide") + " the details (D)";
-    ft.innerHTML = lay.tl ? "&#9652;" : "&#9662;"; ft.title = (lay.tl ? "Show" : "Hide") + " the timeline (T)";
-    $("#binp .phead").title = lay.bin ? "Show the cards (C)" : ""; $("#inspp .phead").title = lay.insp ? "Show the details (D)" : "";
+    fb.innerHTML = lay.bin ? "&rsaquo;" : "&lsaquo;"; fb.title = (lay.bin ? "Show" : "Hide") + " the cards (Alt+1)";
+    fi.innerHTML = lay.insp ? "&lsaquo;" : "&rsaquo;"; fi.title = (lay.insp ? "Show" : "Hide") + " the details (Alt+2)";
+    ft.innerHTML = lay.tl ? "&#9652;" : "&#9662;"; ft.title = (lay.tl ? "Show" : "Hide") + " the timeline (Alt+3)";
+    $("#binp .phead").title = lay.bin ? "Show the cards (Alt+1)" : ""; $("#inspp .phead").title = lay.insp ? "Show the details (Alt+2)" : "";
   }
   for (const b of document.querySelectorAll("#binp .tabs button")) b.onclick = (e) => { e.stopPropagation(); lay.binTab = b.dataset.tab; keepLay(); if (lay.binTab === "lib") readLib().then(drawBin); else drawBin(); };
   // a file dropped anywhere that isn't a block (or a window that takes files) becomes a card; a library card dropped
@@ -6019,6 +6092,7 @@ void main() {
   splitter($("#spInsp"), "inspW", -1, () => 240, () => Math.max(240, Math.min(760, innerWidth - lay.binW - 360)));
   splitter($("#spTl"), "tlH", -1, () => 80, () => Math.max(80, innerHeight - 44 - 140));
   applyLay();
+  const PANE_KEYS = { Digit1: "bin", Digit2: "insp", Digit3: "tl" };   // with Alt, by the key's place, whatever the layout types
   document.addEventListener("keydown", (e) => {
     const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName);
     if (e.key === "Escape") {   // a question, a window, a box being typed in, the + New list, else what is selected: one at a time
@@ -6032,7 +6106,7 @@ void main() {
     if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
     if (typing || askEnd || $("#veil").classList.contains("open")) return;
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), shots = sel.type === "shot" && sel.ids.length;
-    if (e.key === "Delete" || e.key === "Backspace") { e.preventDefault(); removeSelected(); }
+    if (e.key === "Delete") { e.preventDefault(); removeSelected(); }
     else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); redoOne(); }
     else if (mod && key === "z") { e.preventDefault(); undoOne(); }
     else if (mod && key === "c" && shots && !String(getSelection())) { e.preventDefault(); copyShots(); }
@@ -6040,7 +6114,7 @@ void main() {
     else if (mod && key === "v" && theClip()) { e.preventDefault(); pasteShots(); }
     else if (mod && key === "a" && P.shots.length) { e.preventDefault(); rowSel = new Set(); sel = { type: "shot", ids: P.shots.map(sref) }; draw(); }
     else if (e.key === " ") { e.preventDefault(); player.toggle(); }
-    else if (!e.ctrlKey && !e.metaKey && !e.altKey && ({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]) { e.preventDefault(); foldPane(({ c: "bin", d: "insp", t: "tl" })[e.key.toLowerCase()]); }
+    else if (e.altKey && !mod && PANE_KEYS[e.code]) { e.preventDefault(); foldPane(PANE_KEYS[e.code]); }
   });
   window.addEventListener("beforeunload", () => { saveNow(); noteView(true); });
 
