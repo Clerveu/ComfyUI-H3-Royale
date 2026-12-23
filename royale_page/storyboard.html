@@ -551,23 +551,6 @@
   .vh { position:absolute; top:-2px; width:8px; height:12px; background:#fff; border:1px solid #0b0d10; border-radius:2px; cursor:ew-resize; }
   .vh.from { left:0; }
 
-  /* ---------------- the first film, step by step (first.js): the strip under the top bar, and what is pointed at. Over a
-     window's veil too: what the window asks is one of its steps */
-  #app.first { grid-template-rows:44px 58px minmax(0, 1fr) auto; }
-  #first { grid-column:1 / 4; position:relative; z-index:25; display:flex; align-items:center; gap:8px; padding:6px 12px; background:#17233d; border-bottom:1px solid var(--accent); min-width:0; }
-  #first .parts { display:flex; gap:3px; margin-right:6px; } #first .parts button { font-size:11.5px; padding:2px 8px; background:transparent; border-color:transparent; border-bottom:2px solid var(--line); border-radius:0; color:var(--dim); opacity:1; }
-  #first .parts button:hover:not(:disabled) { color:var(--text); border-bottom-color:var(--dim); } #first .parts button.past { border-bottom-color:var(--accent); } #first .parts button.now { color:#ffe08a; border-bottom-color:#ffd54a; cursor:default; } #first .parts button.past { cursor:default; }
-  #first .say { font-size:17px; line-height:1.35; padding-left:4px; } #first .say b { color:#ffe08a; font-weight:600; user-select:text; } #first .grow { flex:1; } #first button { flex:none; }
-  #first .tile { width:46px; height:46px; flex:none; border-radius:6px; overflow:hidden; cursor:grab; background:var(--deep); border:2px solid var(--accent); display:flex; align-items:center; justify-content:center; font-size:22px; color:var(--sound); }
-  #first .tile img { width:100%; height:100%; object-fit:cover; display:block; pointer-events:none; }
-  #firstfx i { position:fixed; z-index:45; pointer-events:none; }
-  #firstfx .ring { border:3px solid #ffd54a; border-radius:9px; animation:firstring 1.1s ease-in-out infinite; } @keyframes firstring { 50% { box-shadow:0 0 0 7px #ffd54a40; } }
-  #firstfx .goal { border:2px dashed #ffd54a; border-radius:9px; opacity:.8; }
-  #firstfx .dot { width:20px; height:20px; margin:-10px 0 0 -10px; border-radius:50%; background:#ffd54a; box-shadow:0 0 0 5px #ffd54a55, 0 2px 8px #000a; animation:firstdot 2s ease-in-out infinite; }
-  @keyframes firstdot { 0% { transform:none; opacity:0; } 12% { transform:none; opacity:1; } 75% { transform:translate(var(--dx), var(--dy)); opacity:1; } 92%, 100% { transform:translate(var(--dx), var(--dy)); opacity:0; } }
-  .tourpick { display:flex; flex-direction:column; align-items:flex-start; gap:3px; width:100%; padding:14px 16px; text-align:left; } .tourpick b { font-size:15px; } .tourpick span { font-size:12px; font-weight:400; }
-  .dhead.or { margin-top:16px; } .dhead.or h2 { font-size:14px; font-weight:400; color:var(--dim); }
-
   /* ---------------- dialogs and the settings page */
   .veil { position:fixed; inset:0; background:#000a; display:none; align-items:center; justify-content:center; z-index:20; }
   .veil.open { display:flex; }
@@ -605,7 +588,6 @@
     <span class="seg tgap" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
     <button id="bSet" title="Settings: how new films start, rendering, playback, what is kept where">Settings</button>
   </div>
-  <div id="first" style="display:none"></div>
   <div id="binp" class="pane"><div class="phead"><b>Cards</b><span class="tabs"><button data-tab="film">In this film</button><button data-tab="lib">Library</button><button data-tab="lyr" style="display:none">Lyrics</button></span><span style="flex:1"></span><button class="fold" id="foldBin" title="Hide the cards (Alt+1)">&lsaquo;</button></div>
     <div id="bin"></div><div class="split v" id="spBin" title="Drag to resize. Double-click: its own size"></div></div>
   <div id="view"></div>
@@ -630,7 +612,6 @@
 <script src="/h3royale/page/prefs.js"></script>
 <script src="/h3royale/page/progress.js"></script>
 <script src="/h3royale/page/song_core.js"></script>
-<script src="/h3royale/page/first.js"></script>
 <script src="/h3royale/page/sb.js"></script>
 </body>
 </html>
