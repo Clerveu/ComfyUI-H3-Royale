@@ -1448,6 +1448,7 @@
         }
         if (view !== "words") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", "v-" + view); if (view === "pics") $(".t", b).textContent = secs(onScreen(it.kind === "shot" ? it.sh : it.sh.join)); } }
         shotPointer(b, it);
+        lengthDrag($(".edge", b), it);
         shotEdits(b, it);
         if (it.sh.gap && isBlank(it.sh) && inTime()) {   // an empty stretch: to fill or to close
           b.classList.add("gapb");
@@ -1473,7 +1474,9 @@
         b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A bridge from one shot into the next. Click to change it" },
           el("div", { class: "t", text: j.kind === "cut" ? "" : it.w > 60 ? `bridge ${secs(onScreen(j))}${marksOf(it.ref)}` : setHere(it.ref).length ? "~ ●" : "~", title: j.kind === "cut" ? "" : setsTitle(it.ref) }),
           j.kind === "flow" ? el("div", { class: "w", text: j.text || "" }) : null,
-          j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null);
+          j.kind === "flow" ? el("div", { class: "dot " + (st === "need" ? "" : st), title: STATE[st][0] }) : null,
+          j.kind === "flow" ? el("div", { class: "edge", title: "Drag for length" }) : null);
+        if (j.kind === "flow") lengthDrag($(".edge", b), it);
         if (view !== "words" && j.kind === "flow") { const cv = filmStrip(it); if (cv) { b.prepend(cv); b.classList.add("pic", "v-" + view); if (view === "pics") $(".t", b).textContent = secs(onScreen(it.kind === "shot" ? it.sh : it.sh.join)); } }
         b.onclick = (e) => select("join", it.ref, e.shiftKey || e.ctrlKey || e.metaKey);
         if (j.kind === "cut" && P.shots[it.i + 1]) cutPointer(b, it);
@@ -2052,25 +2055,44 @@
     };
     inp.click();
   }
+  // A shot's or a bridge's right edge, dragged for its length in H3's steps. The timeline is drawn again at each step as
+  // it will be, so everything after the edge moves with it; the film itself changes when the edge is let go. The drag is
+  // held by the timeline, as the edge is drawn anew with the rest
+  function lengthDrag(h, it) {
+    h.onpointerdown = (e) => {
+      if (e.button) return;
+      e.preventDefault();
+      const b = it.kind === "shot" ? it.sh : it.sh.join, line = $("#tlin"), x0 = e.clientX, least = it.kind === "shot" ? 46 : 34;
+      const f0 = rawOn(b), sp = spd(b), [z1, z2] = isFlow(b) ? [0, 0] : frz(b); let f = f0;   // what it renders
+      const shown = (c) => (sp !== 1 ? Math.max(1, Math.round(c / sp)) : c) + z1 + z2;   // and what the film shows of that, untrimmed
+      const marks = () => { for (let k = -4; k <= 4; k++) if (f0 + 17 * k > 0) $("#gridmarks").append(el("i", { style: `left:${it.x + Math.max(least, shown(f0 + 17 * k) / FPS * P.zoom)}px` })); };
+      const set = (c) => { b.len = c; b.trim = null; };   // a new length is a new shot: untrimmed
+      line.setPointerCapture(e.pointerId); line.classList.add("sizing"); marks();
+      const sc = $("#tlscroll");   // nothing less to scroll while held, or a scrolled timeline slides under the pointer
+      line.style.minWidth = sc.scrollWidth - sc.scrollLeft - line.getBoundingClientRect().left + sc.getBoundingClientRect().left + "px";
+      line.onpointermove = (m) => {
+        let c = f0 + 17 * Math.round((m.clientX - x0) / P.zoom * FPS * sp / 17);
+        while (c !== f0 && !fits(() => set(c))) c += c > f0 ? -17 : 17;
+        if (c === f) return;
+        f = c;
+        const len = b.len, trim = b.trim; if (f !== f0) set(f);
+        drawTimeline();
+        const ph = $("#playhead"); if (ph && ph.style.display !== "none") playhead(player.frameNow());   // the marker, on its frame
+        b.len = len; b.trim = trim; derive();
+        marks(); say(`${isFlow(b) ? "bridge" : "shot " + (it.i + 1)} · ${secs(shown(f))}`);
+      };
+      line.onpointerup = line.onpointercancel = (u) => {
+        line.onpointermove = line.onpointerup = line.onpointercancel = null; line.classList.remove("sizing"); line.style.minWidth = ""; say("");
+        if (f !== f0 && u.type === "pointerup") edit(() => set(f)); else if (isFlow(b) && u.type === "pointerup") select("join", it.ref, u.shiftKey); else drawTimeline();
+      };
+    };
+  }
   function shotPointer(b, it) {
     b.onpointerdown = (e) => {
-      if (e.button) return;
-      const x0 = e.clientX, onEdge = e.target.classList.contains("edge");
+      if (e.button || e.target.classList.contains("edge")) return;
+      const x0 = e.clientX;
       let moved = false, target = null;
       b.setPointerCapture(e.pointerId);
-      if (onEdge) {
-        const f0 = rawOn(it.sh), sp = spd(it.sh), [z1, z2] = frz(it.sh), marks = $("#gridmarks"); let f = f0;   // what it renders, in H3's steps
-        const shown = (c) => (sp !== 1 ? Math.max(1, Math.round(c / sp)) : c) + z1 + z2;   // and what the film shows of that, untrimmed
-        for (let k = -4; k <= 4; k++) if (f0 + 17 * k > 0) marks.append(el("i", { style: `left:${it.x + Math.max(46, shown(f0 + 17 * k) / FPS * P.zoom)}px` }));
-        b.onpointermove = (m) => {
-          let c = f0 + 17 * Math.round((m.clientX - x0) / P.zoom * FPS * sp / 17);
-          while (c !== f0 && !fits(() => { it.sh.len = c; it.sh.trim = null; })) c += c > f0 ? -17 : 17;   // a new length is a new shot: untrimmed
-          f = c; moved = moved || f !== f0;
-          b.style.width = Math.max(46, shown(f) / FPS * P.zoom) - 2 + "px"; $(".t", b).textContent = `${it.i + 1} · ${secs(shown(f))}`;
-        };
-        b.onpointerup = () => { b.onpointermove = b.onpointerup = null; marks.textContent = ""; if (moved && f !== f0) edit(() => { it.sh.len = f; it.sh.trim = null; }); else drawTimeline(); };
-        return;
-      }
       const L = layout(), gaps = L.items.filter((i) => i.kind === "shot").map((i) => i.x).concat([L.width]);
       const going = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids : [it.ref];
       const holes = L.items.filter((i) => i.kind === "shot" && isBlank(i.sh) && !going.includes(i.ref));
@@ -2134,11 +2156,11 @@
     g.onpointerdown = (e) => {
       if (e.button) return;
       e.stopPropagation(); e.preventDefault(); g.setPointerCapture(e.pointerId);
-      const x0 = e.clientX, v0 = o.get(), shift = e.shiftKey; let v = v0, moved = false;
+      const x0 = e.clientX, v0 = o.get(), shift = e.shiftKey, way = o.way ? o.way(x0) : 1; let v = v0, moved = false;   // way: which way is more; 0, either
       g.onpointermove = (m) => {
         if (!moved && Math.abs(m.clientX - x0) < 3) return;
         moved = true;
-        let c = Math.max(0, Math.min(o.max == null ? 1e9 : o.max, v0 + Math.round((m.clientX - x0) / (P.zoom / FPS) * (o.k || 1))));
+        let c = Math.max(0, Math.min(o.max == null ? 1e9 : o.max, v0 + Math.round((way ? way * (m.clientX - x0) : Math.abs(m.clientX - x0)) / (P.zoom / FPS) * (o.k || 1))));
         while (c !== v0 && !fits(() => o.set(c))) c += c > v0 ? -1 : 1;
         v = c; o.show(c);
       };
@@ -2170,18 +2192,16 @@
     void was;
   }
   function cutPointer(chip, it) {   // a cut: dragged sideways, a dissolve into the shot after, up to what both have to spare
-    const B = P.shots[it.i + 1], d0 = disOf(B), dW = d0 / FPS * P.zoom;
-    if (d0) { chip.classList.add("dis"); Object.assign(chip.style, { left: it.x - dW + "px", width: Math.max(10, dW) + "px" }); chip.title = `A dissolve over ${d0} frames (${secs(d0)}). Click it, then drag sideways to change it`; }
+    const B = P.shots[it.i + 1], d0 = disOf(B), dW = d0 / FPS * P.zoom, wide = (v) => Math.max(16, v / FPS * P.zoom);
+    if (d0) { chip.classList.add("dis"); Object.assign(chip.style, { left: it.x - dW + "px", width: wide(d0) + "px" }); chip.title = `A dissolve over ${d0} frames (${secs(d0)}). Click to change it; drag either end sideways for longer or shorter`;
+      // it lies over the end of the shot before: that shot's edge, dragged for its length, is just past the dissolve
+      const edge = $(`#track .blk[data-ref="${sref(it.sh)}"] .edge`); $("#track").append(edge); edge.style.left = it.x - dW + wide(d0) + "px"; }
     else chip.title = "A cut. Click to change it; drag sideways for a dissolve";
     const cx = d0 ? it.x - dW / 2 : it.x + 9;   // the band stays centred on the cut
-    const mine = () => sel.type === "join" && sel.ids.includes(it.ref);
-    if (d0 && mine()) chip.classList.add("sel");
-    dragFrames(chip, { k: 2, get: () => disOf(B), set: (v) => { B.dis = v || null; }, click: (sh) => select("join", it.ref, sh),
-      show: (v) => { const w = Math.max(10, v / FPS * P.zoom); Object.assign(chip.style, { left: cx - w / 2 + "px", width: w + "px" }); chip.classList.toggle("dis", !!v); say(v ? `dissolve over ${v} frames · ${secs(v)}` : "a cut"); } });
-    if (d0) {   // a dissolve lies over both shots' ends: a press on it selects it, and only once selected does a drag change it
-      const drag = chip.onpointerdown;
-      chip.onpointerdown = (e) => { if (e.button) return; if (mine()) { drag(e); return; } e.stopPropagation(); select("join", it.ref, e.shiftKey); };
-    }
+    // away from its middle is longer, whichever side is dragged; a plain cut opens either way
+    const way = (x) => { const r = chip.getBoundingClientRect(); return !d0 ? 0 : x < (r.left + r.right) / 2 ? -1 : 1; };
+    dragFrames(chip, { k: 2, way, get: () => disOf(B), set: (v) => { B.dis = v || null; }, click: (sh) => select("join", it.ref, sh),
+      show: (v) => { const w = wide(v); Object.assign(chip.style, { left: cx - w / 2 + "px", width: w + "px" }); chip.classList.toggle("dis", !!v); say(v ? `dissolve over ${v} frames · ${secs(v)}` : "a cut"); } });
   }
   function barPointer(bar, u, L) {
     for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
@@ -5798,7 +5818,7 @@ void main() {
   // (the panel shows the film) and the marker there, following the pointer while it is held. Not on its scrollbars
   $("#tlscroll").addEventListener("pointerdown", (e) => {
     const sc = $("#tlscroll");
-    if (e.button || e.target.closest(".blk, .bar, button, input, select, #tlhead, #ruler")) return;
+    if (e.button || e.target.closest(".blk, .edge, .bar, button, input, select, #tlhead, #ruler")) return;
     if (e.target === sc) { const r = sc.getBoundingClientRect(); if (e.clientX - r.left >= sc.clientWidth || e.clientY - r.top >= sc.clientHeight) return; }
     if (e.shiftKey || e.ctrlKey || e.metaKey) { e.preventDefault(); boxSelect(e); return; }
     if (sel.type || rowSel.size) { sel = { type: null, ids: [] }; rowSel = new Set(); draw(); }

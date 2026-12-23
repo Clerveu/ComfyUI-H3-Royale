@@ -432,7 +432,8 @@
   .blk .dot.ok { background:var(--good); border-color:var(--good); } .blk .dot.busy { background:var(--b); border-color:var(--b); animation:pulse 1s infinite; } .blk .dot.new { border-color:var(--dim); }
   @keyframes pulse { 50% { opacity:.3; } }
   .blk .edge { position:absolute; right:0; top:0; bottom:0; width:7px; cursor:ew-resize; z-index:3; }
-  #track .blk.join.cut.dis.sel { z-index:4; }
+  #track > .edge { position:absolute; top:0; width:7px; height:64px; cursor:ew-resize; z-index:3; }   /* a shot's, past the dissolve over its end */
+  #tlin.sizing, #tlin.sizing * { cursor:ew-resize; }
   .blk.over { box-shadow:inset 0 0 0 2px var(--b); }
   .blk.join { background:var(--bridge); padding:4px 7px; cursor:pointer; }
   .blk.join .w { font-size:11px; line-height:1.25; }
@@ -589,7 +590,7 @@
   <div id="tl">
     <div class="split h" id="spTl" title="Drag to resize. Double-click: as tall as it needs"></div>
     <div id="tlbar"><button class="fold" id="foldTl" title="Hide the timeline (T)">&#9662;</button><b class="sm">Timeline</b><span class="dim sm" id="tlinfo"></span><span style="flex:1"></span>
-      <button class="sm" id="tlhint" title="Wheel: zoom&#10;Drag a shot: move it (Alt: a copy); onto a blank shot's middle: in its place&#10;Ctrl+click: one more shot; Shift+click: every shot from the last clicked&#10;Shift or Ctrl and drag on empty timeline: select the shots in a box&#10;Ctrl+A: every shot&#10;Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste after the selected shot&#10;Song lane (a music video): click or drag for the marker; drag a lyric line to where it is sung&#10;Drag a shot's right edge: its length&#10;Drag a card onto a shot: put it there&#10;Delete: remove what is selected (beside a bridge, or in time with a song or video, a shot leaves a blank shot; Delete on that closes the gap)&#10;Ctrl+Z: undo; Ctrl+Shift+Z or Ctrl+Y: redo&#10;Space: play&#10;C, D, T: fold the cards, the details, the timeline">?</button>
+      <button class="sm" id="tlhint" title="Wheel: zoom&#10;Drag a shot: move it (Alt: a copy); onto a blank shot's middle: in its place&#10;Ctrl+click: one more shot; Shift+click: every shot from the last clicked&#10;Shift or Ctrl and drag on empty timeline: select the shots in a box&#10;Ctrl+A: every shot&#10;Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste after the selected shot&#10;Song lane (a music video): click or drag for the marker; drag a lyric line to where it is sung&#10;Drag a shot's or a bridge's right edge: its length&#10;Drag a cut sideways: a dissolve&#10;Drag a card onto a shot: put it there&#10;Delete: remove what is selected (beside a bridge, or in time with a song or video, a shot leaves a blank shot; Delete on that closes the gap)&#10;Ctrl+Z: undo; Ctrl+Shift+Z or Ctrl+Y: redo&#10;Space: play&#10;C, D, T: fold the cards, the details, the timeline">?</button>
       <button class="sm" id="bShy" title="Hide the rows marked shy with their eye">Hide shy rows</button></div>
     <div id="tlscroll"><div id="tlrow"><div id="tlhead"></div><div id="tlin">
       <div id="ruler"></div>
