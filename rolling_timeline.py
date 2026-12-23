@@ -541,6 +541,87 @@ def piece_media(p, where, n_pics, slot_at, had_video, wired, roles, cp, ended, i
         raise ValueError(f"{where}: H3 takes 9 pictures and this piece has {len(p['pics'])} plus the still")
 
 
+# ---------------------------------------------------------------- how much H3 works through
+# One step of H3 takes as long as what is in front of it: the picture and sound being made, the words, and all it is
+# handed, in tokens (H3's own count, Layout in comfy/ldm/minimax/model.py). A token is 32 x 32 px of one latent
+# frame; a sound is 80 a second. A reference picture, video or RefMod look is in there twice: once for H3 and once for
+# the text encoder, which passes on what it saw. The Royale turns these into seconds (rolling_royale.py, "time").
+def _cells(w, h):
+    return max(1, round(w / 32)) * max(1, round(h / 32))
+
+
+def _sound_rows(snd, longest=None):
+    if snd is None:
+        return 0
+    s = snd["waveform"].shape[-1] / max(1, snd["sample_rate"])
+    return 2 * round((s if longest is None else min(s, longest)) * 40)
+
+
+def _shown_rows(frames, cells):
+    """A video as the text encoder is shown it: two frames a second, two to a block."""
+    return math.ceil(math.ceil(frames / 12) / 2) * cells
+
+
+def _mod_rows(m, stack_pictures):
+    n, cells = int(m.latent_t), (int(m.latent_h) // 2) * (int(m.latent_w) // 2)
+    if m.kind == "audio":
+        return 2 * n
+    if m.kind == "image":
+        return 2 * cells
+    if getattr(m, "source", "") == "stack":
+        seen = n if stack_pictures == "all" else math.ceil(math.ceil(n / 4) / 2)
+        return (n + seen) * cells
+    return n * cells + _shown_rows(sum((1, 4, 4, 4, 4)[k % 5] for k in range(n)), cells)
+
+
+def rows_ahead(p, w, h, ref_image_size, pics, refs, ref_video, sounds, stack_pictures="every 4th", pin_mode="mask"):
+    """Piece p's tokens before it is encoded, worked out from the sizes of what it will be handed (after piece_media
+    and set_mods): (what doesn't change with the size of the picture made, latent frames at that size). At
+    W x H that is fixed + frames * _cells(W, H). pics: a (height, width) for each loaded picture."""
+    n = int(p["render"] if p.get("render") else p["frames"])
+    secs = n / FPS
+    fixed, at_size = len(p["text"]) / 4.3 + 2 * round(secs * 40), video_latent_t(n)
+    seen = [pics[j] for j in p["pics"]] + ([(h, w)] if p.get("still") else [])
+    for ph, pw in seen:
+        k = min(1.0, math.sqrt(w * h / (pw * ph)) if ref_image_size == "match" else 2048 / min(pw, ph))
+        fixed += 2 * _cells(pw * k, ph * k)
+    videos = [(refs["videos"][v], (p.get("vsize") or {}).get(v)) for v in p["refs"][0]] if refs else []
+    for v, short in videos + ([(ref_video, None)] if p.get("video") and ref_video is not None else []):
+        vh, vw = int(v.shape[1]), int(v.shape[2])
+        k = min(1.0, (short or 768) / min(vw, vh), math.sqrt(768 * 1344 / (vw * vh)))
+        f, cells = min(n, int(v.shape[0])), _cells(vw * k, vh * k)
+        fixed += video_latent_t(max(5, f - (f - 5) % 17)) * cells + _shown_rows(f, cells)
+    if refs:
+        fixed += sum(_sound_rows(refs["tracks"][v], secs) for v in p["refs"][1]) + sum(_sound_rows(refs["sounds"][j]) for j in p["refs"][2])
+    fixed += sum(_sound_rows(p["snd"] if p.get("snd") is not None else sounds[k]) for k in p.get("auds") or () if sounds[k] is not None)
+    fixed += sum(_mod_rows(m, stack_pictures) for m, _ in p.get("mrows") or ())
+    for g in p.get("fpins") or ():
+        if "aud" in g or "laud" in g:
+            fixed += _sound_rows(g.get("snd"))
+        else:
+            at_size += video_latent_t(int(g["clip"][1])) if g.get("clip") else 1
+    if p["kind"] == "bridge" and (p.get("pin") or pin_mode) != "mask":
+        at_size += video_latent_t(PIN) * (bool(p.get("hin")) + bool(p.get("hout")))
+    return round(fixed), at_size
+
+
+def rows_now(cond, samples):
+    """The same, counted: from the conditioning and the latent a stage is about to be sampled with."""
+    v, a = samples.unbind()[:2]
+    cells = math.ceil(v.shape[-2] / 2) * math.ceil(v.shape[-1] / 2)
+    n, info = cond[0][0].shape[1] + v.shape[2] * cells + 2 * a.shape[-1], cond[0][1]
+    for k in info.get("minimax_keyframes") or ():
+        if k.get("latent") is not None:
+            n += k["latent"].shape[2] * cells
+        if k.get("audio_latent") is not None:
+            n += 2 * k["audio_latent"].shape[-1]
+    for r in info.get("minimax_refs") or ():
+        if r["kind"] != "audio":
+            n += int(r.get("latent_t", 1)) * math.ceil(r["latent_h"] / 2) * math.ceil(r["latent_w"] / 2)
+        n += 2 * int(r.get("ref_audio_t") or 0)
+    return int(n)
+
+
 def set_holds(pieces, hold, pin_mode):
     """Every bridge gets its own "hold" and "drop": the run's (hold, drop) and pin_mode, unless the bridge says
     otherwise. A bridge held as keyframe guides holds 5 and re-makes nothing. And "hin" / "hout": the frames it
@@ -3199,13 +3280,25 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     still_from = (([fps[0][0], "pasted"] if pasting else fps[0][0]) if use_cache else "the still") if use_still else None
     for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"] + [k for k in range(P) if pieces[k]["kind"] == "bridge"]:
         fingerprint(i, still_from)
+
+    def work(i):
+        """What the time left needs of piece i: its tokens (rows_ahead), steps and sampler. {} if they can't be told."""
+        try:
+            rows = rows_ahead(pieces[i], w, h, ref_image_size, [tuple(int(x) for x in t.shape[1:3]) for t in pics], refs, ref_video,
+                              sounds, stack_pictures, pin_mode)
+            return {"rows": rows, "steps": R(i)["sigmas"].shape[-1] - 1, "sampler": (R(i)["o"] or {}).get("sampler", sampler_name)}
+        except Exception as e:  # only the time left reads this
+            print(f"{tag} {name(i)}: couldn't count its tokens for the time left ({type(e).__name__}: {e})")
+            return {}
+
     if names_only:
         return {"upscale": bool(upscaler), "cache": use_cache,
                 "frames": F, "post": has_post(pieces),
                 "pieces": [{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
                             "lo": fps[i][0], "hi": fps[i][1],
                             # for the time left: the name its words and references are read under (read_has), and is it eased
-                            "read": p.get("enc_fp") if use_cache else None, "ease": bool(bridge_color) and p["kind"] == "bridge"}
+                            "read": p.get("enc_fp") if use_cache else None, "ease": bool(bridge_color) and p["kind"] == "bridge",
+                            "work": work(i)}
                            for i, p in enumerate(pieces)]}
 
     used = {"rendered": [], "upscaled": [], "cached": []}
@@ -3288,6 +3381,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         guider = Guider_Basic(model_of(cur["i"]))
         guider.set_conds(cond)
         noise = comfy.sample.prepare_noise(latent_samples, noise_seed)
+        if cur["i"] is not None:
+            try:
+                tell(piece=cur["i"], rows=rows_now(cond, latent_samples))
+            except Exception as e:  # only the time left reads this
+                print(f"{tag} couldn't count the tokens for the time left ({type(e).__name__}: {e})")
         show = latent_preview.prepare_callback(model, sig.shape[-1] - 1, {})
         ticks = []
 
@@ -3844,7 +3942,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
          pieces=[{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
                   "cached": [cache_has(fps[i][0]), bool(upscaler) and cache_has(fps[i][1])],
                   "read": not (use_cache and cached(i)) and not (use_cache and read_has(p.get("enc_fp"))),
-                  "ease": color and p["kind"] == "bridge"}
+                  "ease": color and p["kind"] == "bridge", "work": work(i)}
                  for i, p in enumerate(pieces)])
 
     # shot 1: from the pictures alone

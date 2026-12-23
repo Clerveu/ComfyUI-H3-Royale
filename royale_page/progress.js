@@ -29,7 +29,8 @@
       return m[k] && Date.now() - m[k][1] < 4000 ? m[k][0] : "";
     },
     left(man, now, pieces) {
-      // seconds per unit, from this run's own finished steps; before it has any, from this machine's earlier takes
+      // each u_ is the seconds that step is expected to take on this machine (rolling_royale.py, "time"), put right by how
+      // far off this run's own finished steps were. A run from before 12-22 has units there, and its own rate for them
       const sum = {}, add = (k, s, u) => { const x = sum[k] || (sum[k] = [0, 0]); x[0] += s; x[1] += u; };
       let gap = 0, ng = 0;
       for (const a of man.arms || []) for (const t of a.takes || []) {
@@ -48,6 +49,14 @@
       if (sample == null) return null;
       const over = ng ? gap / ng : r.overhead || 0;   // a manifest from before the steps were told: one number a piece for all of them
       const step = (st, secs, t0) => (pending(st) ? secs : st === "rendering" || st === "doing" ? Math.max(0, secs - (now - (t0 || now))) : 0);
+      // a sampling stage: its steps, and the wait before the first of them (the model loading, the upscaler). Once a step
+      // is done the ones left go by how long the steps are taking (from the second on), and count from the last one
+      const stage = (p, k) => {
+        const secs = (p["u_" + k] || 0) * sample, T = p.tick;
+        if (p[k] !== "rendering" || !T || !T[0] || p.tick_at == null) return step(p[k], secs + (p["pre_" + k] || 0), p[k + "_t0"]);
+        const each = T[0] > 1 && p.tick_1 != null ? (p.tick_at - p.tick_1) / (T[0] - 1) : secs / T[1];
+        return Math.max(0, each * (T[1] - T[0]) - (now - p.tick_at));
+      };
       const takes = {}; let run = 0;
       (man.arms || []).forEach((a) => (a.takes || []).forEach((t, i) => {
         if (t.status !== "rendering" && t.status !== "waiting") return;
@@ -56,7 +65,7 @@
         if (P && P.length) {
           const told = P.some((p) => p.dec != null);
           for (const p of P) {
-            for (const k of ST) if (p[k] != null) x += step(p[k], (p["u_" + k] || 0) * sample, p[k + "_t0"]) + (!told && (pending(p[k]) || p[k] === "rendering") ? over : 0);
+            for (const k of ST) if (p[k] != null) x += stage(p, k) + (!told && (pending(p[k]) || p[k] === "rendering") ? over : 0);
             if (!told) continue;
             if (p.read != null) x += step(p.read, rate("read") || 0, p.read_t0);
             for (const k of SIZED) if (p[k] != null) x += step(p[k], (p["u_" + k] || 0) * (rate(k) || 0), p[k + "_t0"]);
