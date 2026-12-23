@@ -1138,7 +1138,7 @@ def _remember(S, V, prog):
             if p.get("pre_" + k) and p.get(k + "_at") and p.get(k + "_t0"):
                 w = "pre_" + p["wait_" + k]
                 add(w, max(0.05, p[k + "_at"] - p[k + "_t0"] - s) / p["pre_" + k] * V[w])
-    # a tiny take (64x64, for its sound) is all fixed part: it says nothing of how long a picture takes to decode and write
+    # a tiny take is all fixed part: it says nothing of how long a picture takes to decode and write
     big = P and _size_units(S, sum(p["frames"] for p in P) / len(P), prog.get("upscale")) >= 0.1
     for k in ("read", "dec", "ease"):
         s, u = sum(p[k + "_s"] for p in P if p.get(k + "_s") and p.get("u_" + k)), sum(p["u_" + k] for p in P if p.get(k + "_s") and p.get("u_" + k))
