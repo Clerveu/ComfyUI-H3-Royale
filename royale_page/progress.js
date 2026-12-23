@@ -38,7 +38,7 @@
         for (const p of g.pieces || []) {
           for (const k of ST) if (p[k] === "done" && p[k + "_at"] != null && p[k + "_s"] != null && p["u_" + k]) { add("sample", p[k + "_s"], p["u_" + k]); ev.push({ at: p[k + "_at"], s: p[k + "_s"] }); }
           for (const k of SIZED) if (p[k] === "done" && p[k + "_s"] != null && p["u_" + k]) add(k, p[k + "_s"], p["u_" + k]);
-          if (p.read === "done" && p.read_s != null) add("read", p.read_s, 1);
+          if (p.read === "done" && p.read_s != null) add("read", p.read_s, p.u_read || 1);
         }
         if (g.fin === "done" && g.fin_s != null && g.u_fin) add("fin", g.fin_s, g.u_fin);
         ev.sort((x, y) => x.at - y.at);
@@ -67,7 +67,7 @@
           for (const p of P) {
             for (const k of ST) if (p[k] != null) x += stage(p, k) + (!told && (pending(p[k]) || p[k] === "rendering") ? over : 0);
             if (!told) continue;
-            if (p.read != null) x += step(p.read, rate("read") || 0, p.read_t0);
+            if (p.read != null) x += step(p.read, (p.u_read || 1) * (rate("read") || 0), p.read_t0);
             for (const k of SIZED) if (p[k] != null) x += step(p[k], (p["u_" + k] || 0) * (rate(k) || 0), p[k + "_t0"]);
           }
           if (told && g.fin != null) x += step(g.fin, (g.u_fin || 0) * (rate("fin") || 0), g.fin_t0);

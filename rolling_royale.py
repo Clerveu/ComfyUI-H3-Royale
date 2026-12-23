@@ -1006,7 +1006,7 @@ def diff_lines(S, base):
 # and is brought to this machine's from its own takes, kept in the timing file.
 SPEED, BEND = 0.0845, 0.032
 SIDE = {"dec": (0.3, 3.55), "ease": (0.1, 1.5), "fin": (0.9, 0.05)}   # seconds, + seconds per unit of picture (_size_units)
-READ = 6.0            # a piece's words and references read
+READ = (4.0, 0.5)     # a piece's words and references read: seconds, + seconds per thousand tokens of them
 PRE = {"first": 4.0, "lo": 0.8, "hi": 3.0, "hi_load": 12.0}   # before a stage's first step: the model onto the card, the upscaler
 # samplers that call the model more than once a step (the last step, down to nothing, is one call)
 CALLS = {"heun": 2, "heunpp2": 3, "exp_heun_2_x0": 2, "exp_heun_2_x0_sde": 2, "dpm_2": 2, "dpm_2_ancestral": 2,
@@ -1028,7 +1028,7 @@ def _timings():
     try:
         with open(_timing_file(), encoding="utf-8") as f:
             d = json.load(f)
-        if not isinstance(d, dict) or d.get("v") != 3:
+        if not isinstance(d, dict) or d.get("v") != 4:
             return {}
         out = {k: [float(x) for x in d[k] if _number(x)] for k in ("read", "dec", "ease", "fin", "pre") if isinstance(d.get(k), list)}
         out["steps"] = [[str(r[0]), float(r[1]), float(r[2])] for r in d.get("steps") or []
@@ -1049,11 +1049,10 @@ def _way(S):
 
 
 def _speeds():
-    """This machine's numbers: {"ways": {way: (speed, bend)}, "read": seconds, "dec" | "ease" | "fin" | "pre": how many times
+    """This machine's numbers: {"ways": {way: (speed, bend)}, "read" | "dec" | "ease" | "fin" | "pre": how many times
     the starting numbers, "n": how many stages it is from}. The bend is fitted once there are takes of different sizes."""
     got = _timings()
-    out = {k: float(statistics.median(got[k][-20:])) if got.get(k) else 1.0 for k in ("dec", "ease", "fin", "pre")}
-    out["read"] = float(statistics.median(got["read"][-20:])) if got.get("read") else READ
+    out = {k: float(statistics.median(got[k][-20:])) if got.get(k) else 1.0 for k in ("read", "dec", "ease", "fin", "pre")}
     out["n"], out["ways"] = len(got.get("steps") or []), {}
     for way in {r[0] for r in got.get("steps") or []}:
         pts = [(r[1], r[2]) for r in got["steps"] if r[0] == way]
@@ -1087,6 +1086,10 @@ def _size_units(S, frames, up=False):
 def _side_seconds(V, k, S, frames, up=False):
     fixed, each = SIDE[k]
     return round((fixed + each * _size_units(S, frames, up)) * V[k], 3)
+
+
+def _read_seconds(V, work):
+    return round((READ[0] + READ[1] * (work.get("rows") or (4000, 0))[0] / 1000) * V["read"], 3)
 
 
 def _piece_work(V, S, render, up, work):
@@ -1129,9 +1132,7 @@ def _remember(S, V, prog):
             got.setdefault("steps", []).append([_way(S), rows, round(s / calls, 4)])
             if p.get("pre_" + k) and p.get(k + "_at") and p.get(k + "_t0"):
                 add("pre", max(0.05, p[k + "_at"] - p[k + "_t0"] - s) / p["pre_" + k] * V["pre"])
-        if p.get("read_s"):
-            add("read", p["read_s"])
-    for k in ("dec", "ease"):
+    for k in ("read", "dec", "ease"):
         s, u = sum(p[k + "_s"] for p in P if p.get(k + "_s") and p.get("u_" + k)), sum(p["u_" + k] for p in P if p.get(k + "_s") and p.get("u_" + k))
         if u:
             add(k, s / u * V[k])
@@ -1141,7 +1142,7 @@ def _remember(S, V, prog):
     tmp = _timing_file() + ".tmp"
     try:
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"v": 3, "steps": got.pop("steps", [])[-300:], **{k: v[-50:] for k, v in got.items()}}, f)
+            json.dump({"v": 4, "steps": got.pop("steps", [])[-300:], **{k: v[-50:] for k, v in got.items()}}, f)
         os.replace(tmp, _timing_file())
     except Exception as e:  # only the time left reads this; a take never fails over it
         print(f"{TAG} couldn't save the timing for the time left ({e})")
@@ -1457,7 +1458,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 print(f"{TAG} {p['name']}: couldn't count its tokens for the estimate ({type(e).__name__}: {e})")
             row = dict(_piece_work(V, S, render, up, work), lo="render", hi="render" if up else None)
             rows.append(row)
-            x += row["u_lo"] + (row["u_hi"] or 0) + V["read"] + _side_seconds(V, "dec", S, render, up)
+            x += row["u_lo"] + (row["u_hi"] or 0) + _read_seconds(V, work) + _side_seconds(V, "dec", S, render, up)
             if p["kind"] == "bridge" and S["bridge_color"]:
                 x += _side_seconds(V, "ease", S, p["frames"], up)
         _set_pre(V, rows, ("lo", "hi"))
@@ -1696,7 +1697,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
     man["order"] = [a["n"] for a in order]   # the arms in the order they render, unless the page asks otherwise
     # for the page's time left: every u_ in a take's progress is in this machine's expected seconds, so each counts as
     # it stands until the run's own finished steps say how far off they are (royale_page/progress.js)
-    man["rate"] = {"sample": 1, "dec": 1, "ease": 1, "fin": 1, "read": round(V["read"], 2), "overhead": 0}
+    man["rate"] = {"sample": 1, "dec": 1, "ease": 1, "fin": 1, "read": 1, "overhead": 0}
     if mode == "places only":
         man["mode"] = mode
     if place_on:
@@ -2030,6 +2031,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 work = any(row[s] == "render" for s in ("lo", "hi") if row[s])
                 if work and not (p.get("read") and (rolling_timeline.read_has(p["read"]) or p["read"] in will)):
                     row["read"], _ = "waiting", will.add(p.get("read") or id(row))
+                    row["u_read"] = _read_seconds(V, p.get("work") or {})
                 row["dec"], row["u_dec"] = "waiting", _side_seconds(V, "dec", a["S"], p["render"], nm["upscale"])
                 if p.get("ease"):
                     row["ease"], row["u_ease"] = "waiting", _side_seconds(V, "ease", a["S"], p["frames"], nm["upscale"])
@@ -2081,7 +2083,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                                # frames, a bridge's colour eased ("waiting", then "doing", then "done", each with its times)
                                "dec": "waiting", "u_dec": _side_seconds(V, "dec", S, p["render"], up)}
                         if p.get("read"):
-                            row["read"] = "waiting"
+                            row["read"], row["u_read"] = "waiting", _read_seconds(V, p.get("work") or {})
                         if p.get("ease"):
                             row["ease"], row["u_ease"] = "waiting", _side_seconds(V, "ease", S, p["frames"], up)
                         prog["pieces"].append(row)
