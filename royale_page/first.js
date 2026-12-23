@@ -11,7 +11,7 @@
   const FPS = 24;
   window.H3First = (sb) => {
     const { el, $ } = sb, P = () => sb.P(), S = () => P().first, strip = $("#first");
-    let F = null, timer = 0, watch = null, due = null, last = null, held = 0, heldFor = -1, painted = "", asking = null, dragging = null, wrong = false, told = null, typedAt = 0, typedWas = "", mine = false, mineT = 0, began = Date.now();   // mine: "Do it for me" was pressed, so nothing is waited for
+    let F = null, timer = 0, watch = null, due = null, last = null, held = 0, heldFor = -1, painted = "", asking = null, dragging = null, wrong = false, told = null, typedAt = 0, typedWas = "", mine = false, mineT = 0, skip = 0, doing = false, began = Date.now();   // mine: "Do it for me" was pressed, so nothing is waited for
     const load = fetch("/h3royale/first/film.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => { F = d; }).catch(() => {});
     const offered = () => !!F && (F.ready || new URLSearchParams(location.search).has("tutorial"));
     const on = () => !!(F && P() && S() && !S().off);
@@ -60,8 +60,10 @@
       for (const p of open.slice(0, 40)) if (p.first) mine.push(p);
       if (mine.length) { await sb.openProject(mine[0].id); if (on()) { drawn(); return; } }   // one not finished: on with that
       if (P().shots.length || P().cards.length || P().mv) await sb.newProject("last");   // an empty film that is open becomes it
+      let got; try { got = await sb.upload(await asFile(F.room.file)); } catch (e) { sb.say("Couldn't add " + F.room.file + ": " + e.message, true); return; }
       const sh = F.shots.slice(0, 2).map((w) => newShot(w)); sh[0].join.kind = "cut"; sh[1].join.kind = "cut";
-      Object.assign(P(), { name: F.name, shots: sh, first: { v: 1, at: 0, ids: { s1: sh[0].id, s2: sh[1].id, s3: null } } });
+      const room = { id: sb.uid(), kind: "place", name: F.room.name, pics: [got], is: F.room.is || "", keep: "", of: null, voice: null, voiceNote: "", first: "room" };
+      Object.assign(P(), { name: F.name, shots: sh, cards: [room], uses: [{ id: sb.uid(), card: room.id, a: sb.sref(sh[0]), b: sb.sref(sh[1]) }], first: { v: 1, at: 0, ids: { s1: sh[0].id, s2: sh[1].id, s3: null } } });
       if (F.shape) P().settings.aspect_ratio = F.shape;
       Object.assign(sb.lay, { bin: false, insp: false, tl: false, binTab: "film", lanes: {}, tlH: null }); sb.keepLay(); sb.applyLay();
       sb.derive(); keepSnap(); sb.draw(); sb.save(); sb.replan(); last = null; fit(); drawn();
@@ -83,7 +85,7 @@
         const w = F[role]; let f;
         try { f = await asFile(w.file); } catch (e) { sb.say("Couldn't read " + w.file + ": " + e.message, true); return; }
         if (role !== "music") {
-          const want = role === "who" ? "person" : "place"; asking = role;
+          const want = "person"; asking = role;
           try { while (!sure) { const k = await sb.askKind(w.file); if (!k) return; if (k === want) break; wrong = true; } } finally { asking = null; wrong = false; }
           if (card(role)) return;
           let got; try { got = await sb.upload(f); } catch (e) { sb.say("Couldn't add " + w.file + ": " + e.message, true); return; }
@@ -114,33 +116,31 @@
     const stretch = (a, z) => () => { const at = sb.screenAt(), ra = refOf(a), rz = refOf(z), b = z === "b" ? join() : shot(z); return ra && rz && b ? [at.get(ra), at.get(rz) + sb.onScreen(b)] : null; };
     const around = () => { const at = sb.screenAt(), s3 = shot("s3"), k = P().shots.indexOf(s3), p = P().shots[k - 1]; if (!p) return null;
       return [Math.max(0, at.get(sb.sref(p)) + sb.onScreen(p) - 36), at.get(sb.sref(s3)) + 40]; };
-    const drop = (role, text, asked, k) => ({ tile: role, say: () => (asking ? (wrong ? "Not that. " : "") + asked : text), ring: () => (asking ? kindBtn(role === "who" ? "person" : "place") : null),
+    const drop = (role, text, asked, k) => ({ tile: role, say: () => (asking ? (wrong ? "Not that. " : "") + asked : text), ring: () => (asking ? kindBtn("person") : null),
       from: () => (asking ? null : strip.querySelector(".tile")), to: () => (asking ? null : k ? blk(k) : $("#view")) });
     const pull = (role, k, to, right) => ({ from: () => barOn(role, k), end: true, to: () => blk(to), toEdge: right });
+    const PARTS = ["Same face", "New shot", "Between shots", "Talking", "Music"];
     const M = [
       { id: "play", part: 1, say: () => "Press play.", ring: () => $("#view .cap .pp:not(.loopbtn):not(.mutebtn)"), done: () => sb.player.playing(), then: () => [null, stretch("s1", "s2")()[1]], me: () => { sb.player.seek(0); sb.player.play(); } },
-      { id: "who", part: 2, ...drop("who", "Two different women. Drag this picture onto the page.", "She's a character."), done: () => !!card("who"), me: () => bring("who", null, true) },
-      { id: "who1", part: 2, need: ["who", "s1"], say: () => "This is her card. Drag it onto shot 1.", from: () => inCards("who"), to: () => blk("s1"), done: () => has("who", "s1") || has("who", "s2"), me: () => sb.addUse(card("who").id, [S().ids.s1]) },
-      { id: "who2", part: 2, need: ["who", "s1", "s2"], say: () => "Pull the end of her bar over shot 2.", ...pull("who", "s1", "s2"), done: () => has("who", "s1") && has("who", "s2"), then: stretch("s1", "s2"), me: () => cover("who", "s1", "s2") },
-      { id: "room", part: 3, need: ["s1"], ...drop("room", "One woman, two kitchens. Drag this onto shot 1.", "It's a place.", "s1"), done: () => !!card("room"), me: () => bring("room", [S().ids.s1], true) },
-      { id: "room1", part: 3, need: ["room", "s1"], say: () => "Drag its card onto shot 1.", from: () => inCards("room"), to: () => blk("s1"), done: () => has("room", "s1") || has("room", "s2"), me: () => sb.addUse(card("room").id, [S().ids.s1]) },
-      { id: "room2", part: 3, need: ["room", "s1", "s2"], say: () => "Pull the end of its bar over shot 2.", ...pull("room", "s1", "s2"), done: () => has("room", "s1") && has("room", "s2"), then: stretch("s1", "s2"), me: () => cover("room", "s1", "s2") },
-      { id: "add", part: 4, need: ["who", "s2"], say: () => (shot("s3") ? `${F.who.says} isn't on it. Drag her card onto shot 3.` : "Now add a shot. Press + shot."), ring: () => (shot("s3") ? null : $("#add")), from: () => (shot("s3") ? inCards("who") : null), to: () => (shot("s3") ? blk("s3") : null),
+      { id: "who", part: 1, ...drop("who", "Two different women. Drag this picture onto the page.", "She's a character."), done: () => !!card("who"), me: () => bring("who", null, true) },
+      { id: "who1", part: 1, need: ["who", "s1"], say: () => "This is her card. Drag it onto shot 1.", from: () => inCards("who"), to: () => blk("s1"), done: () => has("who", "s1") || has("who", "s2"), me: () => sb.addUse(card("who").id, [S().ids.s1]) },
+      { id: "who2", part: 1, need: ["who", "s1", "s2"], say: () => (has("who", "s1") ? "Pull the end of her bar over shot 2." : "Pull the start of her bar over shot 1."), ...pull("who", "s1", "s2"), from: () => barOn("who", "s1") || barOn("who", "s2"), done: () => has("who", "s1") && has("who", "s2"), then: stretch("s1", "s2"), me: () => cover("who", "s1", "s2") },
+      { id: "add", part: 2, need: ["who", "room", "s2"], say: () => (shot("s3") ? `${F.who.says} isn't on it. Drag her card onto shot 3.` : "One woman. Now press + shot."), ring: () => (shot("s3") ? null : $("#add")), from: () => (shot("s3") ? inCards("who") : null), to: () => (shot("s3") ? blk("s3") : null),
         done: () => !!shot("s3") && has("who", "s3"), then: stretch("s3", "s3"), me: () => (shot("s3") ? sb.addUse(card("who").id, [S().ids.s3]) : $("#add").click()) },
-      { id: "back", part: 5, need: ["s3"], say: () => "The kitchen came along. Pull its bar back to shot 2.", ...pull("room", "s3", "s2", true), done: () => !has("room", "s3"), then: stretch("b", "s3"), me: () => cover("room", "s1", "s2") },
-      { id: "line", part: 6, need: ["who", "s1"], wait: 1100, say: () => { const t = shot("s1").text || ""; return !isSel("shot", refOf("s1")) ? "Now she talks. Click shot 1."
+      { id: "back", part: 2, need: ["s3"], say: () => "The kitchen came along. Pull its bar back to shot 2.", ...pull("room", "s3", "s2", true), done: () => !has("room", "s3"), then: stretch("b", "s3"), me: () => cover("room", "s1", "s2") },
+      { id: "cut", part: 3, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "Press Cut." : "The grey block came with the shot. It's a bridge. Click it."), ring: () => (isSel("join", refOf("b")) ? press("Cut") : blk("b")), done: () => join().kind === "cut", then: around, me: () => { sb.edit(() => { join().kind = "cut"; }); sb.select("join", refOf("b")); } },
+      { id: "bridge", part: 3, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "Press Bridge." : "Click the cut."), ring: () => (isSel("join", refOf("b")) ? press("Bridge") : blk("b")), done: () => join().kind === "flow", then: around, me: () => { sb.edit(() => { join().kind = "flow"; }); sb.select("join", refOf("b")); } },
+      { id: "words", part: 3, need: ["who", "s3", "b"], wait: 1600, say: () => (isSel("join", refOf("b")) ? el("span", {}, "Write in the bridge: ", el("b", { text: F.bridge.text })) : "Click the bridge."), ring: () => (isSel("join", refOf("b")) ? words() : blk("b")), typed: () => join().text,
+        done: () => plain(join().text).split(" ").length >= 4, then: around, own: () => (readyFor("b") ? null : "It's yours, so it has no picture yet."), me: () => { sb.edit(() => { join().text = F.bridge.text; }); sb.select("join", refOf("b")); } },
+      { id: "line", part: 4, need: ["who", "s1"], wait: 1100, say: () => { const t = shot("s1").text || ""; return !isSel("shot", refOf("s1")) ? "Now she talks. Click shot 1."
           : /\bsays?\b/i.test(t) && !/["“]/.test(t) && Date.now() - typedAt > 1500 ? el("span", {}, "Put what she says in quotes: ", el("b", { text: `"${F.line}"` })) : el("span", {}, "Add this to the words: ", el("b", { text: `${F.who.says} says, "${F.line}"` })); },
         ring: () => (isSel("shot", refOf("s1")) ? words() : blk("s1")), typed: () => shot("s1").text, done: () => spoken().length > 0, then: stretch("s1", "s1"), own: () => (ourLine() ? null : "It lights up. She'll say it once it's rendered."),
         me: () => { if (!spoken().length) sb.edit(() => { const s = shot("s1"); s.text = `${(s.text || "").trim()} ${F.who.says} says, "${F.line}"`; }); sb.select("shot", refOf("s1")); } },
-      { id: "music", part: 7, need: ["s1"], tile: "music", say: () => "Drag the music onto shot 1.", from: () => strip.querySelector(".tile"), to: () => blk("s1"), done: () => music().length > 0, then: stretch("s1", "s1"), me: () => bring("music", [S().ids.s1], true) },
-      { id: "under", part: 7, need: ["music"], say: () => (isSel("use", (music()[0] || {}).id) ? "Choose “music under the scene”." : "Only the music is heard. Click its yellow bar."), ring: () => (isSel("use", (music()[0] || {}).id) ? $("#insp .pr select") : music()[0] ? $(`#lanes .bar[data-use="${music()[0].id}"]`) : null),
+      { id: "music", part: 5, need: ["s1"], tile: "music", say: () => "Drag the music onto shot 1.", from: () => strip.querySelector(".tile"), to: () => blk("s1"), done: () => music().length > 0, then: stretch("s1", "s1"), me: () => bring("music", [S().ids.s1], true) },
+      { id: "under", part: 5, need: ["music"], say: () => (isSel("use", (music()[0] || {}).id) ? "Choose “music under the scene”." : "Only the music is heard. Click its yellow bar."), ring: () => (isSel("use", (music()[0] || {}).id) ? $("#insp .pr select") : music()[0] ? $(`#lanes .bar[data-use="${music()[0].id}"]`) : null),
         done: () => music().length > 0 && music().every((u) => u.use === "under"), then: stretch("s1", "s1"), me: () => sb.edit(() => { for (const u of music()) Object.assign(u, { use: "under", db: -8 }); }) },
-      { id: "end", part: 7, need: ["music", "s3"], say: () => "Pull its bar to the end of the film.", from: () => { const u = music()[0]; return u ? $(`#lanes .bar[data-use="${u.id}"]`) : null; }, end: true, to: () => blk("s3"), done: () => has("music", "s3"), me: () => cover("music", "s1", "s3") },
-      { id: "cut", part: 8, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "Press Cut." : "The grey block is a bridge. Click it."), ring: () => (isSel("join", refOf("b")) ? press("Cut") : blk("b")), done: () => join().kind === "cut", then: around, me: () => { sb.edit(() => { join().kind = "cut"; }); sb.select("join", refOf("b")); } },
-      { id: "bridge", part: 8, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "Press Bridge." : "Click the cut."), ring: () => (isSel("join", refOf("b")) ? press("Bridge") : blk("b")), done: () => join().kind === "flow", then: around, me: () => { sb.edit(() => { join().kind = "flow"; }); sb.select("join", refOf("b")); } },
-      { id: "words", part: 9, need: ["who", "s3", "b"], wait: 1600, say: () => (isSel("join", refOf("b")) ? el("span", {}, "Write in the bridge: ", el("b", { text: F.bridge.text })) : "Click the bridge."), ring: () => (isSel("join", refOf("b")) ? words() : blk("b")), typed: () => join().text,
-        done: () => plain(join().text).split(" ").length >= 4, then: around, own: () => (readyFor("b") ? null : "It's yours, so it has no picture yet."), me: () => { sb.edit(() => { join().text = F.bridge.text; }); sb.select("join", refOf("b")); } },
-      { id: "over", part: 9, need: [], say: () => "That's a film. Write something else in the bridge, then press Render this bridge.", ring: () => (join() && isSel("join", refOf("b")) ? $("#insp .takes button.go") : null), done: () => false },
+      { id: "end", part: 5, need: ["music", "s3"], say: () => "Pull its bar to the end of the film.", from: () => { const u = music()[0]; return u ? $(`#lanes .bar[data-use="${u.id}"]`) : null; }, end: true, to: () => blk("s3"), done: () => has("music", "s3"), then: stretch("s1", "s3"), me: () => cover("music", "s1", "s3") },
+      { id: "over", part: 5, need: [], say: () => (join() && isSel("join", refOf("b")) ? "Write something else in it, then press Render this bridge." : "That's a film. Click the bridge to write your own."), ring: () => (join() ? isSel("join", refOf("b")) ? $("#insp .takes button.go") : blk("b") : null), done: () => false },
     ];
     const NAMES = { s1: "shot 1", s2: "shot 2", s3: "shot 3", b: "the bridge", who: `the card`, room: "the kitchen's card", music: "the music" };
     const missing = (m) => (m.need || []).find((x) => (/^s\d$/.test(x) ? !shot(x) : x === "b" ? !join() || join().kind !== "flow" : !card(x))) || null;
@@ -149,6 +149,11 @@
     function tick() {
       if (!on()) { stop(); return; }
       const m = M[S().at], gone = missing(m);
+      if (skip && (gone || m.part >= skip || m.id === "over")) skip = 0;
+      if (skip) {   // gone on to a later part: the moves up to it, one after another, with nothing played
+        if (m.done()) { mine = true; next(m); due = told = null; } else if (!doing && m.me) { doing = true; Promise.resolve(m.me()).catch(() => {}).then(() => { doing = false; }); }
+        paint(m, gone); return;
+      }
       if (m.typed && !gone) { const t = m.typed() || ""; if (t !== typedWas) { typedWas = t; typedAt = Date.now(); } }
       if (!gone && m.done()) {
         if (heldFor !== S().at) { heldFor = S().at; held = Date.now(); }
@@ -190,13 +195,13 @@
     // kept as a place on the screen, the page is redrawn after every change
     const fx = el("div", { id: "firstfx" }, ...["ring", "dot", "goal"].map((c) => el("i", { class: c, style: "display:none" }))); document.body.append(fx);
     const [ring, dot, goal] = fx.children;
-    const say = el("div", { class: "say" }), tile = el("div", { class: "tile", draggable: "true" }), count = el("span", { class: "dim sm" });
-    const me = el("button", { text: "Do it for me", onclick: () => { const m = M[S().at]; watch = null; if (asking) { const b = kindBtn(asking === "who" ? "person" : "place"); if (b) b.click(); return; } if (m.me && !mine) { mine = true; m.me(); clearTimeout(mineT); mineT = setTimeout(() => { mine = false; }, 3000); } } });
+    const say = el("div", { class: "say" }), tile = el("div", { class: "tile", draggable: "true" }), parts = el("div", { class: "parts" }, ...PARTS.map((t, i) => el("button", { text: t, title: "Go on to this: the moves before it are done for you", onclick: () => { skip = i + 1; watch = due = told = null; } })));
+    const me = el("button", { text: "Do it for me", onclick: () => { const m = M[S().at]; watch = null; if (asking) { const b = kindBtn("person"); if (b) b.click(); return; } if (m.me && !mine) { mine = true; m.me(); clearTimeout(mineT); mineT = setTimeout(() => { mine = false; }, 3000); } } });
     const again = el("button", { text: "Again", title: "Play that part again", onclick: () => { if (last) look(last[0] == null ? [0, last[1]] : last); } });
     const back = el("button", { class: "go", text: "Put it back", onclick: () => putBack() });
     const fresh = el("button", { text: "New film", onclick: async () => { await leave(false); await sb.newProject(); } }), fin = el("button", { class: "go", text: "Done", onclick: () => leave(false) });
     const out = el("button", { class: "ib", text: "✕", title: "Leave. The film is kept", onclick: () => leave(true) });
-    strip.append(tile, say, el("span", { class: "grow" }), count, back, again, me, fresh, fin, out);
+    strip.append(tile, say, el("span", { class: "grow" }), parts, back, again, me, fresh, fin, out);
     tile.ondragstart = (e) => { dragging = M[S().at].tile; e.dataTransfer.setData("text/h3first", dragging); e.dataTransfer.effectAllowed = "copy"; };
     tile.ondragend = () => { dragging = null; light(null); };
     let lit = null; const light = (b) => { if (lit && lit !== b) lit.classList.remove("over"); lit = b; if (b) b.classList.add("over"); };
@@ -209,13 +214,13 @@
 
     const show = (e, yes) => { e.style.display = yes ? "" : "none"; };
     function paint(m, gone) {
-      const w = watch || due, text = gone ? `This step needs ${gone === "who" ? F.who.says + "'s card" : NAMES[gone]}.` : told ? told.text : w && !asking ? "Watch." : m.say(), key = [S().at, typeof text === "string" ? text : text.textContent, !!gone, !!w, !!last, asking].join("|");
-      show(strip, true);
+      const w = watch || due || skip, text = gone ? `This step needs ${gone === "who" ? F.who.says + "'s card" : NAMES[gone]}.` : told ? told.text : skip ? "One moment." : w && !asking ? "Watch." : m.say(), key = [S().at, typeof text === "string" ? text : text.textContent, !!gone, !!w, !!last, asking].join("|");
+      show(strip, true); $("#app").classList.add("first");
       if (key !== painted) {
         painted = key; say.textContent = ""; say.append(text);
         const t = !gone && !asking && !w && !told ? m.tile : null; show(tile, !!t && !card(t));
         if (t && tile.dataset.role !== t) { tile.dataset.role = t; tile.textContent = ""; tile.append(t === "music" ? el("span", { text: "♪" }) : el("img", { src: "/h3royale/first/" + F[t].file, draggable: "false" })); }
-        count.textContent = m.id === "over" ? "" : `${m.part} of 9`;
+        [...parts.children].forEach((b, i) => { b.className = m.id === "over" || i + 1 < m.part ? "past" : i + 1 === m.part ? "now" : ""; b.disabled = m.id === "over" || i + 1 <= m.part; });
         strip.dataset.move = m.id; show(back, !!gone); show(me, !gone && !!m.me && (!w || !!asking)); show(again, !!last && !gone); show(fresh, m.id === "over"); show(fin, m.id === "over"); show(out, m.id !== "over");
       }
       point(gone || w || told ? {} : m);
@@ -236,7 +241,7 @@
         const css = `left:${x0}px;top:${y0}px;--dx:${Math.round(x1 - x0)}px;--dy:${Math.round(y1 - y0)}px`; if (dot.dataset.css !== css) { dot.dataset.css = css; dot.setAttribute("style", css); }
       }
     }
-    function stop() { clearInterval(timer); timer = 0; painted = seen = ""; show(strip, false); for (const e of fx.children) show(e, false); }
+    function stop() { clearInterval(timer); timer = 0; painted = seen = ""; skip = 0; doing = false; show(strip, false); $("#app").classList.remove("first"); for (const e of fx.children) show(e, false); }
     let film = null;
     function drawn() {   // after every drawing of the page: the strip is there for this film or it isn't
       if (!on()) { if (timer) stop(); film = null; return; }

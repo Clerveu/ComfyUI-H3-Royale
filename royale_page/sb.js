@@ -6058,7 +6058,7 @@ void main() {
     const pick = (v) => { closeDialog(); setTools(v); };
     const opt = (v, name, what) => el("button", { onclick: () => pick(v) }, el("b", { text: name }), el("span", { class: "dim", text: what }));
     const tour = first && first.offered();
-    dialog(tour ? el("button", { class: "go tourpick", onclick: () => { pick("basic"); first.start(); } }, el("b", { text: "Make a first film, step by step" }), el("span", { text: "About five minutes. The film is yours." })) : null,
+    dialog(tour ? el("button", { class: "go tourpick", onclick: () => { pick("basic"); first.start(); } }, el("b", { text: "Make a first film, step by step" }), el("span", { text: "About five minutes" })) : null,
       el("div", { class: "dhead" + (tour ? " or" : "") }, el("h2", { text: tour ? "Or pick a toolset and start" : "Pick a toolset" })),
       el("div", { class: "toolpick" }, opt("basic", "Basic", "What every film needs"), opt("full", "Full", "Every control")));
   }
