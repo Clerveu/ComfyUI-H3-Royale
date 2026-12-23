@@ -286,18 +286,21 @@
       const asked = await askCards(pics);
       if (asked) for (const c of await picCards(asked)) { last = c.id; made.push(c.id); }
     } else if (pics.length) {
-      const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(!basic() ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
-      const kind = await new Promise((done) => {
-        const end = (k) => { closeDialog(); done(k); };
-        dialog(el("h2", { text: "Make a card from this picture" }),
-          el("div", { class: "dim sm", text: pics[0].name }),
-          el("div", { class: "row", style: "margin-top:12px;gap:6px;flex-wrap:wrap" }, ...kinds.map(([k, t]) => el("button", { text: t, onclick: () => end(k) }))),
-          el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: () => end(null) })));
-      });
+      const kind = await askKind(pics[0].name);
       if (kind) for (const c of await picCards([{ files: pics, kind, name: null }])) { last = c.id; made.push(c.id); }
     }
     if (put) for (const id of made) await put(id);
     if (last && !put) { if (binTab() !== "film") { lay.binTab = "film"; keepLay(); } edit(() => { sel = { type: "card", ids: [last] }; }); }
+  }
+  function askKind(name) {   // one picture: what it is. -> its card's kind, or null
+    const kinds = [["person", "A character"], ["place", "A place"], ["thing", "A thing"], ...(!basic() ? [["picture", "A picture H3 sees, and you say what for"]] : [])];
+    return new Promise((done) => {
+      const end = (k) => { closeDialog(); done(k); };
+      dialog(el("h2", { text: "Make a card from this picture" }),
+        el("div", { class: "dim sm", text: name }),
+        el("div", { class: "row", style: "margin-top:12px;gap:6px;flex-wrap:wrap" }, ...kinds.map(([k, t]) => el("button", { text: t, "data-kind": k, onclick: () => end(k) }))),
+        el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: () => end(null) })));
+    });
   }
   // several pictures at once: a card each, or one from all of them, each with its kind and its name.
   // only: the kind, where it is already settled (a step of the wizard). -> [{files, kind, name}], or null
@@ -1014,11 +1017,12 @@
 
   // ---------------------------------------------------------------- what each block would be sent, and whether it is rendered
   let planTimer = 0, planSeq = 0, planSaid = false;
-  function replan() { clearTimeout(planTimer); planTimer = setTimeout(replanNow, 250); }
+  let planWait = false;   // a change whose plan isn't back yet
+  function replan() { planWait = true; clearTimeout(planTimer); planTimer = setTimeout(replanNow, 250); }
   async function replanNow() {
     clearTimeout(planTimer);
     const seq = ++planSeq, C = compile({ marks: true });
-    if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); drawStates(); return; }
+    if (!C.refs.length) { plan = { pieces: [], refs: [], notes: [], error: null }; sigs = new Map(); planWait = false; drawStates(); return; }
     let r;
     try { r = await post("/h3royale/sb/plan", { storyboard: C.storyboard, prompt: C.prompt, pictures: C.pics.length, tracks: C.tracks, sounds: C.sounds.length, seed: 1, checks: checks(), refmods: C.mods }); }
     catch (e) { r = { error: "couldn't ask what each clip is sent: " + e.message }; }
@@ -1072,6 +1076,8 @@
       for (const [ref, o] of old) for (const t of P.takes[ref] || []) if (t.sig === o && o !== sigs.get(ref) && !(t.snap && t.snap.trim)) { t.sig = sigs.get(ref); moved = true; }   // a trimmed one's clip is cut short: it is made again, from the cache
       if (moved) save();
     }
+    planWait = false;
+    if (first && first.planned()) { drawTimeline(); drawViewer(); if (sel.type === "shot" || sel.type === "join") { const a = document.activeElement; if (!a || !a.closest("#insp")) drawInspector(); } }
     drawStates();
   }
   // more on a block than H3 takes, said with what the page shows (the storyboard's own words for it tell someone
@@ -1239,7 +1245,7 @@
   function say(text, bad) { if (roll && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
 
   // ---------------------------------------------------------------- drawing
-  function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; }
+  function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; if (first) first.drawn(); }
   function drawStates() {
     for (const b of document.querySelectorAll(".blk[data-ref]")) {
       const st = stateOf(b.dataset.ref), dot = $(".dot", b);
@@ -2443,6 +2449,7 @@
       if (cut || !room) last.join.kind = "cut";
       for (const u of on) u.b = u.b === loopEnd ? jref(sh) : sref(sh);
       for (const u of over) P.uses.push(Object.assign(JSON.parse(JSON.stringify(u)), { id: uid(), a: sref(sh), b: sref(sh) }));
+      if (first) first.added(sh, last);
       sel = { type: "shot", ids: [sref(sh)] };
     });
     toMarker();
@@ -4252,7 +4259,8 @@ void main() {
   a = clamp(a, 0.0, 1.0) * ga; b = clamp(b, 0.0, 1.0) * gb;
   gl_FragColor = vec4(mix(a, b, w), 1.0);
 }`;
-  const takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`, revURL = (f) => `/h3royale/sb/rev/${P.id}/${f}`;
+  // a ready take, one that comes with the first film (first.js), is a file of the pack's: "first/1a.mp4"
+  const takeURL = (f) => (f.startsWith("first/") ? "/h3royale/" + f : `/h3royale/sb/take/${P.id}/${f}`), revURL = (f) => `/h3royale/sb/rev/${P.id}/${f}`;
   const looksOn = (ref) => onAtRef(ref).filter((c) => c.kind === "look" && (colourWords(c) || lutOn(c))).map(tintOf);
   // a block as the player plays it: where it starts in the film as shown, how long, which clip and which of its frames
   const pxOf = (url) => url.replace("/h3royale/sb/take/", "/h3royale/sb/proxy/").replace(/^\/h3royale\/sb\/rev\/(.*)$/, "/h3royale/sb/proxy/$1?rev=1");
@@ -4262,8 +4270,10 @@ void main() {
     const N = t ? (t.snap && t.snap.on) || rawOn(b) : rawOn(b), rev = shot && !!b.rev;
     return { ref, b, shot, at, out: onScreen(b), d: alone ? 0 : disOf(b), file, url: file ? (rev ? revURL(file) : takeURL(file)) : null,
              a, k, sp: spd(b), rev, f1, f2, core: shot ? coreLen(b) : k, N, base: rev ? N - a - k : a, tints: looksOn(ref).slice(0, 4),
-             fade: fadeOf(b), gain: gainOf(b), state: stateOf(ref), label: shot ? `shot ${P.shots.indexOf(shotOf(ref)) + 1}` : `bridge after shot ${P.shots.indexOf(shotOf(ref)) + 1}` };
+             fade: fadeOf(b), gain: gainOf(b), ready: !!(t && t.first), quiet: !!(t && t.first) && onAtRef(ref).uses.some((u) => howOf(u) === "copy" && (cardOf(u.card) || {}).kind === "sound"),
+             pics: file ? [] : picsOn(ref), state: stateOf(ref), label: shot ? `shot ${P.shots.indexOf(shotOf(ref)) + 1}` : `bridge after shot ${P.shots.indexOf(shotOf(ref)) + 1}` };
   }
+  const picsOn = (ref) => { const cs = onAtRef(ref); return cs.filter((c) => (isSubject(c) || c.kind === "picture") && !heardOnly(cs, c)).map(thumbURL).filter(Boolean).slice(0, 5); };   // who and what is on a block, by their pictures
   function filmProgram() {
     const at = screenAt(), out = [];
     P.shots.forEach((s, i) => { out.push(segOf(sref(s), at.get(sref(s)), false)); if (hasJoin(i) && s.join.kind === "flow") out.push(segOf(jref(s), at.get(jref(s)), false)); });
@@ -4342,7 +4352,7 @@ void main() {
         if (v.paused) v.play().catch(() => {});
       } else { if (!v.paused) v.pause(); seekTo(p, (clipFrame(g, J) + 0.5) / FPS); }
       if (p.gain && ctx) {
-        let gn = moving && !g.rev ? g.gain * fadeAudio(g, j) : 0;
+        let gn = moving && !g.rev && !g.quiet ? g.gain * fadeAudio(g, j) : 0;
         const nx = segs.find((x) => x.d && x.at > g.at && j + g.at >= x.at && j + g.at < x.at + x.d);   // the shot dissolving in over this one
         if (nx) gn *= 1 - Math.min(1, (g.at + j - nx.at) / nx.d);
         if (g.d && j < g.d) gn *= Math.min(1, j / g.d);
@@ -4350,18 +4360,23 @@ void main() {
       }
     }
     const fadeAudio = (g, j) => { const [fi, fo] = g.fade; return Math.max(0, Math.min(1, fi ? j / fi : 1, fo ? (g.out - j) / fo : 1)); };
-    function placeholder(g) {   // a block with no take yet: its words on grey, in its place in the film
+    const phImg = new Map();   // a card's picture for a block with no take yet: its address -> the picture, once it has loaded
+    const phLoaded = (g) => g.pics.map((u) => { if (!phImg.has(u)) { const i = new Image(); i.src = u; phImg.set(u, i); } const i = phImg.get(u); return i.complete && i.naturalWidth ? i : null; }).filter(Boolean);
+    function placeholder(g, pics) {   // a block with no take yet: its cards' pictures and its words on grey, in its place in the film
       const ar = filmShape() || 16 / 9, W = 640, H = Math.round(W / ar), k = Math.max(1, Math.sqrt(1 / ar));   // the film's shape; a tall one is shown small, so larger letters
       const c = el("canvas", { width: W, height: H }), x = c.getContext("2d");
       x.fillStyle = "#202226"; x.fillRect(0, 0, W, H); x.fillStyle = "#9aa"; x.font = 22 * k + "px sans-serif"; x.textAlign = "center";
-      x.fillText(`${g.label} · not rendered yet`, W / 2, H / 2 - 10 * k, W - 20); x.font = 16 * k + "px sans-serif";
-      x.fillText((g.b.text || "").slice(0, 70), W / 2, H / 2 + 25 * k, W - 20);
+      const s = pics.length ? Math.min(H * 0.38, (W - 40) / pics.length - 12) : 0, y = H / 2 - (s ? s / 2 + 34 * k : 10 * k);   // the pictures in a row, as squares, between the two lines
+      x.fillText(`${g.label} · not rendered yet`, W / 2, y, W - 20); x.font = 16 * k + "px sans-serif";
+      pics.forEach((im, i) => { const q = Math.min(im.naturalWidth, im.naturalHeight), px = W / 2 + (i - pics.length / 2) * (s + 12) + 6;
+        x.drawImage(im, (im.naturalWidth - q) / 2, (im.naturalHeight - q) / 4, q, q, px, y + 18 * k, s, s); });
+      x.fillText((g.b.text || "").slice(0, 70), W / 2, s ? y + 18 * k + s + 30 * k : H / 2 + 25 * k, W - 20);
       return c;
     }
     function bind(unit, p, g) {
       gl.activeTexture(unit === 0 ? gl.TEXTURE0 : gl.TEXTURE1);
       if (!g) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
-      if (!g.url) { const k = g.label + "|" + (g.b.text || "") + "|" + filmShape(); if (!phs.has(k)) { const t = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, placeholder(g)); phs.set(k, t); } gl.bindTexture(gl.TEXTURE_2D, phs.get(k)); return; }
+      if (!g.url) { const pics = phLoaded(g), k = g.label + "|" + (g.b.text || "") + "|" + filmShape() + "|" + pics.map((i) => i.src).join("|"); if (!phs.has(k)) { const t = texOf(); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, placeholder(g, pics)); phs.set(k, t); } gl.bindTexture(gl.TEXTURE_2D, phs.get(k)); return; }
       if (!p) { gl.bindTexture(gl.TEXTURE_2D, black); return; }
       gl.bindTexture(gl.TEXTURE_2D, p.tex);   // still finding a frame: its last one stays
       if (p.ready && p.v.readyState >= 2 && !p.v.seeking) { gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, p.v); p.hasTex = true; }
@@ -4434,17 +4449,25 @@ void main() {
       if (ui.bar) { ui.bar.max = Math.max(range[0], range[1] - 1); ui.bar.min = range[0]; if (!ui.bar.dragging) ui.bar.value = F; ui.time.textContent = `${secs(F - range[0])} / ${secs(range[1] - range[0])}`; ui.play.textContent = playing ? "❚❚" : "▶"; }
       playhead(F);
     }
-    // a music video's song, heard where the film has nothing rendered yet: played from the song as read in the
-    // browser, in step with the marker
-    let bedSrc = null, bedAt = 0, bedT = 0;
+    // a recording on the film (a song that is the sound, or music under the scene at its level), heard where nothing is
+    // rendered yet and over a ready take: played as read in the browser, in step with the marker
+    let bedSrc = null, bedGain = null, bedAt = 0, bedT = 0, bedOf = "";
     const bedOff = () => { if (bedSrc) { try { bedSrc.stop(); } catch (e) { /* already over */ } bedSrc = null; } };
+    function bedFor(g, f) {   // -> {file, buffer, t: seconds into it, gain}, or null
+      const us = onAtRef(g.ref).uses.filter((u) => { const c = cardOf(u.card); return c && c.kind === "sound" && c.file && ["copy", "under"].includes(howOf(u)); });
+      const u = us.find((x) => howOf(x) === "copy") || us[0]; if (!u) return null;
+      const c = cardOf(u.card), an = anNow(c), at = startsAt(); if (!an) return null;
+      const t = (+c.t0 || 0) + (at.get(g.ref) + (f - g.at) - at.get(u.a)) / FPS;
+      return t < 0 || t >= Math.min(an.buffer.duration, +c.t1 || Infinity) ? null : { file: c.file, buffer: an.buffer, t, gain: howOf(u) === "copy" ? 1 : Math.pow(10, (u.db == null ? -8 : +u.db) / 20) };
+    }
     function bed(on, f, act) {
-      const g = on && ctx && act.length && !act.some((x) => x.url) ? act[0] : null, M = g ? songMap() : null, an = M ? songAn.get(M.c.file) : null;
-      const ra = an ? startsAt().get(g.ref) : null, t = ra == null ? null : M.T(ra + (f - g.at));
-      if (t == null || t < 0 || t >= an.buffer.duration || ra < M.f0 || ra >= M.end) { bedOff(); return; }
-      if (bedSrc && Math.abs(bedAt + (ctx.currentTime - bedT) - t) < 0.12) return;
+      const M = on && ctx && act.length && act.every((x) => !x.url || x.ready) ? bedFor(act[0], f) : null;
+      if (!M) { bedOff(); return; }
+      if (bedGain) bedGain.gain.setTargetAtTime(M.gain, ctx.currentTime, 0.02);
+      if (bedSrc && bedOf === M.file && Math.abs(bedAt + (ctx.currentTime - bedT) - M.t) < 0.12) return;
       bedOff();
-      bedSrc = ctx.createBufferSource(); bedSrc.buffer = an.buffer; bedSrc.connect(master); bedSrc.start(0, t); bedAt = t; bedT = ctx.currentTime;
+      if (!bedGain) { bedGain = ctx.createGain(); bedGain.connect(master); bedGain.gain.value = M.gain; }
+      bedSrc = ctx.createBufferSource(); bedSrc.buffer = M.buffer; bedSrc.connect(bedGain); bedSrc.start(0, M.t); bedAt = M.t; bedT = ctx.currentTime; bedOf = M.file;
     }
     function stop() { cancelAnimationFrame(raf); raf = 0; for (const p of pool) p.v.pause(); bedOff(); playing = false; playhead(null); }
     function play() { sound(); if (now() >= range[1] - 1) fNow = range[0]; f0 = fNow; t0 = performance.now(); playing = true; }
@@ -4477,7 +4500,7 @@ void main() {
         if (!raf) raf = requestAnimationFrame(frame);
       },
       toggle() { if (!box || !box.isConnected) return false; playing ? pause() : play(); return true; },
-      level: setLevel,
+      level: setLevel, playing: () => playing,
       play() { play(); }, pause() { if (playing) pause(); }, seek, scrubbing(on) { scrub = !!on; }, frameNow: () => Math.floor(now()), range: () => range.slice(),
       // the frame on screen at its full size, as a png: what the shader draws, at the clip's own size
       async grab() {
@@ -4513,7 +4536,7 @@ void main() {
     const g = P && blockAt(prog, F); if (!g) return "";
     if (!g.url) return `${g.label} · not rendered yet`;
     const fs = finState(g.ref);
-    return g.label + (g.state === "busy" ? " · Rendering. This is the take from before." : g.state !== "ok" ? " · This take is from before your changes." :
+    return g.label + (g.state === "busy" ? " · Rendering. This is the take from before." : g.state !== "ok" ? (g.ready && !(first && first.on()) ? " · Came with the first film. Not rendered here yet." : " · This take is from before your changes.") :
       fs === "fin" ? " · Finished" : fs === "stale" ? " · Needs finishing again: this is its draft." : "");
   }
   function drawViewer() {
@@ -4617,7 +4640,7 @@ void main() {
   // Finish: every block's picked take upscaled; Finish this take: one block's (and what its run brings along). Only
   // takes that are rendered as they stand: finishing never makes a draft
   const unfinished = () => plan.refs.filter((r) => !finOf(r));
-  const canFinish = (refs) => !job && !plan.error && refs.length > 0 && refs.every((r) => stateOf(r) === "ok");
+  const canFinish = (refs) => !job && !plan.error && refs.length > 0 && refs.every((r) => stateOf(r) === "ok" && !picked(r).first);
   function finishAll() { if (canFinish(plan.refs) && unfinished().length) render(null, null, { finish: true }); }
   function finishOne(ref) { if (canFinish(scopeOf(ref)) && !finOf(ref)) render(ref, null, { finish: true }); }
   // the film as shown, for Export: put together by the engine from the cache when what was last put together is out
@@ -4625,7 +4648,7 @@ void main() {
   async function filmFile() {
     await replanNow();
     if (plan.error) { say(plan.error, true); return null; }
-    if (plan.refs.some((r) => stateOf(r) !== "ok")) { say("Render what needs it first.", true); return null; }
+    if (plan.refs.some((r) => stateOf(r) !== "ok" || picked(r).first)) { say("Render what needs it first.", true); return null; }
     const fin = plan.refs.filter((r) => finOf(r)), how = { film: true, up: fin.length > 0, drafts: fin.length ? new Set(plan.refs.filter((r) => !finOf(r))) : null };
     const C = compile({ drafts: how.drafts }), key = filmKey(C, Object.assign(runSettings(P.name || "Storyboard", ""), { upscale_pass: how.up }));
     if (P.film && P.film.key === key) return P.film;
@@ -4757,7 +4780,7 @@ void main() {
       sn = sn || j.snaps.get(ref) || {};
       const r = await post("/h3royale/sb/keep", { project: P.id, name: `${ref.replace(":", "_")}_${uid()}`, run: m[1], file: tk.file, start: p.start + (sn.skip || 0), frames: Math.min(p.frames, sn.on || p.frames), cache: p.cache || [] });
       const t = Object.assign({ id: uid(), file: r.file, sig, at: Date.now(), snap: sn, run: m[1] }, extra || {});
-      takesOf(ref).push(t); return t;
+      P.takes[ref] = [...takesOf(ref).filter((x) => !x.first), t]; return t;   // a ready take gives way to one made here
     };
     if (j.cmp) {   // one take of the block per arm, labelled with its values; the blocks beside it as an ordinary render keeps them
       const c = j.cmp, gone = [];
@@ -4808,7 +4831,7 @@ void main() {
     for (const p of take.pieces || []) {
       const ref = j.refs[j.names.indexOf(p.name)], b = ref && blockOf(ref), sig = j.sigs.get(ref);
       if (!b) continue;
-      const have = takesOf(ref).find((t) => t.sig === sig);
+      const have = takesOf(ref).find((t) => t.sig === sig && !t.first);
       if (have) { P.picks[ref] = have.id; continue; }
       try {
         P.picks[ref] = (await keep(ref, take, p, sig)).id; made++;
@@ -5420,8 +5443,8 @@ void main() {
     let pat = "{film}"; try { pat = (await getJSON("/h3royale/settings")).settings.export_name || pat; } catch (e) { /* the film's name */ }
     const name = exportName(pat), blocks = [], missing = [], takes = [];
     P.shots.forEach((sh, i) => { blocks.push([sref(sh), `shot ${i + 1}`]); if (hasJoin(i) && sh.join.kind === "flow") blocks.push([jref(sh), `bridge ${i + 1}-${i + 2 > P.shots.length ? 1 : i + 2}`]); });
-    blocks.forEach(([ref, nm], k) => { const t = picked(ref), as = `${String(k + 1).padStart(2, "0")} ${nm}`; if (t) takes.push({ file: clipOf(ref), as, dl: `${name} - ${as}` }); else missing.push(nm); });
-    const ready = !plan.error && plan.refs.length && plan.refs.every((r) => stateOf(r) === "ok");
+    blocks.forEach(([ref, nm], k) => { const t = picked(ref), as = `${String(k + 1).padStart(2, "0")} ${nm}`; if (t && !t.first) takes.push({ file: clipOf(ref), as, dl: `${name} - ${as}` }); else missing.push(nm); });
+    const ready = !plan.error && plan.refs.length && plan.refs.every((r) => stateOf(r) === "ok" && !picked(r).first);
     // the film as seen: put together first when it is out of date (from the cache: nothing renders)
     const film = ready ? [{ get file() { return P.film && P.film.file; }, as: name, dl: name, film: true }] : [];
     const ensure = async (list) => { if (list.some((f) => f.film)) { closeDialog(); if (!(await filmFile())) return false; } return true; };
@@ -5705,7 +5728,7 @@ void main() {
     if (!r.ok) return [];
     const ids = (await r.json()).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
     const mv = (p) => !!p.mv || (p.uses || []).some((u) => u.use === "copy" && (p.cards || []).some((c) => c.id === u.card && c.kind === "sound" && c.file));
-    const all = await Promise.all(ids.map((id) => getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`).then((p) => ({ id, name: p.name || "Untitled film", edited: p.edited || 0, shots: (p.shots || []).length, mv: mv(p) }), () => null)));
+    const all = await Promise.all(ids.map((id) => getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`).then((p) => ({ id, name: p.name || "Untitled film", edited: p.edited || 0, shots: (p.shots || []).length, mv: mv(p), first: !!p.first && !p.first.off }), () => null)));
     return all.filter(Boolean).sort((a, b) => b.edited - a.edited);
   }
   async function openProject(id) {
@@ -5762,7 +5785,8 @@ void main() {
         projectsDialog();
       })));
     dialog(dlgHead("Films"), rows,
-      dlgFoot(basic() ? null : [el("span", { class: "dim sm", text: "starting from" }), from],
+      dlgFoot([first && first.offered() ? el("button", { text: "First film, step by step", title: "Make a small film with the page showing you how", onclick: () => { closeDialog(); first.start(); } }) : null,
+        ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
         el("button", { text: "New music video", title: "A film with a song: pick the song and be taken through the rest", onclick: async () => { await newProject(); P.mv = true; P.name = "Untitled music video"; theSong(); save(); closeDialog(); draw(); songWizard(0); } }),
         el("button", { class: "go", text: "New film", onclick: async () => { await newProject(); closeDialog(); } })));
   }
@@ -6033,7 +6057,9 @@ void main() {
   function askTools() {
     const pick = (v) => { closeDialog(); setTools(v); };
     const opt = (v, name, what) => el("button", { onclick: () => pick(v) }, el("b", { text: name }), el("span", { class: "dim", text: what }));
-    dialog(el("div", { class: "dhead" }, el("h2", { text: "Pick a toolset" })),
+    const tour = first && first.offered();
+    dialog(tour ? el("button", { class: "go tourpick", onclick: () => { pick("basic"); first.start(); } }, el("b", { text: "Make a first film, step by step" }), el("span", { text: "About five minutes. The film is yours." })) : null,
+      el("div", { class: "dhead" + (tour ? " or" : "") }, el("h2", { text: tour ? "Or pick a toolset and start" : "Pick a toolset" })),
       el("div", { class: "toolpick" }, opt("basic", "Basic", "What every film needs"), opt("full", "Full", "Every control")));
   }
   for (const b of document.querySelectorAll("#tools button")) b.onclick = () => setTools(b.dataset.tools);
@@ -6168,7 +6194,11 @@ void main() {
   });
   window.addEventListener("beforeunload", () => { saveNow(); noteView(true); });
 
+  // the first film, step by step (first.js): what it needs of this page
+  const first = window.H3First ? window.H3First({ el, $, edit, save, draw, select, say, ask, addUse, askKind, closeDialog, upload, probe, picCards, quotes, onAtRef, sref, jref, cardOf, picked, takesOf, player, screenAt, onScreen, rawOn, posMap, uid,
+    openProject, listProjects, newProject, newShot, newJoin, replan, blockAtX, tlX, applyLay, keepLay, lay, derive, readyURL: takeURL, sigOf: (r) => sigs.get(r), waiting: () => planWait, P: () => P, sel: () => sel, L: () => lastL, dragging: () => !!(dragCard || dragLib), busy: () => !!job }) : null;
   (async () => {
+    if (first) await first.load;
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
     await H3P.ready;   // the person's settings, kept in Comfy
     if (H3P.has("sb.tools")) lay.tools = pref["sb.tools"]; else if (lay.tools) H3P.keep("sb.tools", lay.tools);   // picked in this browser before Comfy kept it

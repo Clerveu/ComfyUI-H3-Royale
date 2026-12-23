@@ -2,6 +2,7 @@
 
   GET  /h3royale                      the page (royale_page/index.html, read from disk on every request)
   GET  /h3royale/page/<file>          the page's own .js and .css files
+  GET  /h3royale/first/<file>         the storyboard page's first film, step by step: its words, ready takes and pictures
   GET  /h3royale/musicvideo            the music video page (royale_page/musicvideo.html): a song, its lyrics and
                                       a timeline of shots, written out as a storyboard for the Royale node
   GET  /h3royale/storyboard           the storyboard page (royale_page/storyboard.html): a film as shots, joins and
@@ -76,6 +77,7 @@ FILE = re.compile(r"^[A-Za-z0-9_.-]+\.(json|mp4|png|jpg)$")
 SB_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 SB_FILE = re.compile(r"^[A-Za-z0-9_-]{1,80}\.mp4$")
 PAGE_FILE = re.compile(r"^[a-z0-9_.-]+\.(js|css)$")
+FIRST_FILE = re.compile(r"^[a-z0-9_]+\.(json|mp4|png|jpg|mp3|wav)$")
 BOOT = time.time()
 CACHES = ("pieces", "read", "masks", "places")   # read: what pieces' words and references were read as, under the pieces' limit
 
@@ -368,7 +370,7 @@ def _fail(msg, status=400):
     return _json({"error": msg}, status)
 
 
-_TYPES = {".mp4": "video/mp4", ".png": "image/png", ".jpg": "image/jpeg", ".json": "application/json"}
+_TYPES = {".mp4": "video/mp4", ".png": "image/png", ".jpg": "image/jpeg", ".json": "application/json", ".mp3": "audio/mpeg", ".wav": "audio/wav"}
 
 
 async def _send_file(request, path, extra=None):
@@ -929,6 +931,14 @@ def register(routes):
         if not PAGE_FILE.match(name) or not os.path.isfile(os.path.join(PAGE_DIR, name)):
             raise web.HTTPNotFound()
         return await static(name, "text/css" if name.endswith(".css") else "application/javascript")(request)
+
+    @routes.get("/h3royale/first/{file}")
+    async def first_file(request):   # the storyboard page's first film: its steps, its ready takes and its pictures
+        name = request.match_info["file"]
+        path = os.path.join(PAGE_DIR, "first", name)
+        if not FIRST_FILE.match(name) or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return await _send_file(request, path, {"Cache-Control": "no-cache"})
 
     @routes.get("/h3royale/howto")
     async def howto(request):
