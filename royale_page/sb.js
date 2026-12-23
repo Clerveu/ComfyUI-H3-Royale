@@ -5504,7 +5504,7 @@ void main() {
       ta, C.prompt ? fld("The prompt every shot's words go into", sc) : null, C.prompt ? el("div", { class: "fs-acts" }, keep) : null,
       dlgFoot(el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("button", { class: "go", text: "Open this text", onclick: () => openText(ta.value, C.storyboard) })));
   }
-  const OWN_WORDS = /\s*(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
+  const OWN_WORDS = /\s*(?:\{[\w.]+\}'s lips remain completely closed\.|\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
   const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/\{([\w.]+)\.narrator\}/gi, "{$1}").replace(/ in an off-screen voiceover:/g, " in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
     .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
   // a block's own settings as the storyboard reads them, in the page's shape: a LoRA's strength in loras, its
@@ -5538,6 +5538,11 @@ void main() {
   const modFrom = (c, ch) => { const x = (c.refmod || {})[ch]; if (!x) return null; const m = modLib.find((o) => o.name.toLowerCase() === String(x.name).toLowerCase() && (ch === "look" ? o.look : o.voice));
     return x.asked === false && !m ? null : Object.assign({ name: m ? m.name : x.name }, +x.weight === 1 ? {} : { w: +x.weight }); };
   // shown: the text as the window opened it. A card it didn't list stays: leaving it out again says nothing
+  function namedNowhere() {   // cards named on shots they have no bar on, said once for the film
+    const n = new Map();
+    for (const s of P.shots) { const on = onAtRef(sref(s)); for (const c of namedAway(s, withCtx(on.filter((x) => on.uses.some((u) => u.card === x.id)), on.uses))) n.set(c.name, (n.get(c.name) || 0) + 1); }
+    return n.size ? `Named on shots they aren't on: ${[...n].map(([k, v]) => `${k} (${v})`).join(", ")}.` : "";
+  }
   async function openText(text, shown) {
     let r;
     await readMods();
@@ -5659,7 +5664,7 @@ void main() {
       P.parts = Object.assign(Object.fromEntries(Object.entries(P.parts || {}).filter(([k]) => k.startsWith("say:"))), (r.parts || {})[""] || {});
     });
     closeDialog();
-    const told = [moved ? `${moved} length${moved > 1 ? "s" : ""} moved to the nearest H3 can make.` : "", (r.notes || [])[0]].filter(Boolean).join(" ");
+    const told = [moved ? `${moved} length${moved > 1 ? "s" : ""} moved to the nearest H3 can make.` : "", namedNowhere(), (r.notes || [])[0]].filter(Boolean).join(" ");
     if (told) say(told);
   }
 
