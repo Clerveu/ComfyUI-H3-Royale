@@ -1138,11 +1138,13 @@ def _remember(S, V, prog):
             if p.get("pre_" + k) and p.get(k + "_at") and p.get(k + "_t0"):
                 w = "pre_" + p["wait_" + k]
                 add(w, max(0.05, p[k + "_at"] - p[k + "_t0"] - s) / p["pre_" + k] * V[w])
+    # a tiny take (64x64, for its sound) is all fixed part: it says nothing of how long a picture takes to decode and write
+    big = P and _size_units(S, sum(p["frames"] for p in P) / len(P), prog.get("upscale")) >= 0.1
     for k in ("read", "dec", "ease"):
         s, u = sum(p[k + "_s"] for p in P if p.get(k + "_s") and p.get("u_" + k)), sum(p["u_" + k] for p in P if p.get(k + "_s") and p.get("u_" + k))
-        if u:
+        if u and (k == "read" or big):
             add(k, s / u * V[k])
-    if prog.get("fin_s") and prog.get("u_fin"):
+    if prog.get("fin_s") and prog.get("u_fin") and big:
         add("fin", prog["fin_s"] / prog["u_fin"] * V["fin"])
     # Written beside it and swapped in, so a Comfy stopped mid-write leaves the old file, not an empty one.
     tmp = _timing_file() + ".tmp"
