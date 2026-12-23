@@ -87,7 +87,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
        is: a woman in a red coat
        keep: her appearance and clothing
        voice: audio 3, hoarse       (a sample of her voice, and anything to say about it)
-       heard: female narrator voice (what she is called where she is only heard; without it, her is: line)
+       heard: female narrator voice, hoarse and slow (what she is called where she is only heard; without it, her is: line)
      person zara.soaked: image 5
        is: zara, drenched, hair flat
      place pier: image 4
@@ -1287,7 +1287,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         heard_as = None
         if not m and k and c.get("heard") and c.get("narrates", True):   # on screen, heard as narration: the sample is the narrator voice's
             m = re.search(rf"(?i)(?<!\w){re.escape(c['heard'])} \(S(\d+)\)", text)
-            heard_as = m and c["heard"].lower()
+            heard_as = m and c["heard"][0].lower() + c["heard"][1:]
         if not m:
             continue
         tag = c.get("mod_voice") or f"<Audio {c['voice']}>"
@@ -1632,17 +1632,18 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     pieces, solo = [], None
     for i, p in enumerate(raw):
         where = p["where"]
+        mine_cards = []
         tells = set()   # who narrates in it while on screen: {zara.narrator} (S1), sent as her heard: line
 
         def as_narrator(m):
-            c = cards.get(m.group(1).lower())
+            name = m.group(1).lower()
+            c = next((x for x in mine_cards if x["name"].split(".")[0] == name), cards.get(name))   # as they are here: a variant's own voice
             if c is None or c["kind"] != "person":
                 return m.group(0)
-            tells.add(m.group(1).lower())
+            tells.add(name)
             h = c.get("heard") or "narrator voice"
             return h[0].upper() + h[1:]
         narrated = lambda t: re.sub(r"(?i)\{([a-z]\w*)\.narrator\}(?=\s*\(S\d+\))", as_narrator, t or "")
-        p = dict(p, text=narrated(p["text"]))
         for n in p["add"]:
             if n in loaded:
                 have.add(n)
@@ -1660,6 +1661,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             else:
                 cards_on = [o for o in cards_on if o != name and not o.startswith(name + ".")]
         mine_cards = [dict(c, offscreen=True) if c["name"] in voice_on else c for c in active_cards(cards, cards_on)]
+        p = dict(p, text=narrated(p["text"]))
         if copying is not None and any(k == "audio" and n == copying[0] and not on for k, n, on in p.get("refs") or ()):
             copying = None   # -audio N stops a copied sound from this piece on
         if p.get("copy") is not None:

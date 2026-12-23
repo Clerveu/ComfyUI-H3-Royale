@@ -522,6 +522,7 @@
   const pron = (p) => PRON[p.pron] || PRON.she;
   // what a person's voice is, as typed on their card (a variant's own note first)
   const voiceOf = (cards, p) => oneLine(((cards.find((c) => c.of === p.id && oneLine(c.voiceNote)) || p).voiceNote) || "").replace(/[.,;]+$/, "");
+  const asLike = (t) => oneLine(t).replace(/[.,;]+$/, "").replace(/^(?:An?|The)(?= )/, (x) => x.toLowerCase());   // as it goes on a narrator's name: "..., a hoarse voice"
   // what someone is while their voice is heard and they aren't speaking on screen (the owner, 12-16)
   const narrator = (p) => ({ she: "Female narrator voice", he: "Male narrator voice" })[p.pron || "she"] || "Narrator voice";
   // The words ahead of someone who narrates: what only introduces them ("A warm woman", "We hear the", "A calm woman's") goes,
@@ -793,7 +794,9 @@
       modLine(lookMod(c), "look");
       if (c.kind === "person" && !voice) modLine(voiceMod(c), "voice");
       // only heard somewhere: named as a narrator's voice there, never by their looks (the owner, 12-16; from a report that it worked)
-      if (c.kind === "person" && !c.of) head.push(`  heard: ${narrator(c).toLowerCase()}`);
+      // and what is typed of their voice after it: H3's guide names someone unseen by a stable voice description, then (S1)
+      const how = c.kind === "person" ? asLike(c.voiceNote) : "";
+      if (c.kind === "person" && (!c.of || how)) head.push(`  heard: ${narrator(baseOf(c)).toLowerCase()}${how ? ", " + how : ""}`);
     }
     for (const e of entries) {
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
@@ -5538,6 +5541,10 @@ void main() {
   const modFrom = (c, ch) => { const x = (c.refmod || {})[ch]; if (!x) return null; const m = modLib.find((o) => o.name.toLowerCase() === String(x.name).toLowerCase() && (ch === "look" ? o.look : o.voice));
     return x.asked === false && !m ? null : Object.assign({ name: m ? m.name : x.name }, +x.weight === 1 ? {} : { w: +x.weight }); };
   // shown: the text as the window opened it. A card it didn't list stays: leaving it out again says nothing
+  const heardNote = (c, was) => {   // what a voice is like, from the text's heard: line; as the card has it, where they say the same
+    const n = (/^(?:(?:fe)?male )?narrator voice, (.+)$/i.exec(oneLine(c.heard)) || [])[1] || "", had = oneLine(was && was.voiceNote);
+    return asLike(had) === n ? had : n;
+  };
   function namedNowhere() {   // cards named on shots they have no bar on, said once for the film
     const n = new Map();
     for (const s of P.shots) { const on = onAtRef(sref(s)); for (const c of namedAway(s, withCtx(on.filter((x) => on.uses.some((u) => u.card === x.id)), on.uses))) n.set(c.name, (n.get(c.name) || 0) + 1); }
@@ -5583,7 +5590,7 @@ void main() {
         const same = was && was.kind === c.kind, { level, col, bw, lut, mod, vmod, ...had } = same ? was : {};
         const card = { ...had, id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.kind === "picture" ? (c.desc || "").replace(/^<Picture> is /, "") : c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
                        clips: was ? was.clips || [] : [], move: c.move || "", pron: was ? was.pron : undefined,
-                       voice: was ? was.voice || null : null, voiceNote: c.voice_note || (was && was.voiceNote) || "", lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
+                       voice: was ? was.voice || null : null, voiceNote: c.voice_note || heardNote(c, was) || (was && was.voiceNote) || "", lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
         if (modFrom(c, "look")) card.mod = modFrom(c, "look");
         if (c.kind === "person" && modFrom(c, "voice")) card.vmod = modFrom(c, "voice");
         // never written, so never taken away: a RefMod the text had no line for, a level that goes unsaid
