@@ -148,7 +148,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    A person, place or thing can come from a loader video, beside pictures or instead: person data: video 1. A keep
    line may open with another of H3's levels: keep: partially_preserved - only his boots.
    voice zara on a line: she is heard from there on and not seen. No subject and no pictures; {zara} (S1) in the
-   words is sent as her heard: line, or her description without one. zara again: she is seen.
+   words is sent as her heard: line, or her description without one. zara again: she is seen. Seen and narrating:
+   {zara.narrator} (S1) says in an off-screen voiceover: <d>...</d>, sent as her heard: line, her sample its voice.
    Under a sound, song, video or picture card, is: and keep: may be written more than once, {names} in them are the
    cards' tags, and: job: audio reuse (what {task} adds for it), summary: (a sentence after {task}), soundscape: (in
    place of the soundscape while it is on). "is: +zara Her movement comes from <Video>." goes on the end of zara's
@@ -1284,8 +1285,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         me = f"<Subject {k}>" if k else phrase(c, True, False)
         m = re.search(rf"{'' if k else '(?i)'}{re.escape(me)} \(S(\d+)\)", text)
         heard_as = None
-        if not m and k and c.get("heard"):   # on screen, heard as narration: the sample is the narrator voice's
-            m = re.search(rf"(?i){re.escape(c['heard'])} \(S(\d+)\)", text)
+        if not m and k and c.get("heard") and c.get("narrates", True):   # on screen, heard as narration: the sample is the narrator voice's
+            m = re.search(rf"(?i)(?<!\w){re.escape(c['heard'])} \(S(\d+)\)", text)
             heard_as = m and c["heard"].lower()
         if not m:
             continue
@@ -1631,6 +1632,17 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     pieces, solo = [], None
     for i, p in enumerate(raw):
         where = p["where"]
+        tells = set()   # who narrates in it while on screen: {zara.narrator} (S1), sent as her heard: line
+
+        def as_narrator(m):
+            c = cards.get(m.group(1).lower())
+            if c is None or c["kind"] != "person":
+                return m.group(0)
+            tells.add(m.group(1).lower())
+            h = c.get("heard") or "narrator voice"
+            return h[0].upper() + h[1:]
+        narrated = lambda t: re.sub(r"(?i)\{([a-z]\w*)\.narrator\}(?=\s*\(S\d+\))", as_narrator, t or "")
+        p = dict(p, text=narrated(p["text"]))
         for n in p["add"]:
             if n in loaded:
                 have.add(n)
@@ -1661,10 +1673,10 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         raw_words = (prompt or "") + "\n" + (p["text"] or beat or "")
         for k, c in enumerate(mine_cards):
             if c["kind"] == "person" and not whole and ((c["voice"] is not None and 1 <= c["voice"] <= there["audio"]) or c["refmod"].get("voice")):
-                said_as = rf"\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}" + (f"|{re.escape(c['heard'])}" if c.get("heard") else "")   # or as their narrator voice
+                said_as = rf"\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}" + (rf"|(?<!\w){re.escape(c['heard'])}" if c.get("heard") and (not tells or c["name"].split(".")[0] in tells) else "")   # or as their narrator voice
                 m = re.search(rf"(?:{said_as})\s*\(S\d+\)", raw_words, re.I)
                 if m and "<d>" in raw_words[m.end():]:
-                    mine_cards[k] = dict(c, speaks=True)
+                    mine_cards[k] = dict(c, speaks=True, narrates=not tells or c["name"].split(".")[0] in tells)
         voices = {c["voice"] for c in mine_cards if c.get("speaks") and c["voice"] is not None and 1 <= c["voice"] <= there["audio"]}
         # the RefMods this piece is handed, from the cards on it: a look where the card is seen, a voice where they
         # speak and have no sample. One RefMod's look used by two cards is handed over once
@@ -1815,7 +1827,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         my_parts = {k: v for k, v in dict(sb["parts"].get("", {}), **sb["parts"].get(where, {})).items() if not k.startswith("say:")}   # say: the page's own, put in where it writes them
         marked, info = None, {}
         if view or my_parts:
-            beats = ([still_words(page_marked[i] or beat, i == 0)] if page_marked and page_marked[i] != p["text"] else []) + [c_args[1]]
+            shown = narrated(page_marked[i]) if page_marked else None
+            beats = ([still_words(shown or beat, i == 0)] if page_marked and shown != p["text"] else []) + [c_args[1]]
             for b_ in beats:
                 m0 = compose(c_args[0], b_, *c_args[2:], [], marks=True, info=info, **c_kw)
                 if strip_marks(m0) == said_plain:

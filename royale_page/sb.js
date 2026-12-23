@@ -460,9 +460,14 @@
     }
     return out;
   }
-  function nameRx(cards) {
-    const names = [...new Set(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
+  function nameRx(cards) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
+    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
     return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
+  }
+  // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
+  function namedAway(b, here) {
+    const text = quotes(b, here).reduceRight((t, q) => t.slice(0, q.a) + " " + t.slice(q.z), b.text || ""), on = new Set(here.map(baseOf));
+    return P.cards.filter((c) => !c.of && c.name && (isSubject(c) || c.kind === "picture") && !on.has(c) && new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, "i").test(text));
   }
   // A block's words as they are sent: a person's or place's name becomes its tag, and speech becomes H3's own form,
   // "<Subject 1> (S1) says, <d>[English] Hi.</d>", the speakers numbered in the order they first speak in the block.
@@ -477,6 +482,29 @@
   const voiceOf = (cards, p) => oneLine(((cards.find((c) => c.of === p.id && oneLine(c.voiceNote)) || p).voiceNote) || "").replace(/[.,;]+$/, "");
   // what someone is while their voice is heard and they aren't speaking on screen (the owner, 12-16)
   const narrator = (p) => ({ she: "Female narrator voice", he: "Male narrator voice" })[p.pron || "she"] || "Narrator voice";
+  // The words ahead of someone who narrates: what only introduces them ("A warm woman", "We hear the", "A calm woman's") goes,
+  // a clause of its own ("The rain stops and") stays. -> where the introduction starts in t. act: t is what they do ahead of
+  // the line ("turns to the window and her voice"), where only what follows a comma or an "and" can be one
+  const JOINS = "[,;:]|\\b(?:and|as|while|then|but|when)\\b", JOINED = new RegExp(`^([\\s\\S]*(?:${JOINS}))?\\s*([\\s\\S]*)$`, "i"), LOOSE = new RegExp(`(?:\\s|${JOINS})+$`, "i");
+  const NOUN = /^(?:the|an?|his|her|their|our|my|this|that|its|one)\b/i, WHEN = /\b(?:night|morning|afternoon|evening|day|dawn|dusk|noon|midnight|week|month|year|hour|minute|moment|later)s?\b/i;
+  const introduces = (t, act) => {   // no verb, nothing about where or when: only who
+    if (!t) return true;
+    if (/^(?:we|you|i)\s+(?:(?:can|only)\s+)*hear\b/i.test(t)) return true;
+    const w = t.split(/\s+/).filter((x) => !/^(?:this|his|its|always|perhaps|sometimes)$/i.test(x));
+    if (/[{<]/.test(t) || WHEN.test(t) || w.some((x) => /[^s'’]s$/i.test(x) || /^(?:is|are|was|were|has|have|had|in|on|at|to|by|over|under|into|from|with|through|across|behind|inside|outside|near|after|before)$/i.test(x))) return false;
+    return NOUN.test(t) ? w.length <= 7 : !act && w.length <= 3 && !w.some((x) => /ing$/i.test(x));
+  };
+  function introAt(t, act) {
+    let end = t.length;
+    for (;;) {
+      const m = JOINED.exec(t.slice(0, end)), last = m[2].trim();
+      if ((act && m[1] == null) || !introduces(last, act)) return end;
+      end = (m[1] || "").length;
+      if (!end || !last || NOUN.test(last)) return end;   // its beginning is found: what is ahead of it is its own
+      end = m[1].replace(LOOSE, "").length;   // "a warm and gentle": the rest of it is further back
+      if (!introduces(m[1].slice(0, end).trim(), act)) return m[1].length;
+    }
+  }
   // Where a part of what a block is sent came from, as the engine marks it (storyboard.mk): only in the words sent to be
   // planned, for the window that shows what a block is sent; never in a run's
   const mk = (pid, t) => (t ? "\ue000" + [...pid].map((c) => String.fromCharCode(0xE100 + c.charCodeAt(0))).join("") + "\ue001" + t + "\ue002" : t);
@@ -526,15 +554,29 @@
         if (i >= 0) { const e = i + me.length; if (!/^ \(S\d+\)/.test(sent.slice(e))) sent = sent.slice(0, e) + sk + sent.slice(e); }
         else if (/\b(she|he|they)\b/i.test(sent)) sent = sent.replace(/\b(she|he|they)\b/i, me + sk);
         else if (!sent.trim()) sent += me + sk + " says";
+        else if (q.vo && lastOf(SAY, sent) >= 0) { const v = lastOf(SAY, sent); sent = sent.slice(0, v) + me + sk + " " + sent.slice(v); }   // "a calm woman's voiceover says"
         else if (q.vo || q.sing) sent = sent.trimEnd() + " " + me + sk;
         if (q.vo || q.sing) {   // H3's own phrase for a voiceover; the music videos' for a sung line
-          const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : SAY, rest);
-          const pre = (v >= 0 ? rest.slice(0, v) : rest).replace(/,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, "").replace(/[,:\s]+$/, "");
-          const at0 = e - (me + sk).length, head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(/\b(?:(?:in|as)\s+)?(?:an?\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?\s*/i, "");
+          const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : SAY, q.sing ? rest : rest.replace(/\bin\s+(?:(?:an?|his|her|their)\s+)?(?:(?!and\b)[\w-]+\s+){0,2}?(?:whisper|murmur|shout|sigh|laugh|scream|growl|chant)\b/gi, (x) => "_".repeat(x.length)));   // "in a low whisper" is how, not the verb
+          const VO = /,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+|(?:his|her|their)\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, at0 = e - (me + sk).length;
+          let pre = (v >= 0 ? rest.slice(0, v) : rest).replace(VO, "").replace(/[,:\s]+$/, ""), head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(new RegExp(VO.source + "\\s*", "i"), (m0, i) => (i ? " " : ""));
+          let how = "";   // how they say it: "calmly" ahead of the verb, "in a whisper" after it
+          if (q.vo) {
+            const verb = v >= 0 && /^sa(?:ys?|id)\b/i.exec(rest.slice(v)), after = verb ? rest.slice(v + verb[0].length).replace(VO, "").replace(/^[,:\s]+|[,:\s]+$/g, "") : "";
+            if (after) how = " " + after;
+            pre = pre.replace(/^['’]s\b(?:\s+[\w-]+){0,4}$/, "");   // "zara's calm voice"
+            pre = pre.slice(0, introAt(pre, true)).trimEnd();
+            if (/^[,\s]*\w+ly$/i.test(pre)) { how = " " + pre.replace(/^[,\s]+/, "") + " says" + how; pre = ""; } else how = " says" + how;
+          }
+          const from = pre.replace(/^[,;:\s]+/, "") ? head.length : Math.max(/^\s*/.exec(head)[0].length, introAt(head));   // someone who does something as well is part of the picture, and so are the words ahead of them
           if (q.vo && !heardOnly(cards, q.who)) {   // on screen, heard as narration: no "she says"; her closed lips are a sentence of their own after the line
-            const act = pre.replace(/^[,;:\s]+|[,;:\s]*(?:\band\b)?\s*$/gi, "").trim(), h = (act ? head + me + " " + act : head).replace(/[,;:\s]*(?:\band\b)?\s*$/i, "").trim();   // what they do in the same sentence stays
-            sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + narrator(q.who) + sk + " says in an off-screen voiceover:";
-          } else sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : " says in an off-screen voiceover:");
+            const act = pre.replace(/^[,;:\s]+/, "").replace(LOOSE, ""), soft = /^\s*(\w+ly),?\s*$/i.exec(head.slice(0, from));   // "Softly, zara says"
+            let h = (act ? head + me + " " + act : head.slice(0, from)).replace(LOOSE, "").trim();   // what they do in the same sentence stays
+            if (soft && !act && !/^(?:finally|suddenly|early)$/i.test(soft[1])) how = " " + soft[1].toLowerCase() + how;
+            if (!act && (soft || /^(?:meanwhile|then|next|now|so|later|again|still|over (?:this|that|it|the (?:shot|scene|image|picture|top)s?)|(?:from )?off-? ?screen)$/i.test(h))) h = "";
+            sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + `{${q.who.name}.narrator}` + sk + how + " in an off-screen voiceover:";
+          } else if (q.vo) sent = head.slice(0, from).replace(/([^\s])$/, "$1 ") + me + sk + pre + how + " in an off-screen voiceover:";
+          else sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : "");
         }
         // their voice, at their first line in the block, straight after the verb: "says in a hoarse voice," (H3's guide)
         const note = !q.vo && !q.sing && !voiced.has(q.who) && voiceOf(cards, q.who);
@@ -2725,7 +2767,6 @@
   // Returns the box, that list, and the cards on the block as chips; the list and the chips follow the words as typed
   function wordsBox(b, cards, attrs) {
     const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" }), chips = el("div", { class: "chips" });
-    const onIt = cards;
     const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
     const bars = withCtx(cards.filter((c) => cards.uses.some((u) => u.card === c.id)), cards.uses);   // as typed: who speaks from away changes
     const paint = () => {
@@ -2746,13 +2787,18 @@
       }
       if (lost.length) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => c.name).join(", ")}`,
         title: lost.length > 1 ? "H3 isn't told which part they play. Write their names where you mean them." : "H3 isn't told which part it plays. Write its name where you mean it." }));
+      for (const c of namedAway(b, bars)) {   // a card's name alone doesn't put it on the shot
+        const sh = P.shots.find((s) => s === b || s.join === b), flow = sh !== b, spoken = cards.heard.has(c.id);
+        list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is named here but isn't on this ${flow ? "bridge" : "shot"}${spoken ? `, so ${{ he: "he's", they: "they're" }[c.pron] || "she's"} heard, not seen` : ""}` }),
+          el("button", { text: "Add", title: `Put ${c.name} on this ${flow ? "bridge" : "shot"}`, onclick: () => (flow ? addUseAt(c.id, jref(sh)) : addUse(c.id, [sh.id])) })));
+      }
       for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "note warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
-      for (const c of onIt) {
+      for (const c of bars) {
         const u = info.unnamed.find((x) => x === baseOf(c));
         chips.append(chip(c, !u ? {} : u.kind === "place" ? { tip: "Not named in your words, so H3 is told the scene is set there." }
           : { warn: true, tip: `Your words don't say “${u.name}”, so H3 isn't told which part it plays. Write “${u.name}” where you mean it.` }));
       }
-      if (!onIt.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left." }));
+      if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left." }));
     };
     const typed = ta.oninput; ta.oninput = () => { typed(); paint(); };
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
@@ -3005,7 +3051,7 @@
       const cardsHere = onAtRef(ref);
       const svb = el("button", { class: lay.sentView ? "on" : "", text: "What it is sent", title: `What H3 gets for this ${isShot ? "shot" : "bridge"}, part by part`, onclick: () => { lay.sentView = !lay.sentView; keepLay(); drawInspector(); } });
       const [words, said, chips] = wordsBox(b, cardsHere, {
-        placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nA card's name means that card. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
+        placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nDrag a card onto the shot, then use its name here. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
         live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } });
       box.append(fld(isShot ? "What happens" : "Across the bridge", words, { cls: "words", right: svb,
         tip: "Coloured = understood: a card's name, a spoken line. Words in quotation marks after “says” are spoken; after a spoken line the page adds “She stops talking.” where only one person speaks. If no one should talk, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }), said);
@@ -3163,7 +3209,8 @@
     } else {   // a character, a place, a thing: what it is, its pictures, what to keep of them, how it is used, its voice
       const has = !!((c.pics || []).length || (c.clips || []).length || c.mod);
       box.append(cf({ person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind],
-        textBox("is", { person: "Describe them: a woman in a red coat", place: "Describe the place: a wooden pier at dusk", thing: "Describe it: a black electric guitar with white tribal graphics" }[c.kind]),
+        textBox("is", (parent ? { person: "Describe them as they are now, in full: the woman in the red coat, drenched, hair flat", place: "Describe the place as it is now, in full: the wooden pier at night, wet from the rain, its lamps lit", thing: "Describe it as it is now, in full: the black electric guitar with white tribal graphics, its strings snapped" }
+          : { person: "Describe them: a woman in a red coat", place: "Describe the place: a wooden pier at dusk", thing: "Describe it: a black electric guitar with white tribal graphics" })[c.kind]),
         { tip: "With a picture, “a woman” is sent as “the woman”: it means the one shown." }));
       const pk = () => pickFiles(c, "media"), cm = () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got));
       const tip = "Pictures, or a video they are in (say which one they are under it: “the man in the blue shirt”).";
@@ -5309,7 +5356,7 @@ void main() {
       dlgFoot(el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("button", { class: "go", text: "Open this text", onclick: () => openText(ta.value) })));
   }
   const OWN_WORDS = /\s*(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
-  const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/ says in an off-screen voiceover:/g, " says in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
+  const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/\{([\w.]+)\.narrator\}/gi, "{$1}").replace(/ in an off-screen voiceover:/g, " in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
     .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
   // a block's own settings as the storyboard reads them, in the page's shape: a LoRA's strength in loras, its
   // sides and blocks in lside, another file in its place (written as this one at 0, that one on) in lfile
