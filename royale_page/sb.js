@@ -505,9 +505,11 @@
     return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
   }
   // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
+  const nameIn = (c, flags) => new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, flags);
+  const unquoted = (b, here) => quotes(b, here).reduceRight((t, q) => t.slice(0, q.a) + " " + t.slice(q.z), b.text || "");
   function namedAway(b, here) {
-    const text = quotes(b, here).reduceRight((t, q) => t.slice(0, q.a) + " " + t.slice(q.z), b.text || ""), on = new Set(here.map(baseOf));
-    return P.cards.filter((c) => !c.of && c.name && (isSubject(c) || c.kind === "picture") && !on.has(c) && new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, "i").test(text));
+    const text = unquoted(b, here), on = new Set(here.map(baseOf));
+    return P.cards.filter((c) => !c.of && c.name && (isSubject(c) || c.kind === "picture") && !on.has(c) && nameIn(c, "i").test(text));
   }
   // A block's words as they are sent: a person's or place's name becomes its tag, and speech becomes H3's own form,
   // "<Subject 1> (S1) says, <d>[English] Hi.</d>", the speakers numbered in the order they first speak in the block.
@@ -599,7 +601,7 @@
         if (q.vo || q.sing) {   // H3's own phrase for a voiceover; the music videos' for a sung line
           const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : SAY, q.sing ? rest : rest.replace(/\bin\s+(?:(?:an?|his|her|their)\s+)?(?:(?!and\b)[\w-]+\s+){0,2}?(?:whisper|murmur|shout|sigh|laugh|scream|growl|chant)\b/gi, (x) => "_".repeat(x.length)));   // "in a low whisper" is how, not the verb
           const VO = /,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+|(?:his|her|their)\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, at0 = e - (me + sk).length;
-          let pre = (v >= 0 ? rest.slice(0, v) : rest).replace(VO, "").replace(/[,:\s]+$/, ""), head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(new RegExp(VO.source + "\\s*", "i"), (m0, i) => (i ? " " : ""));
+          let pre = (v >= 0 ? rest.slice(0, v) : rest).replace(VO, "").replace(/[,:\s]+$/, ""), head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(new RegExp(VO.source + "\\s*", "i"), (m0, i) => (i || /^\s/.test(m0) ? " " : ""));
           let how = "";   // how they say it: "calmly" ahead of the verb, "in a whisper" after it
           if (q.vo) {
             const verb = v >= 0 && /^sa(?:ys?|id)\b/i.exec(rest.slice(v)), after = verb ? rest.slice(v + verb[0].length).replace(VO, "").replace(/^[,:\s]+|[,:\s]+$/g, "") : "";
@@ -1551,7 +1553,7 @@
         b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over");
           const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
           const shots = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
-          if (file) return basic() ? filesToCards(files, (id) => addUse(id, shots)) : dropPic(e, file);
+          if (file) return basic() || files.length > 1 ? filesToCards(files, (id) => addUse(id, shots)) : dropPic(e, file);
           const media = files.find((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
           if (media) return fileOnShot(media, shots);
           const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (!id) return;
@@ -1575,7 +1577,7 @@
           b.ondragleave = () => b.classList.remove("over");
           b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over");
             const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
-            if (file) { if (basic()) filesToCards(files, (id) => addUseAt(id, it.ref)); else dropPic(e, file); return; }
+            if (file) { if (basic() || files.length > 1) filesToCards(files, (id) => addUseAt(id, it.ref)); else dropPic(e, file); return; }
             const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) { if (shy.has(id)) setShy(id, false); addUseAt(id, it.ref); } };
         }
       }
@@ -2893,6 +2895,8 @@
         list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is named here but isn't on this ${flow ? "bridge" : "shot"}${spoken ? `, so ${{ he: "he's", they: "they're" }[c.pron] || "she's"} heard, not seen` : ""}` }),
           el("button", { text: "Add", title: `Put ${c.name} on this ${flow ? "bridge" : "shot"}`, onclick: () => (flow ? addUseAt(c.id, jref(sh)) : addUse(c.id, [sh.id])) })));
       }
+      for (const c of bars) if (c.kind === "video" && c.name && nameIn(c, "i").test(unquoted(b, cards))) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is sent here as a plain word` }),
+        el("button", { text: "Mean the video", title: `Writes it as {${c.name}}`, onclick: () => edit(() => { b.text = b.text.replace(nameIn(c, "gi"), `{${c.name}}`); }) })));
       for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "note warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
       for (const c of bars) {
         const u = info.unnamed.find((x) => x === baseOf(c));
