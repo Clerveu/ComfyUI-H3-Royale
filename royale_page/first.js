@@ -11,7 +11,7 @@
   const FPS = 24;
   window.H3First = (sb) => {
     const { el, $ } = sb, P = () => sb.P(), S = () => P().first, strip = $("#first");
-    let F = null, timer = 0, watch = null, due = null, last = null, held = 0, heldFor = -1, painted = "", asking = null, dragging = null, wrong = false, told = null, typedAt = 0, typedWas = "", mine = false, mineT = 0, skip = 0, doing = false, began = Date.now();   // mine: "Do it for me" was pressed, so nothing is waited for
+    let F = null, timer = 0, watch = null, due = null, last = null, held = 0, heldFor = -1, painted = "", asking = null, dragging = null, wrong = false, told = null, typedAt = 0, typedWas = "", mine = false, mineT = 0, skip = 0, doing = false, passed = "", making = false, pressedAt = 0, began = Date.now();   // mine: "Do it for me" was pressed, so nothing is waited for
     const load = fetch("/h3royale/first/film.json", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null)).then((d) => { F = d; }).catch(() => {});
     const offered = () => !!F && (F.ready || new URLSearchParams(location.search).has("tutorial"));
     const on = () => !!(F && P() && S() && !S().off);
@@ -106,7 +106,7 @@
 
     // ---- the moves. say: what to do now; ring: what to press; from, to: what to drag and where; tile: the file it needs;
     // need: what has to be there; done; then: the stretch that plays once it is; own: said in place of playing, where there
-    // is no take of what they wrote; me: does it; wait: how long done has to hold (something being typed)
+    // is no take of what they wrote; me: does it; wait: how long done has to hold (something being typed); tell: only read, until Next
     const blk = (k) => { const r = refOf(k); return r ? $(`#track .blk[data-ref="${r}"]`) : null; };
     const barOn = (role, k) => { const r = refOf(k), u = r && useAt(role, r); return u ? $(`#lanes .bar[data-use="${u.id}"]:not(.tick)`) : null; };
     const inCards = (role) => { const c = card(role); return c ? $(`#bin .card[data-id="${c.id}"]`) : null; };
@@ -128,9 +128,11 @@
       { id: "add", part: 2, need: ["who", "room", "s2"], say: () => (shot("s3") ? `${F.who.says} isn't on it. Drag her card onto shot 3.` : "One woman. Now press + shot."), ring: () => (shot("s3") ? null : $("#add")), from: () => (shot("s3") ? inCards("who") : null), to: () => (shot("s3") ? blk("s3") : null),
         done: () => !!shot("s3") && has("who", "s3"), then: stretch("s3", "s3"), me: () => (shot("s3") ? sb.addUse(card("who").id, [S().ids.s3]) : $("#add").click()) },
       { id: "back", part: 2, need: ["s3"], say: () => "The kitchen came along. Pull its bar back to shot 2.", ...pull("room", "s3", "s2", true), done: () => !has("room", "s3"), then: stretch("b", "s3"), me: () => cover("room", "s1", "s2") },
+      { id: "empty", part: 2, tell: true, say: () => "For a shot with no cards, use + empty.", ring: () => $("#addbare"), done: () => passed === "empty" },
       { id: "words", part: 3, need: ["who", "s3", "b"], wait: 1600, say: () => (isSel("join", refOf("b")) ? el("span", {}, "Write in it how she gets there: ", el("b", { text: F.bridge.text })) : "The grey block is a bridge: it takes shot 2 into shot 3. Click it."), ring: () => (isSel("join", refOf("b")) ? words() : blk("b")), typed: () => join().text,
         done: () => plain(join().text).split(" ").length >= 4, then: around, own: () => (readyFor("b") ? null : "It's yours, so it has no picture yet."), me: () => { sb.edit(() => { join().text = F.bridge.text; }); sb.select("join", refOf("b")); } },
-      { id: "cut", part: 3, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "For a plain cut instead, press Cut." : "Click the bridge."), ring: () => (isSel("join", refOf("b")) ? press("Cut") : blk("b")), done: () => join().kind === "cut", then: around, me: () => { sb.edit(() => { join().kind = "cut"; }); sb.select("join", refOf("b")); } },
+      { id: "cut", part: 3, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "Now see it as a cut. Press Cut. Your sentence is kept." : "Click the bridge."), ring: () => (isSel("join", refOf("b")) ? press("Cut") : blk("b")), done: () => join().kind === "cut", then: around, me: () => { sb.edit(() => { join().kind = "cut"; }); sb.select("join", refOf("b")); } },
+      { id: "cuts", part: 3, tell: true, say: () => "Want cuts every time? Settings, New shots join with.", ring: () => $("#bSet"), done: () => passed === "cuts" },
       { id: "bridge", part: 3, need: ["s3"], say: () => (isSel("join", refOf("b")) ? "Press Bridge to put it back." : "Click the cut."), ring: () => (isSel("join", refOf("b")) ? press("Bridge") : blk("b")), done: () => join().kind === "flow", then: around, me: () => { sb.edit(() => { join().kind = "flow"; }); sb.select("join", refOf("b")); } },
       { id: "line", part: 4, need: ["who", "s1"], wait: 1100, say: () => { const t = shot("s1").text || ""; return !isSel("shot", refOf("s1")) ? "Now she talks. Click shot 1."
           : /\bsays?\b/i.test(t) && !/["“]/.test(t) && Date.now() - typedAt > 1500 ? el("span", {}, "Put what she says in quotes: ", el("b", { text: `"${F.line}"` })) : el("span", {}, "Add this to the words: ", el("b", { text: `${F.who.says} says, "${F.line}"` })); },
@@ -140,7 +142,8 @@
       { id: "under", part: 5, need: ["music"], say: () => (isSel("use", (music()[0] || {}).id) ? "Choose “music under the scene”." : "Only the music is heard. Click its yellow bar."), ring: () => (isSel("use", (music()[0] || {}).id) ? $("#insp .pr select") : music()[0] ? $(`#lanes .bar[data-use="${music()[0].id}"]`) : null),
         done: () => music().length > 0 && music().every((u) => u.use === "under"), then: stretch("s1", "s1"), me: () => sb.edit(() => { for (const u of music()) Object.assign(u, { use: "under", db: -8 }); }) },
       { id: "end", part: 5, need: ["music", "s3"], say: () => "Pull its bar to the end of the film.", from: () => { const u = music()[0]; return u ? $(`#lanes .bar[data-use="${u.id}"]`) : null; }, end: true, to: () => blk("s3"), done: () => has("music", "s3"), then: stretch("s1", "s3"), me: () => cover("music", "s1", "s3") },
-      { id: "over", part: 5, need: [], say: () => (join() && isSel("join", refOf("b")) ? "Write something else in it, then press Render this bridge." : "That's a film. Click the bridge to write your own."), ring: () => (join() ? isSel("join", refOf("b")) ? $("#insp .takes button.go") : blk("b") : null), done: () => false },
+      { id: "over", part: 5, need: [], say: () => (sb.busy() ? "Your bridge is being made." : Date.now() - pressedAt < 2500 ? "One moment." : S().pressed ? "That's everything. Press New film to start your own." : join() && isSel("join", refOf("b")) ? "Write something else in it, then press Render this bridge." : "That's a film. Click the bridge to write your own."),
+        ring: () => (sb.busy() || Date.now() - pressedAt < 2500 ? null : S().pressed ? fresh : join() ? isSel("join", refOf("b")) ? $("#insp .takes button.go") : blk("b") : null), done: () => false },
     ];
     const NAMES = { s1: "shot 1", s2: "shot 2", s3: "shot 3", b: "the bridge", who: `the card`, room: "the kitchen's card", music: "the music" };
     const missing = (m) => (m.need || []).find((x) => (/^s\d$/.test(x) ? !shot(x) : x === "b" ? !join() || join().kind !== "flow" : !card(x))) || null;
@@ -151,7 +154,7 @@
       const m = M[S().at], gone = missing(m);
       if (skip && (gone || m.part >= skip || m.id === "over")) skip = 0;
       if (skip) {   // gone on to a later part: the moves up to it, one after another, with nothing played
-        if (m.done()) { mine = true; next(m); due = told = null; } else if (!doing && m.me) { doing = true; Promise.resolve(m.me()).catch(() => {}).then(() => { doing = false; }); }
+        if (m.tell || m.done()) { mine = true; next(m); due = told = null; } else if (!doing && m.me) { doing = true; Promise.resolve(m.me()).catch(() => {}).then(() => { doing = false; }); }
         paint(m, gone); return;
       }
       if (m.typed && !gone) { const t = m.typed() || ""; if (t !== typedWas) { typedWas = t; typedAt = Date.now(); } }
@@ -159,6 +162,10 @@
         if (heldFor !== S().at) { heldFor = S().at; held = Date.now(); }
         if (mine || (Date.now() - held >= (m.wait || 0) && Date.now() - typedAt >= (m.wait || 0))) { next(m); return tick(); }
       } else heldFor = -1;
+      if (m.id === "over") {   // a render of theirs that lands is played
+        if (making && !sb.busy()) { const ref = join() && refOf("b"), t = ref && sb.picked(ref); if (t && !t.first) due = around; }
+        making = sb.busy();
+      }
       if (due && !sb.waiting()) { const d = due; due = null; const r = d(); if (r) look(r); }
       if (told && Date.now() > told.until) told = null;
       paint(m, gone);
@@ -198,10 +205,11 @@
     const say = el("div", { class: "say" }), tile = el("div", { class: "tile", draggable: "true" }), parts = el("div", { class: "parts" }, ...PARTS.map((t, i) => el("button", { text: t, title: "Go on to this: the moves before it are done for you", onclick: () => { skip = i + 1; watch = due = told = null; } })));
     const me = el("button", { text: "Do it for me", onclick: () => { const m = M[S().at]; watch = null; if (asking) { const b = kindBtn("person"); if (b) b.click(); return; } if (m.me && !mine) { mine = true; m.me(); clearTimeout(mineT); mineT = setTimeout(() => { mine = false; }, 3000); } } });
     const again = el("button", { text: "Again", title: "Play that part again", onclick: () => { if (last) look(last[0] == null ? [0, last[1]] : last); } });
+    const on1 = el("button", { class: "go", text: "Next", onclick: () => { passed = M[S().at].id; tick(); } });
     const back = el("button", { class: "go", text: "Put it back", onclick: () => putBack() });
     const fresh = el("button", { text: "New film", onclick: async () => { await leave(false); await sb.newProject(); } }), fin = el("button", { class: "go", text: "Done", onclick: () => leave(false) });
     const out = el("button", { class: "ib", text: "✕", title: "Leave. The film is kept", onclick: () => leave(true) });
-    strip.append(tile, say, el("span", { class: "grow" }), parts, back, again, me, fresh, fin, out);
+    strip.append(tile, say, el("span", { class: "grow" }), parts, back, on1, again, me, fresh, fin, out);
     tile.ondragstart = (e) => { dragging = M[S().at].tile; e.dataTransfer.setData("text/h3first", dragging); e.dataTransfer.effectAllowed = "copy"; };
     tile.ondragend = () => { dragging = null; light(null); };
     let lit = null; const light = (b) => { if (lit && lit !== b) lit.classList.remove("over"); lit = b; if (b) b.classList.add("over"); };
@@ -212,16 +220,18 @@
     document.addEventListener("dragover", (e) => { if (!dragging) return; e.preventDefault(); e.stopPropagation(); const s = under(e); light(s ? $(`#track .blk[data-ref="${sb.sref(s)}"]`) : null); }, true);
     document.addEventListener("drop", (e) => { if (!dragging) return; e.preventDefault(); e.stopPropagation(); const role = dragging, s = under(e), off = strip.contains(e.target); dragging = null; light(null); if (!off) bring(role, s ? [s.id] : null); }, true);
 
+    document.addEventListener("click", (e) => { if (on() && M[S().at].id === "over" && e.target.closest && e.target.closest("#insp .takes button.go, #bAll")) { S().pressed = true; pressedAt = Date.now(); sb.save(); } }, true);
+
     const show = (e, yes) => { e.style.display = yes ? "" : "none"; };
     function paint(m, gone) {
-      const w = watch || due || skip, text = gone ? `This step needs ${gone === "who" ? F.who.says + "'s card" : NAMES[gone]}.` : told ? told.text : skip ? "One moment." : w && !asking ? "Watch." : m.say(), key = [S().at, typeof text === "string" ? text : text.textContent, !!gone, !!w, !!last, asking].join("|");
+      const w = watch || due || skip, text = gone ? `This step needs ${gone === "who" ? F.who.says + "'s card" : NAMES[gone]}.` : told ? told.text : skip ? "One moment." : w && !asking ? "Watch." : m.say(), key = [S().at, typeof text === "string" ? text : text.textContent, !!gone, !!w, !!told, !!last, asking, sb.busy()].join("|");
       show(strip, true); $("#app").classList.add("first");
       if (key !== painted) {
         painted = key; say.textContent = ""; say.append(text);
         const t = !gone && !asking && !w && !told ? m.tile : null; show(tile, !!t && !card(t));
         if (t && tile.dataset.role !== t) { tile.dataset.role = t; tile.textContent = ""; tile.append(t === "music" ? el("span", { text: "♪" }) : el("img", { src: "/h3royale/first/" + F[t].file, draggable: "false" })); }
         [...parts.children].forEach((b, i) => { b.className = m.id === "over" || i + 1 < m.part ? "past" : i + 1 === m.part ? "now" : ""; b.disabled = m.id === "over" || i + 1 <= m.part; });
-        strip.dataset.move = m.id; show(back, !!gone); show(me, !gone && !!m.me && (!w || !!asking)); show(again, !!last && !gone); show(fresh, m.id === "over"); show(fin, m.id === "over"); show(out, m.id !== "over");
+        strip.dataset.move = m.id; show(back, !!gone); show(on1, !gone && !!m.tell && !w && !told); show(me, !gone && !!m.me && (!w || !!asking)); show(again, !!last && !gone); show(fresh, m.id === "over" && !sb.busy()); show(fin, m.id === "over"); fresh.classList.toggle("go", !!S().pressed); fin.classList.toggle("go", !S().pressed); show(out, m.id !== "over");
       }
       point(gone || w || told ? {} : m);
     }
