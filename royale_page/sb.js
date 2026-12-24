@@ -1502,30 +1502,25 @@
 
   // ---- a card goes on a shot as its name is typed in the words, and comes off as the name is deleted (the owner, 12-23).
   // What is in quotes is only talk, from the opening mark on. Names and bars stay two things: only typing and deleting a
-  // name moves a card, so one taken off by hand stays off though it is still named
-  const flowOf = (ref) => (ref[0] === "s" && flowAfter(shotOf(ref)) ? jref(shotOf(ref)) : null);
+  // name moves a card, so one taken off by hand stays off though it is still named. All of it is done to that block
+  // alone, never to the shots or bridges beside it (the owner)
   function usesOn(ref, id) { const pos = posMap(), at = pos.get(ref); return P.uses.filter((u) => u.card === id && pos.get(u.a) <= at && at <= pos.get(u.b)); }
   const barred = (ref) => { const all = onAtRef(ref); return withCtx(all.filter((c) => all.uses.some((u) => u.card === c.id)), all.uses); };   // the cards with a bar there
   const saysOf = ({ id, card, a, b, ...rest }) => JSON.parse(JSON.stringify(rest));   // what a bar says, besides whose it is and where
-  function rebar(us, off, put) {   // bars taken off these blocks, and one put on
+  function rebar(ref, us, put) {   // bars taken off a block, and one put on it
     const was = barsBefore();
-    for (const w of was) if (us.includes(w.u)) for (const r of off) w.cover.delete(r);
-    if (put) was.push({ u: { ...put.says, id: uid(), card: put.card, a: put.refs[0], b: put.refs[0] }, cover: new Set(put.refs), run: 0 });
+    for (const w of was) if (us.includes(w.u)) w.cover.delete(ref);
+    if (put) was.push({ u: { ...put.says, id: uid(), card: put.card, a: ref, b: ref }, cover: new Set([ref]), run: 0 });
     barsAfter(was);
   }
   const wentOff = new Map();   // block -> card -> the look of it that came off with its name, and what its bar said
-  function takeOff(c, ref) {   // off a block, and off the bridge a shot runs on into, unless that bridge's own words name it
-    const us = usesOn(ref, c.id); if (!us.length) return;
-    const base = baseOf(c), flow = flowOf(ref);
+  function takeOff(c, ref) {
+    const us = usesOn(ref, c.id), base = baseOf(c); if (!us.length) return;
     if (!wentOff.has(ref)) wentOff.set(ref, new Map());
     wentOff.get(ref).set(base.id, { card: c.id, says: saysOf(us[0]) });
-    const stays = flow && [...namesIn(blockOf(flow).text || "").out].some((n) => n.split(".")[0] === base.name);
-    rebar(us, [ref, stays ? null : flow]);
+    rebar(ref, us);
   }
-  function putOn(c, ref, says) {
-    const flow = flowOf(ref), taken = flow && barred(flow).some((x) => baseOf(x) === baseOf(c));
-    rebar([], [], { card: c.id, says: says || freshUse(c), refs: flow && !taken ? [ref, flow] : [ref] });
-  }
+  const putOn = (c, ref, says) => rebar(ref, [], { card: c.id, says: says || freshUse(c) });
   // which look of a card its name brings: the one that came off with it here, else the one it last had before this; or
   // always the card itself (Settings)
   function lookFor(base, ref) {
@@ -1541,9 +1536,8 @@
   }
   // the bar a card has on a block changed there only: another look of it, or heard and not seen
   function rebarHere(c, ref, to, says) {
-    const us = usesOn(ref, c.id), flow = flowOf(ref); if (!us.length) return;
-    const refs = flow && usesOn(flow, c.id).some((u) => us.includes(u)) ? [ref, flow] : [ref];
-    rebar(us, refs, { card: to.id, says: JSON.parse(JSON.stringify(Object.assign(saysOf(us[0]), says))), refs });
+    const us = usesOn(ref, c.id); if (!us.length) return;
+    rebar(ref, us, { card: to.id, says: JSON.parse(JSON.stringify(Object.assign(saysOf(us[0]), says))) });
   }
   function hearHere(c, ref, v) { const x = { card: c.id }; setHeard(x, v); guarded(() => rebarHere(c, ref, c, { voice: x.voice })); }
   function swapLook(c, ref, to) {   // the words go on meaning whom they meant
