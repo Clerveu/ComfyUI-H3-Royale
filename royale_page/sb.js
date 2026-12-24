@@ -494,11 +494,10 @@
   function quotes(b, cards) {   // every quoted stretch of a block's words: where, spoken or not, and by whom
     const text = b.text || "", ppl = people(cards), out = [], rx = /"([^"\n]+)"|“([^”\n]+)”/g;
     let m, prev = 0;
-    const al = aliases(text, cards), named = (t) => al.reduce((x, [rx_, to]) => x.replace(rx_, to), t);
     while ((m = rx.exec(text))) {
       const inner = (m[1] || m[2]).trim(), a = m.index, z = a + m[0].length, before = text.slice(prev, a);
-      const lead = named(before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1));
-      const after = named(text.slice(z, z + 40).split(/[.!?\n"“]/)[0]);
+      const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
+      const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
       const say = lastOf(SAY, lead), thing = lastOf(THING, lead.replace(/\boff-screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
       const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + p.name).join("")})\\b`, "i");
       const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) ? lead.length : -1);
@@ -518,23 +517,9 @@
     }
     return out;
   }
-  // A variant that is on answers to its own name too ("mendedpack" for backpack.mendedpack), where the words don't name
-  // the one it is a variant of: "zara is soaked" stays as it reads, and so does a word after "is" or "looks". 
-  // -> [[the variant's name as it is found, the name it stands for, the variant's name]]
-  const LINKED = "(?<!\\b(?:is|are|was|were|be|been|being|looks?|looked|gets?|got|getting|becomes?|feels?|seems?|very|so|all|completely|totally)\\s)";
-  function aliases(text, cards) {
-    const bare = (text || "").replace(/"[^"\n]+"|“[^”\n]+”/g, " "), out = [];
-    for (const v of cards) {
-      const base = v.of && baseOf(v);
-      if (!base || base === v || !isSubject(v) || !v.name || !base.name || P.cards.some((x) => !x.of && x.name === v.name) || nameIn(base, "i").test(bare)) continue;
-      out.push([new RegExp(`(?<![{\\w.<])${LINKED}${v.name}(?![\\w}>])`, "gi"), base.name, v.name]);
-    }
-    return out;
-  }
-  function nameRx(cards, al = []) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
-    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").map((c) => baseOf(c).name))].filter(Boolean);
-    const all = [...names, ...al.map(([, , v]) => LINKED + v)].sort((a, b) => b.replace(LINKED, "").length - a.replace(LINKED, "").length);
-    return all.length ? new RegExp(`(?<![{\\w.<])(${all.join("|")})(?![\\w}>])`, "gi") : null;
+  function nameRx(cards) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
+    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
+    return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
   }
   // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
   const nameIn = (c, flags) => new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, flags);
@@ -604,10 +589,9 @@
   }
   function sendable0(b, cards, info, marks, lead) {
     const own = partsOf(b), M = marks ? mk : (pid, t) => t, said = (pid, t) => M(pid, pid in own ? own[pid] : t);
-    const text = b.text || "", al = aliases(text, cards), rx = nameRx(cards, al), order = [], seen = new Set();
-    const meant = (n) => (al.find((a) => a[2] === n.toLowerCase()) || [0, n.toLowerCase()])[1];
+    const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
-    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(meant(n)); return `{${meant(n)}}`; }) : t);
+    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
     const qs = quotes(b, cards), spoke = new Set(), voiced = new Set();
     const many = new Set(qs.filter((q) => q.speech && !q.sing && q.who).map((q) => q.who)).size > 1;   // two or more people speak here
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
@@ -702,9 +686,8 @@
     return out.replace(/\{(look|music|task|summary|soundscape|beat)\}/gi, "$1");
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
-    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", al = aliases(text, cards), rx = nameRx(cards, al);
+    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
     const kind = new Map(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => [baseOf(c).name, c.kind])), hue = new Map(cards.filter((c) => colOf(c)).map((c) => [baseOf(c).name, colOf(c)]));
-    for (const [, to, v] of al) { kind.set(v, kind.get(to)); if (hue.has(to)) hue.set(v, hue.get(to)); }
     const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}"${hue.has(x.toLowerCase()) ? ` style="background:${hue.get(x.toLowerCase())}55"` : ""}>${esc(x)}</mark>` : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
@@ -2941,7 +2924,7 @@
       }
       const qs = quotes(b, cards), spoken = qs.filter((q) => q.speech && !q.sing);
       for (const p of [...new Set(spoken.filter((q) => q.vo && q.who && !heardOnly(cards, q.who)).map((q) => q.who))]) {
-        list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${p.name} is on screen in this ${b.kind ? "bridge" : "shot"}, mouth closed.` }),
+        list.append(el("div", { class: "row sm away" }, el("span", { class: "note", text: `${p.name} is on screen in this ${b.kind ? "bridge" : "shot"}, mouth closed.` }),
           el("button", { text: "A narrator: heard, not seen", title: "In the whole film", onclick: () => edit(() => {
             p.narrator = true; for (const u of bars.uses) if (u.voice === false && baseOf(cardOf(u.card) || {}) === p) delete u.voice; }) })));
       }
@@ -2961,6 +2944,14 @@
         list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is named here but isn't on this ${flow ? "bridge" : "shot"}${spoken ? `, so ${{ he: "he's", they: "they're" }[c.pron] || "she's"} heard, not seen` : ""}` }),
           el("button", { text: "Add", title: `Put ${c.name} on this ${flow ? "bridge" : "shot"}`, onclick: () => (flow ? addUseAt(c.id, jref(sh)) : addUse(c.id, [sh.id])) })));
       }
+      // a variant's own name means nothing to H3 where the words don't name its card: offered, never guessed ("night")
+      for (const v of bars) {
+        const base = v.of && baseOf(v), said_ = unquoted(b, cards);
+        if (!base || base === v || !v.name || !base.name || P.cards.some((x) => !x.of && x.name === v.name) || !nameIn(v, "i").test(said_) || nameIn(base, "i").test(said_)) continue;
+        list.append(el("div", { class: "row sm away" }, el("span", { class: v.kind === "place" ? "note" : "note warn", text: `${v.name} is sent here as a plain word` }),
+          el("button", { text: `Mean ${base.name}`, title: `Writes ${base.name} in its place`, onclick: () => edit(() => {   // what is in quotes stays as it is
+            b.text = b.text.split(/("[^"\n]+"|“[^”\n]+”)/).map((t, k) => (k % 2 ? t : t.replace(nameIn(v, "gi"), base.name))).join(""); }) })));
+      }
       for (const c of bars) if (c.kind === "video" && c.name && nameIn(c, "i").test(unquoted(b, cards))) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is sent here as a plain word` }),
         el("button", { text: "Mean the video", title: `Writes it as {${c.name}}`, onclick: () => edit(() => { b.text = b.text.replace(nameIn(c, "gi"), `{${c.name}}`); }) })));
       for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "note warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
@@ -2979,9 +2970,9 @@
   // who the words have humming, laughing and so on: someone named, or meant by "she", ahead of the sound
   const SOUNDS = /\b(?:hums?|humming|sings?|singing|laughs?|laughing|sighs?|sighing|cry|cries|crying|screams?|screaming)\b/i;
   function soundMakers(b, cards) {
-    const ppl = people(cards), al = aliases(b.text, cards), out = new Set();
-    for (const part_ of unquoted(b, cards).split(/[.!?;\n]+/)) {
-      const s = al.reduce((x, [rx, to]) => x.replace(rx, to), part_), m = SOUNDS.exec(s); if (!m) continue;
+    const ppl = people(cards), out = new Set();
+    for (const s of unquoted(b, cards).split(/[.!?;\n]+/)) {
+      const m = SOUNDS.exec(s); if (!m) continue;
       const ahead = s.slice(0, m.index), pr = /\b(she|he|they)\b/i.exec(ahead);
       let who = subjectIn(ppl, ahead);
       if (!who && pr) { const fit = ppl.filter((p) => (p.pron || "she") === pr[1].toLowerCase()); who = fit.length === 1 ? fit[0] : ppl.length === 1 ? ppl[0] : null; }
@@ -4951,10 +4942,11 @@ void main() {
   const SONG_IS = { copy: "The song is the sound of the shots it is on.", under: "The song is music under the scene: no one sings to it.",
                     ref: "The song is only something to sound like: it isn't heard as it is.", own: "The song is used in your own words." };
   const songHow = () => { const u = songBar(); return u ? SONG_IS[u.use] || "" : ""; };
-  // what a sound's or a video's bar is for, changed (inside an edit). A film's song stays its song when it stops being the sound
+  // what a sound's or a video's bar is for, changed (inside an edit). In a music video (made as one, or with lyrics) the
+  // song stays the song when it stops being the sound; a film a dropped tune made look like one goes back to a plain film
   function setUse(u, v) {
     const c = cardOf(u.card);
-    if (c && c.kind === "sound" && u.use === "copy" && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound")) { theSong().card = c.id; P.mv = true; }
+    if (c && c.kind === "sound" && u.use === "copy" && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound") && (P.mv || lyricLines().length)) { theSong().card = c.id; P.mv = true; }
     u.use = v;
     if (v === "under" && u.db == null) u.db = -8;
   }
