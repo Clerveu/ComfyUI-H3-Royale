@@ -360,7 +360,7 @@
   const newShot = () => ({ id: uid(), len: firstLen(), frames: firstLen(), text: "", seed: newSeed(), keystone: "film", join: newJoin() });
 
   function blank(settings) {
-    return { v: 2, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
+    return { v: 3, id: uid() + uid(), name: "Untitled film", edited: Date.now(), scene: "", settings: settings || {}, cards: [], uses: [], shots: [],
              takes: {}, picks: {}, film: null, zoom: 40, language: "English", about: "" };
   }
 
@@ -404,7 +404,7 @@
   function narratorCard(c) { if (!c || c.kind !== "person") return false; const base = c.of ? cardOf(c.of) || c : c; return !!base.narrator; }
   function heardUse(u) { return u.voice != null ? !!u.voice : narratorCard(cardOf(u.card)); }
   function setHeard(u, v) { if (v === narratorCard(cardOf(u.card))) delete u.voice; else u.voice = v; }
-  const heardOnly = (cards, c) => !!cards.heard && (cards.heard.has(c.id) || P.cards.some((v) => v.of === c.id && cards.heard.has(v.id)));
+  const heardOnly = (cards, c) => !!cards.heard && (cards.heard.has(c.id) || (!c.look && !cards.includes(c) && P.cards.some((v) => v.of === c.id && cards.heard.has(v.id))));
   // How H3 gets a file, from what its bar is for. sound: copy (the recording is the sound), under (mixed in afterwards),
   // roll (runs along as a reference), whole (handed over as it is). video: whole, or frames (carried on from)
   const howOf = (u) => { const c = cardOf(u.card) || {}; return isMod(c) ? "whole" : c.kind === "video" ? (u.use === "continue" ? "frames" : u.use === "guide" ? "guide" : u.use === "swap" || (u.use === "own" && u.how === "roll") ? "roll" : "whole")
@@ -477,14 +477,45 @@
   const THING = /\b(signs?|labels?|title|letters?|lettering|text|caption|banner|poster|placard|note|card|screen|tattoo|logo|headline|nickname|subtitle|graffiti)\b/i;
   const lastOf = (rx, t) => { let i = -1, x; const r = new RegExp(rx.source, "gi"); while ((x = r.exec(t))) i = x.index; return i; };
   const baseOf = (c) => (c.of ? cardOf(c.of) || c : c);
-  function people(cards) { const out = []; for (const c of cards) if (c.kind === "person" && !out.includes(baseOf(c))) out.push(baseOf(c)); return out; }
+  // One card can be on a block in several looks (itself, its variants), each a subject of its own there. kinOn: those
+  // of them that are on it. meantBy: the one a name in the words is ("zara" herself, or the first of her looks that is on;
+  // "zara.soaked" that one). nameHere: the name that means a card there
+  const kinOn = (cards, c) => cards.filter((x) => isSubject(x) && baseOf(x) === baseOf(c));
+  const nameHere = (cards, c) => (kinOn(cards, c).length > 1 ? cardName(c) : baseOf(c).name);
+  function meantBy(cards, name) {
+    const n = name.toLowerCase(), seen = cards.filter((c) => isSubject(c) || c.kind === "picture"), all = seen.filter((c) => baseOf(c).name === n.split(".")[0]);
+    return all.find((c) => cardName(c) === n) || all[0] || null;
+  }
+  const tagOf = (n) => n.replace(".", "__l__");   // "zara.soaked" while the words are worked on, where a full stop ends a sentence
+  // a variant that shares a block with another look of its card, as a person there: what it doesn't say is its card's
+  const lookAs = new WeakMap();
+  function lookOf(c) {
+    const base = baseOf(c); let p = lookAs.get(c);
+    if (!p || Object.getPrototypeOf(p) !== base) lookAs.set(c, p = Object.create(base, { look: { value: c }, id: { value: c.id }, name: { get: () => cardName(c) }, color: { get: () => colOf(c) } }));
+    return p;
+  }
+  const realOf = (p) => (p.look ? baseOf(p.look) : p);
+  function people(cards) {
+    const out = [];
+    for (const c of cards) if (c.kind === "person") { const p = c.of && kinOn(cards, c).length > 1 ? lookOf(c) : baseOf(c); if (!out.includes(p)) out.push(p); }
+    return out;
+  }
+  // the names a person goes by in a block's words, as a pattern for flat() words, where "zara.soaked" is one word
+  function nameRxOf(cards, p) {
+    const base = realOf(p), on = kinOn(cards, base), mine = p.look ? [p.look] : on.includes(base) ? [base] : on;
+    return `(?:${[...mine.filter((c) => c.of).map((c) => `${base.name}_${c.name}`), ...(!p.look || p.look === on[0] ? [base.name] : [])].join("|")})`;
+  }
+  function flat(t, cards) {
+    const v = cards.filter((c) => c.of && isSubject(c) && c.name).map((c) => cardName(c).replace(".", "\\."));
+    return v.length ? t.replace(new RegExp(`(?<![\\w.])(?:${v.join("|")})(?!\\w)`, "gi"), (m) => m.replace(".", "_")) : t;
+  }
   // Whose words a quote is: the name ahead of the speaking word, not whichever is nearest the quote ("The captain says
   // to the pilot"). A name something is done to or beside ("to the pilot", "looks at ben and says", "ben's cup") gives
   // way to one that isn't. first: the earliest such name rather than the latest, for what follows a quote
   const TO = /\b(?:to|at|toward|towards|with|for|of|from|about|near|behind|past|beside|by|around|between|against|into|onto|over|under|on|after|before|opposite)\s+(?:(?:the|an?|his|her|their)\s+)?$/i;
-  function subjectIn(ppl, t, first) {
+  function subjectIn(cards, ppl, t, first) {   // t: flat() words
     const hits = [];
-    for (const p of ppl) for (const m of t.matchAll(new RegExp(`\\b${p.name}\\b`, "gi"))) {
+    for (const p of ppl) for (const m of t.matchAll(new RegExp(`\\b${nameRxOf(cards, p)}\\b`, "gi"))) {
       const object = TO.test(t.slice(0, m.index)), owner = /^['’]s\b(?!\s+(?:[\w-]+\s+){0,2}voice)/i.test(t.slice(m.index + m[0].length));
       hits.push({ p, i: m.index, weak: object ? 2 : owner ? 1 : 0 });
     }
@@ -492,23 +523,23 @@
     return hits.length ? hits[0].p : null;
   }
   function quotes(b, cards) {   // every quoted stretch of a block's words: where, spoken or not, and by whom
-    const text = b.text || "", ppl = people(cards), out = [], rx = /"([^"\n]+)"|“([^”\n]+)”/g;
+    const raw = b.text || "", text = flat(raw, cards), ppl = people(cards), out = [], rx = /"([^"\n]+)"|“([^”\n]+)”/g;
     let m, prev = 0;
     while ((m = rx.exec(text))) {
-      const inner = (m[1] || m[2]).trim(), a = m.index, z = a + m[0].length, before = text.slice(prev, a);
+      const a = m.index, z = a + m[0].length, inner = raw.slice(a + 1, z - 1).trim(), before = text.slice(prev, a);
       const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
       const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
       const say = lastOf(SAY, lead), thing = lastOf(THING, lead.replace(/\boff-screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
-      const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + p.name).join("")})\\b`, "i");
+      const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + nameRxOf(cards, p)).join("")})\\b`, "i");
       const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) ? lead.length : -1);
       const sing = !!cards.song && lastOf(SING, lead) >= 0 && lastOf(SING, lead) >= say;   // a line of the copied song
       const speech = o.speech != null ? o.speech : sing || say > not || (say < 0 && not < 0 && (!lead.trim() || SAY.test(after)));
       let who = null;
-      if (o.who) who = ppl.find((p) => p.id === o.who) || null;
+      if (o.who) who = ppl.find((p) => p.id === o.who) || (cardOf(o.who) && ppl.find((p) => realOf(p) === baseOf(cardOf(o.who)))) || null;
       else {
-        if (say >= 0) who = subjectIn(ppl, lead.slice(0, say));
-        if (!who) { let at = -1; for (const p of ppl) { const i = lastOf(new RegExp(`\\b${p.name}\\b`), lead); if (i > at) { at = i; who = p; } } }
-        if (!who) who = subjectIn(ppl, after, true) || (ppl.length === 1 ? ppl[0] : null);
+        if (say >= 0) who = subjectIn(cards, ppl, lead.slice(0, say));
+        if (!who) { let at = -1; for (const p of ppl) { const i = lastOf(new RegExp(`\\b${nameRxOf(cards, p)}\\b`), lead); if (i > at) { at = i; who = p; } } }
+        if (!who) who = subjectIn(cards, ppl, after, true) || (ppl.length === 1 ? ppl[0] : null);
       }
       // a voiceover: said so in the words or on its row, or by someone who is only heard here
       const vo = speech && !sing && !!who && (heardOnly(cards, who) || (o.vo != null ? o.vo : /\bvoice-?\s?over\b/i.test(lead)));
@@ -517,9 +548,9 @@
     }
     return out;
   }
-  function nameRx(cards) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
-    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
-    return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
+  function nameRx(cards, looks = true) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
+    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").flatMap((c) => [baseOf(c).name, looks && c.of && c.name ? cardName(c) : ""]))].filter(Boolean).sort((a, b) => b.length - a.length);
+    return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|").replace(/\./g, "\\.")})(?![\\w}>])`, "gi") : null;
   }
   // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
   const nameIn = (c, flags) => new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, flags);
@@ -538,7 +569,8 @@
   const PRON = { she: ["She", "Her"], he: ["He", "His"], they: ["They", "Their"] };
   const pron = (p) => PRON[p.pron] || PRON.she;
   // what a person's voice is, as typed on their card (a variant's own note first)
-  const voiceOf = (cards, p) => oneLine(((cards.find((c) => c.of === p.id && oneLine(c.voiceNote)) || p).voiceNote) || "").replace(/[.,;]+$/, "");
+  const ownLook = (cards, p) => (p.look ? [p.look] : cards.includes(p) ? [] : cards.filter((c) => c.of === p.id));   // the variants a person is there
+  const voiceOf = (cards, p) => oneLine(((ownLook(cards, p).find((c) => oneLine(c.voiceNote)) || realOf(p)).voiceNote) || "").replace(/[.,;]+$/, "");
   const asLike = (t) => oneLine(t).replace(/[.,;]+$/, "").replace(/^(?:An?|The)(?= )/, (x) => x.toLowerCase());   // as it goes on a narrator's name: "..., a hoarse voice"
   // what someone is while their voice is heard and they aren't speaking on screen (the owner, 12-16)
   const narrator = (p) => ({ she: "Female narrator voice", he: "Male narrator voice" })[p.pron || "she"] || "Narrator voice";
@@ -591,7 +623,7 @@
     const own = partsOf(b), M = marks ? mk : (pid, t) => t, said = (pid, t) => M(pid, pid in own ? own[pid] : t);
     const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
-    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
+    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { const c = meantBy(cards, n); seen.add(c); return `{${tagOf(nameHere(cards, c))}}`; }) : t);
     const qs = quotes(b, cards), spoke = new Set(), voiced = new Set();
     const many = new Set(qs.filter((q) => q.speech && !q.sing && q.who).map((q) => q.who)).size > 1;   // two or more people speak here
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
@@ -605,9 +637,9 @@
       at = q.z;
       if (!q.speech) { out += lead + text.slice(q.a, q.z); return; }
       if (q.who) {
-        spoke.add(q.who); seen.add(q.who.name);
+        spoke.add(q.who); seen.add(q.who.look || meantBy(cards, q.who.name));
         if (!q.sing && !order.includes(q.who)) order.push(q.who);
-        const me = `{${q.who.name}}`, sk = q.sing ? "" : ` (S${order.indexOf(q.who) + 1})`;
+        const me = `{${tagOf(q.who.name)}}`, sk = q.sing ? "" : ` (S${order.indexOf(q.who) + 1})`;
         const cut = Math.max(...[".", "!", "?", "\n"].map((ch) => lead.lastIndexOf(ch))) + 1;
         let sent = lead.slice(cut);
         const i = sent.lastIndexOf(me);
@@ -634,7 +666,7 @@
             let h = (act ? head + me + " " + act : head.slice(0, from)).replace(LOOSE, "").trim();   // what they do in the same sentence stays
             if (soft && !act && !/^(?:finally|suddenly|early)$/i.test(soft[1])) how = " " + soft[1].toLowerCase() + how;
             if (!act && (soft || /^(?:meanwhile|then|next|now|so|later|again|still|over (?:this|that|it|the (?:shot|scene|image|picture|top)s?)|(?:from )?off-? ?screen)$/i.test(h))) h = "";
-            sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + `{${q.who.name}.narrator}` + sk + how + " in an off-screen voiceover:";
+            sent = /^\s*/.exec(head)[0] + (h ? h + (/[.!?]$/.test(h) ? " " : ". ") : "") + `{${realOf(q.who).name}.narrator}` + sk + how + " in an off-screen voiceover:";
           } else if (q.vo) sent = head.slice(0, from).replace(/([^\s])$/, "$1 ") + me + sk + pre + how + " in an off-screen voiceover:";
           else sent = head + me + sk + pre + (q.sing ? ` sings along to {${cards.song.name}}, ${pron(q.who)[1].toLowerCase()} lips matching every word:` : "");
         }
@@ -648,11 +680,11 @@
       if (ends && ends === text[q.z]) at = q.z + 1;
       out += lead + (/[\w)}]$/.test(lead) ? "," : "") + (lead ? " " : "") + `<d>[${(P.language || "English").trim()}] ${inner}${ends}</d>`;
       // narrated: what they go on to do in the same sentence ("... and walks out") gets them back as its subject
-      if (q.vo && q.who && !heardOnly(cards, q.who)) { const m = /^\s*,?\s*(?:and|then)\s+(?=[a-z])/.exec(text.slice(at)); if (m) { out += ` {${q.who.name}} `; at += m[0].length; } }
+      if (q.vo && q.who && !heardOnly(cards, q.who)) { const m = /^\s*,?\s*(?:and|then)\s+(?=[a-z])/.exec(text.slice(at)); if (m) { out += ` {${tagOf(q.who.name)}} `; at += m[0].length; } }
       // the line is closed off: "... stops talking." straight after it, or after the sentence it sits in
       if (!q.who || q.sing || (q.vo && heardOnly(cards, q.who))) return;   // who stops isn't known, or no one seen was talking
       if (many && !q.vo) return;   // two or more speak in this block: no "stops talking"
-      const words = q.vo ? said("say:lips", `{${q.who.name}}'s lips remain completely closed.`) : said("say:stop", q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking."), end = n + 1 < qs.length ? qs[n + 1].a : text.length;
+      const words = q.vo ? said("say:lips", `{${tagOf(q.who.name)}}'s lips remain completely closed.`) : said("say:stop", q.who.pron === "they" ? "They stop talking." : pron(q.who)[0] + " stops talking."), end = n + 1 < qs.length ? qs[n + 1].a : text.length;
       if (!words) return;
       const tail = text.slice(q.z, end), dots = /^[.!?]*/.exec(tail)[0].length, rest = tail.slice(dots);
       const fresh = /^\s+[A-Z"“{]/.test(rest) || (rx && new RegExp(`^\\s+(?:${rx.source})`, "i").test(rest));   // a new sentence, or a card's name opening one
@@ -661,17 +693,19 @@
     });
     out = (out + seg(at, text.length)).trim();
     // a card that is on the block and never named in its words: H3 is handed it and told nothing about it. A place
-    // can only mean one thing, so the block is told it is set there; a person or a thing is flagged under the box
-    const unnamed = [...new Set(cards.filter((c) => isSubject(c) && !heardOnly(cards, c)).map(baseOf))].filter((c) => !seen.has(c.name));
-    const places = unnamed.filter((c) => c.kind === "place");
-    const scene = places.length ? said("say:scene", `The scene is set in ${listed(places.map((c) => `{${c.name}}`))}.`) : "";
+    // can only mean one thing, so the block is told it is set there, unless its words are set in another ("in the garden",
+    // "The garden is dark"; not "walks to the garden"); the rest are flagged under the box
+    const unnamed = cards.filter((c) => isSubject(c) && !heardOnly(cards, c) && !seen.has(c));
+    const away = unquoted(b, cards), there = rx && [...away.matchAll(rx)].some((m) => meantBy(cards, m[0]).kind === "place" && /(?:^|[.!?\n]\s*|\b(?:in|inside|at|on|within|around|across|outside)\s+)(?:(?:the|an?)\s+)?$/i.test(away.slice(0, m.index)));
+    const places = there ? [] : unnamed.filter((c) => c.kind === "place");
+    const scene = places.length ? said("say:scene", `The scene is set in ${listed(places.map((c) => `{${tagOf(nameHere(cards, c))}}`))}.`) : "";
     if (scene) out = scene + (out ? " " + out : "");
-    if (info) info.unnamed = unnamed;
+    if (info) { info.unnamed = unnamed; info.set = places; }
     // a copied recording is on and no one sings or speaks a line of it here: mouths stay closed (the owner's wording)
     if (cards.song && cards.song.quiet && !qs.some((q) => q.speech)) {
       const seenHere = people(cards).filter((p) => !heardOnly(cards, p));
       let line = seenHere.length === 1 ? pron(seenHere[0])[1] + " mouth stays closed; no one speaks." : seenHere.length === 2 ? "Neither of them speaks."
-        : seenHere.length ? `${listed(seenHere.map((p) => `{${p.name}}`))} keep their mouths closed; no one sings.` : "";
+        : seenHere.length ? `${listed(seenHere.map((p) => `{${tagOf(p.name)}}`))} keep their mouths closed; no one sings.` : "";
       line = line && said("say:quiet", line);
       if (line) out = (out + (out && !/[.!?>]$/.test(out) ? "." : "") + " " + line).trim();
     }
@@ -683,12 +717,12 @@
         return dot + "\n" + M("fmt:cut", `[Shot ${++n}] At ${clockH3(((lead || 0) + shownToRaw(b, f)) / FPS)}, the shot cuts to`);
       }))).join("").replace(/^\n+/, "");
     }
-    return out.replace(/\{(look|music|task|summary|soundscape|beat)\}/gi, "$1");
+    return out.replace(/\{(look|music|task|summary|soundscape|beat)\}/gi, "$1").replace(/\{(\w+?)__l__(\w+)\}/g, "{$1.$2}");
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
     const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
-    const kind = new Map(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => [baseOf(c).name, c.kind])), hue = new Map(cards.filter((c) => colOf(c)).map((c) => [baseOf(c).name, colOf(c)]));
-    const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}"${hue.has(x.toLowerCase()) ? ` style="background:${hue.get(x.toLowerCase())}55"` : ""}>${esc(x)}</mark>` : esc(x))).join("") : esc(t));
+    const mark = (x) => { const c = meantBy(cards, x), hue = colOf(c); return `<mark class="${c.kind}"${hue ? ` style="background:${hue}55"` : ""}>${esc(x)}</mark>`; };
+    const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? mark(x) : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
       out += plain(text.slice(at, q.a)) + (q.speech ? `<mark class="sp" data-who="${q.who ? esc(q.who.name) : q.unsure ? "who?" : "spoken"}">` : '<mark class="q">') + esc(text.slice(q.a, q.z)) + "</mark>";
@@ -698,7 +732,7 @@
   }
   // a card's name in another card's words means that card, as it does in a shot's
   function wrapNames(t, self) {   // self: the card the words are on, whose own name is just a word there
-    const plus = /^\+[\w.]+\s+/.exec(t || ""), head = plus ? plus[0] : "", rx = nameRx(P.cards.filter((c) => c !== self));
+    const plus = /^\+[\w.]+\s+/.exec(t || ""), head = plus ? plus[0] : "", rx = nameRx(P.cards.filter((c) => c !== self), false);
     const body = (t || "").slice(head.length);
     return head + (rx ? body.replace(new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi"), "").replace(rx, (n) => `{${n.toLowerCase()}}`) : body);
   }
@@ -833,16 +867,16 @@
     const lines = [], refs = [], heard = new Map(), going = new Map();   // going: a file's way of use that is on -> the bar it is on by
     let on = [], prev = -1;
     const step = (ref) => {   // the cards on a block, and what its line says to get there from the block before
-      // one variant of a person or place at a time: of two on the same block, the one written last
-      const all = onAtRef(ref), cards = Object.assign(all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), { uses: all.uses, heard: all.heard, song: all.song });
+      const all = onAtRef(ref), cards = all;
       const lw = lorasAt(ref).filter((l) => !l.follows || isFile(cardOf(l.follows) || {})).map(cardName);
       const mine = cards.filter((c) => !isFile(c)), want = [...mine.map(cardName), ...lw], names = [];
       for (const o of [...on]) if (!want.includes(o) && on.includes(o)) { names.push("-" + o); on = on.filter((x) => x !== o && !x.startsWith(o + ".")); }
       mine.forEach((c, k) => {
         const w = want[k], only = all.heard.has(c.id);   // named again when they go from seen to only heard, or back
         if (on.includes(w) && !!heard.get(w) === only) return;
-        names.push((only ? "voice " : "") + w); heard.set(w, only);
-        if (!on.includes(w)) { on = on.filter((x) => !x.startsWith(w.split(".")[0] + ".")); on.push(w); }
+        const also = isSubject(c) && on.some((x) => x !== w && x.split(".")[0] === w.split(".")[0]);   // beside another look of the same card
+        names.push((also ? "also " : "") + (only ? "voice " : "") + w); heard.set(w, only);
+        if (!on.includes(w)) on.push(w);
       });
       for (const w of lw) if (!on.includes(w)) { names.push(w); on.push(w); }
       const shot = ref[0] === "s", here = entries.filter((e) => !(e.mod && opt.noMods) && e.uses.some((u) => all.uses.includes(u)));
@@ -1001,13 +1035,12 @@
     if (!ls.length) return [];
     const pos = posMap(), at = pos.get(ref), covers = (u) => pos.get(u.a) <= at && at <= pos.get(u.b);
     const cs = onAtRef(ref), seen = cs.filter((c) => !cs.heard.has(c.id));
-    const eff = seen.filter((c, k) => !seen.some((v) => v.of === c.id) && !(c.of && seen.slice(k + 1).some((x) => x.of === c.of)));   // one variant at a time
     const followed = new Set(ls.filter((l) => l.follows).map((l) => l.follows));
     return ls.filter((l) => {
       if (!l.follows) return P.uses.some((u) => u.card === l.id && covers(u));
       const t = cardOf(l.follows); if (!t) return false;
       if (isFile(t)) return P.uses.some((u) => u.card === t.id && covers(u));
-      return eff.some((c) => c.id === t.id || (c.of === t.id && !followed.has(c.id)));
+      return seen.some((c) => c.id === t.id || (c.of === t.id && !followed.has(c.id)));
     });
   }
   // a LoRA that goes with a card: the stretches it is on, [first block, last block] in film order
@@ -1243,6 +1276,14 @@
       }
     }
     P.cards = P.cards.filter((c) => !c.of || cardOf(c.of));
+    if (P.v < 3) {   // a film from before two looks of a card could share a block: where they did, the last one was sent. Only its bar stays there
+      const was = barsBefore(), had = was.map((w) => [cardOf(w.u.card), new Set(w.cover)]), at = orderedCards(); let cut = false;
+      was.forEach((w, k) => { const c = had[k][0]; if (isSubject(c)) for (const r of had[k][1]) {
+        if (had.some(([y, cover]) => y !== c && y.of && baseOf(y) === baseOf(c) && cover.has(r) && (!c.of || at.indexOf(y) > at.indexOf(c)))) { w.cover.delete(r); cut = true; }
+      } });
+      if (cut) barsAfter(was);
+      P.v = 3;
+    }
     const want = new Map();   // a place used for its exact framing: its picture opens each shot under the bar
     for (const u of P.uses) {
       const c = cardOf(u.card), file = c && c.kind === "place" && framingOf(u) === "frame" && placePic(c);
@@ -1458,6 +1499,107 @@
     });
   }
   const addUseAt = (cardId, ref) => (follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
+
+  // ---- a card goes on a shot as its name is typed in the words, and comes off as the name is deleted (the owner, 12-23).
+  // What is in quotes is only talk, from the opening mark on. Names and bars stay two things: only typing and deleting a
+  // name moves a card, so one taken off by hand stays off though it is still named
+  const flowOf = (ref) => (ref[0] === "s" && flowAfter(shotOf(ref)) ? jref(shotOf(ref)) : null);
+  function usesOn(ref, id) { const pos = posMap(), at = pos.get(ref); return P.uses.filter((u) => u.card === id && pos.get(u.a) <= at && at <= pos.get(u.b)); }
+  const barred = (ref) => { const all = onAtRef(ref); return withCtx(all.filter((c) => all.uses.some((u) => u.card === c.id)), all.uses); };   // the cards with a bar there
+  const saysOf = ({ id, card, a, b, ...rest }) => JSON.parse(JSON.stringify(rest));   // what a bar says, besides whose it is and where
+  function rebar(us, off, put) {   // bars taken off these blocks, and one put on
+    const was = barsBefore();
+    for (const w of was) if (us.includes(w.u)) for (const r of off) w.cover.delete(r);
+    if (put) was.push({ u: { ...put.says, id: uid(), card: put.card, a: put.refs[0], b: put.refs[0] }, cover: new Set(put.refs), run: 0 });
+    barsAfter(was);
+  }
+  const wentOff = new Map();   // block -> card -> the look of it that came off with its name, and what its bar said
+  function takeOff(c, ref) {   // off a block, and off the bridge a shot runs on into, unless that bridge's own words name it
+    const us = usesOn(ref, c.id); if (!us.length) return;
+    const base = baseOf(c), flow = flowOf(ref);
+    if (!wentOff.has(ref)) wentOff.set(ref, new Map());
+    wentOff.get(ref).set(base.id, { card: c.id, says: saysOf(us[0]) });
+    const stays = flow && [...namesIn(blockOf(flow).text || "").out].some((n) => n.split(".")[0] === base.name);
+    rebar(us, [ref, stays ? null : flow]);
+  }
+  function putOn(c, ref, says) {
+    const flow = flowOf(ref), taken = flow && barred(flow).some((x) => baseOf(x) === baseOf(c));
+    rebar([], [], { card: c.id, says: says || freshUse(c), refs: flow && !taken ? [ref, flow] : [ref] });
+  }
+  // which look of a card its name brings: the one that came off with it here, else the one it last had before this; or
+  // always the card itself (Settings)
+  function lookFor(base, ref) {
+    const off = (wentOff.get(ref) || new Map()).get(base.id), back = off && cardOf(off.card);
+    if (pref["sb.look"] === "base") return [base, back === base ? off.says : null];
+    if (back) return [back, off.says];
+    const pos = posMap(), at = pos.get(ref); let best = null, far = -1;
+    for (const c of [base, ...P.cards.filter((v) => v.of === base.id)]) for (const u of P.uses) {
+      if (u.card !== c.id || pos.get(u.a) >= at) continue;
+      const till = Math.min(pos.get(u.b), at - 1); if (till > far) { far = till; best = c; }
+    }
+    return [best || base, null];
+  }
+  // the bar a card has on a block changed there only: another look of it, or heard and not seen
+  function rebarHere(c, ref, to, says) {
+    const us = usesOn(ref, c.id), flow = flowOf(ref); if (!us.length) return;
+    const refs = flow && usesOn(flow, c.id).some((u) => us.includes(u)) ? [ref, flow] : [ref];
+    rebar(us, refs, { card: to.id, says: JSON.parse(JSON.stringify(Object.assign(saysOf(us[0]), says))), refs });
+  }
+  function hearHere(c, ref, v) { const x = { card: c.id }; setHeard(x, v); guarded(() => rebarHere(c, ref, c, { voice: x.voice })); }
+  function swapLook(c, ref, to) {   // the words go on meaning whom they meant
+    const b = blockOf(ref);
+    guarded(() => {
+      const was = barred(ref); rebarHere(c, ref, to);
+      const now = barred(ref), rx = nameRx([...was, to]);
+      if (rx) b.text = (b.text || "").split(/("[^"\n]+"|“[^”\n]+”)/).map((t, k) => (k % 2 ? t : t.replace(rx, (n) => {
+        const m = meantBy(was, n), want = m === c ? to : m; return !want || (meantBy(now, n) === want && (!n.includes(".") || cardName(want) === n.toLowerCase())) ? n : nameHere(now, want); }))).join("");
+    });
+  }
+  // the names of cards in a text. out: outside its quotes. maybe: past a quote mark whose other half isn't there yet, or not
+  // typed to its end. caret: where typing is (null: it has stopped); edit: the stretch just typed. wait: a name to look at again
+  function namesIn(text, caret, edit) {
+    const out = new Set(), maybe = new Set(), rx = nameRx(P.cards.filter((c) => c.name)); let at = 0, wait = false, open = false;
+    if (rx) for (const line of text.split("\n")) {
+      const said_ = [...line.matchAll(/"[^"]+"|“[^”]+”/g)].map((m) => [m.index, m.index + m[0].length]);
+      const bare = said_.reduce((t, [a, z]) => t.slice(0, a) + " ".repeat(z - a) + t.slice(z), line);
+      const q = (bare.match(/"/g) || []).length % 2 ? bare.lastIndexOf('"') : -1, c = bare.lastIndexOf("“"), curly = c >= 0 && bare.indexOf("”", c) < 0 ? c : -1;
+      const from = q >= 0 && curly >= 0 ? Math.min(q, curly) : Math.max(q, curly), first = line.search(/["“]/), pen = caret == null ? -1 : caret - at;
+      if (from >= 0) open = true;
+      const next = pen > 0 && pen < line.length && /\w/.test(line[pen - 1]) && line.slice(pen).match(new RegExp(rx.source.replace(/^\(\?<![^)]*\)/, "^"), "i"));   // typed straight in front of a name: "Sheben", on the way to "She ben"
+      if (next) maybe.add(next[1].toLowerCase());
+      for (const m of line.matchAll(rx)) {
+        const a = m.index, z = a + m[0].length, n = m[0].toLowerCase(), talk = said_.some(([x, y]) => a >= x && a < y) || (from >= 0 && a > from), base = !n.includes(".") && P.cards.find((x) => !x.of && x.name === n);
+        const more = pen > z && base && !/\w/.test(line[pen] || "") && /^\.\w*$/.test(line.slice(z, pen)) && P.cards.some((v) => v.of === base.id && v.name && v.name.startsWith(line.slice(z + 1, pen).toLowerCase()));
+        const half = (pen === z && z === line.length) || more;   // "car", on the way to "carpet"; "zara.", on the way to "zara.soaked"
+        const put = () => { if (half) { maybe.add(n); wait = true; } else out.add(n); };
+        if (from < 0 || a < first) { if (!talk) put(); continue; }
+        maybe.add(n);
+        if (!talk && edit && a + at <= edit[1] && z + at >= edit[0]) put();
+      }
+      at += line.length + 1;
+    }
+    return { out, maybe, wait, open };
+  }
+  const namedAt = new Map();   // block -> { text, names }: the names in its words outside its quotes, kept for while a quote is open
+  function namesAt(b, ref) { const t = b.text || "", k = namedAt.get(ref), n = namesIn(t); return { text: t, names: n.open && k && k.text === t ? k.names : n.out }; }
+  function typedIn(b, ref, was, caret) {   // -> { names, put: the cards it put on, moved: whether any bar changed, wait }
+    const t = b.text || "", o = was.text; let i = 0, j = 0;
+    while (i < t.length && i < o.length && t[i] === o[i]) i++;
+    while (j < t.length - i && j < o.length - i && t[t.length - 1 - j] === o[o.length - 1 - j]) j++;
+    const n = namesIn(t, caret, [i, t.length - j]), names = new Set([...n.out, ...[...was.names].filter((x) => n.maybe.has(x))]);
+    const exact = (cs, x) => { const c = meantBy(cs, x); return c && x.includes(".") && cardName(c) !== x ? null : c; };
+    const on = barred(ref), still = new Set([...names].map((x) => exact(on, x))), put = []; let moved = false;
+    if (pref["sb.nameoff"] !== false) for (const x of was.names) if (!names.has(x)) { const c = exact(on, x); if (c && !still.has(c)) { takeOff(c, ref); moved = true; } }
+    for (const x of names) if (!was.names.has(x) && !exact(barred(ref), x)) {
+      const base = P.cards.find((c) => !c.of && c.name === x.split(".")[0] && (isSubject(c) || c.kind === "picture")); if (!base) continue;
+      const [c, says] = x.includes(".") ? [P.cards.find((v) => v.of === base.id && cardName(v) === x)] : lookFor(base, ref);
+      if (c) { putOn(c, ref, says); put.push(c); moved = true; }
+    }
+    namedAt.set(ref, { text: t, names });
+    return { names, put, moved, wait: n.wait };
+  }
+  let pressed = false;   // a button or a drag on the way: nothing is drawn again under it
+  for (const [t, v] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false], ["dragend", false]]) window.addEventListener(t, () => { pressed = v; }, true);
 
   // ---- the timeline
   const small = () => Math.min(1, P.zoom / 6);   // zoomed out past 6, the least a block is drawn at shrinks with the rest
@@ -2774,9 +2916,11 @@
   }
   // a part of a panel with a heading that doesn't fold
   const part = (title, kids, o = {}) => el("div", { class: "sec", "data-tier": o.tier || null }, el("div", { class: "sh", title: o.tip || null }, el("span", { class: "st", text: title }), o.act ? el("span", { class: "act" }, o.act) : null), ...[kids].flat());
-  // a card shown by its name and colour; a click goes to it. o.warn: something about it needs a look (the tip says what)
+  // a card shown by its name and colour; a click goes to it. o.warn: something about it needs a look (the tip says what);
+  // o.more(button): opens the list on its arrow
   function chip(c, o = {}) {
-    return el("span", { class: "chip" + (o.warn ? " warn" : ""), title: o.tip || null, onclick: o.onclick || (() => select("card", c.id)) }, el("i", { style: `background:${colOf(c) || kindHex(c.kind)}` }), cardName(c));
+    return el("span", { class: "chip" + (o.warn ? " warn" : ""), title: o.tip || null, onclick: o.onclick || (() => select("card", c.id)) }, el("i", { style: `background:${colOf(c) || kindHex(c.kind)}` }), cardName(c),
+      o.more ? el("button", { class: "more", text: "▾", title: "Choose a variant", onclick: (e) => { e.stopPropagation(); o.more(e.currentTarget); } }) : null);
   }
   // a tick with what it does beside it. on(checked); o.tip, o.tier, o.disabled
   function tk(text, checked, on, o = {}) {
@@ -2903,31 +3047,33 @@
   }
   // a block's words, and under them what the page made of them: who says each spoken line, the cards they don't name.
   // Returns the box, that list, and the cards on the block as chips; the list and the chips follow the words as typed
-  function wordsBox(b, cards, attrs) {
+  function wordsBox(b, ref, attrs) {
+    const { moved, ...rest } = attrs; attrs = rest;   // moved: what else to draw again when typing has moved a card
     const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" }), chips = el("div", { class: "chips" });
     const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
-    const bars = withCtx(cards.filter((c) => cards.uses.some((u) => u.card === c.id)), cards.uses);   // as typed: who speaks from away changes
     const paint = () => {
-      cards = withAway(bars, b);
+      const bars = barred(ref), cards = withAway(bars, b);   // as typed: who is on it, and who speaks from away, changes
       back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
       list.textContent = ""; chips.textContent = "";
       const ppl = people(cards), info = {};
       sendable(b, cards, info);
-      const lost = info.unnamed.filter((c) => c.kind !== "place");
+      const lost = info.unnamed.filter((c) => !info.set.includes(c));   // a place the page says the scene is set in isn't
       for (const q of quotes(b, cards)) {
         const quote = (cls, pre) => el("span", { class: "sq " + cls, text: `${pre}“${q.inner}”`, title: q.inner });
         if (!q.speech) { list.append(el("div", { class: "row sm sl1" }, quote("dim", ""), el("span", { class: "dim", text: "not spoken" }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
+        const look = q.who && !q.sing && (q.who.look || kinOn(bars, q.who)[0]), away = look && heardOnly(cards, q.who);
         const who = el("select", { title: "Who says it" }, ...ppl.map((p) => el("option", { value: p.id, text: p.name })), el("option", { value: "none", text: ppl.length ? "no one on this shot" : "no one named" }));
         who.value = q.who ? q.who.id : "none"; who.onchange = () => put(q.inner, { who: who.value });
-        list.append(el("div", { class: "row sm sl1" }, quote(q.unsure ? "bad" : "", q.unsure ? "who says " : q.sing ? "sings " : ""), who,
+        list.append(el("div", { class: "row sm sl1 who" }, quote(q.unsure ? "bad" : "", q.unsure ? "who says " : q.sing ? "sings " : ""), who,
           q.who && !q.sing && !heardOnly(cards, q.who) ? el("button", { class: q.vo ? "on" : "", text: "Voiceover", title: "We hear it while they are on screen with their mouth closed", onclick: () => put(q.inner, { vo: !q.vo }) }) : null,
+          look ? el("button", { class: away ? "on" : "", text: "Heard, not seen", title: `They are off screen in this ${b.kind ? "bridge" : "shot"}`, onclick: () => hearHere(look, ref, !away) }) : null,
           el("button", { text: "Not spoken", title: "These words are not said aloud (writing on a sign, a title)", onclick: () => put(q.inner, { speech: false }) })));
       }
       const qs = quotes(b, cards), spoken = qs.filter((q) => q.speech && !q.sing);
       for (const p of [...new Set(spoken.filter((q) => q.vo && q.who && !heardOnly(cards, q.who)).map((q) => q.who))]) {
         list.append(el("div", { class: "row sm away" }, el("span", { class: "note", text: `${p.name} is on screen in this ${b.kind ? "bridge" : "shot"}, mouth closed.` }),
           el("button", { text: "A narrator: heard, not seen", title: "In the whole film", onclick: () => edit(() => {
-            p.narrator = true; for (const u of bars.uses) if (u.voice === false && baseOf(cardOf(u.card) || {}) === p) delete u.voice; }) })));
+            realOf(p).narrator = true; for (const u of bars.uses) if (u.voice === false && baseOf(cardOf(u.card) || {}) === realOf(p)) delete u.voice; }) })));
       }
       // a recording that is the whole of the sound: a line typed here is never heard, and their voice isn't sent
       if (cards.song && spoken.length) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: "Only the song is heard here." }),
@@ -2938,7 +3084,7 @@
       if (!cards.song && !loud) for (const p of soundMakers(b, cards)) {
         if (hasVoice(cards, p) && !spoken.some((q) => q.who === p)) list.append(el("div", { class: "note warn", text: `${p.name}'s voice isn't sent here: it only goes with a line in quotes.` }));
       }
-      if (lost.length && oneLine(b.text)) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => c.name).join(", ")}`,
+      if (lost.length && oneLine(b.text)) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => nameHere(bars, c)).join(", ")}`,
         title: lost.length > 1 ? "H3 isn't told which part they play. Write their names where you mean them." : "H3 isn't told which part it plays. Write its name where you mean it." }));
       for (const c of namedAway(b, bars)) {   // a card's name alone doesn't put it on the shot
         const sh = P.shots.find((s) => s === b || s.join === b), flow = sh !== b, spoken = cards.heard.has(c.id);
@@ -2957,33 +3103,56 @@
         el("button", { text: "Mean the video", title: `Writes it as {${c.name}}`, onclick: () => edit(() => { b.text = b.text.replace(nameIn(c, "gi"), `{${c.name}}`); }) })));
       for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "note warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
       for (const c of bars) {
-        const u = info.unnamed.find((x) => x === baseOf(c));
-        chips.append(chip(c, !u || !oneLine(b.text) ? {} : u.kind === "place" ? { tip: "Not named in your words, so H3 is told the scene is set there." }
-          : { warn: true, tip: `Your words don't say “${u.name}”, so H3 isn't told which part it plays. Write “${u.name}” where you mean it.` }));
+        const n = nameHere(bars, c), more = looksMenu(c, ref, bars);
+        chips.append(chip(c, !info.unnamed.includes(c) || !oneLine(b.text) ? { more } : info.set.includes(c) ? { more, tip: "Not named in your words, so H3 is told the scene is set there." }
+          : { more, warn: true, tip: `Your words don't say “${n}”, so H3 isn't told which part it plays. Write “${n}” where you mean it.` }));
       }
-      if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left." }));
+      if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left, or write its name." }));
     };
-    const typed = ta.oninput; ta.oninput = () => { typed(); paint(); };
+    let was = namesAt(b, ref), later = 0;
+    const show = () => { drawBin(); drawTimeline(); drawViewer(); if (ta.isConnected) { paint(); moved(); } else if (!$("#insp").contains(document.activeElement)) drawInspector(); };
+    const look = (caret) => {   // the cards whose names came or went
+      const had = plan.error, r = typedIn(b, ref, was, caret);
+      was = { text: b.text || "", names: r.names };
+      if (r.moved) { tidy(); changed(); show(); if (r.put.length) tooMany(r.put, had); }
+      clearTimeout(later); if (r.wait) later = setTimeout(rested, 500);
+    };
+    const rested = () => { if (blockOf(ref) !== b) return; if (pressed) { later = setTimeout(rested, 200); return; } look(null); };   // a name at the very end of what is typed
+    const tooMany = async (put, had) => {   // more than H3 takes there: they don't go on, as with a card dropped on it
+      const n = planSeq + 1; await replanNow();
+      if (blockOf(ref) !== b) return;
+      if (planSeq !== n) { setTimeout(() => tooMany(put, had), 400); return; }   // typed on meanwhile
+      if (!plan.error || had) return;
+      const why = plan.error; for (const c of put) takeOff(c, ref);
+      tidy(); changed(); show(); planSaid = false; say("Not done: " + why, true);
+    };
+    const typed = ta.oninput; ta.oninput = () => { typed(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
     return [el("div", { class: "hl" }, back, ta), list, chips];
+  }
+  // a card with variants, on a block: the list that swaps it there for another of them
+  function looksMenu(c, ref, bars) {
+    const base = baseOf(c), all = isSubject(c) ? [base, ...P.cards.filter((v) => v.of === base.id)] : [];
+    if (all.length < 2) return null;
+    return (btn) => popMenu(btn, all.filter((v) => v === c || !bars.includes(v)).map((v) => [cardName(v) + (v === c ? " ✓" : ""), () => { if (v !== c) swapLook(c, ref, v); }, { dot: colOf(v) || kindHex(v.kind) }]));
   }
   // who the words have humming, laughing and so on: someone named, or meant by "she", ahead of the sound
   const SOUNDS = /\b(?:hums?|humming|sings?|singing|laughs?|laughing|sighs?|sighing|cry|cries|crying|screams?|screaming)\b/i;
   function soundMakers(b, cards) {
     const ppl = people(cards), out = new Set();
-    for (const s of unquoted(b, cards).split(/[.!?;\n]+/)) {
+    for (const s of flat(unquoted(b, cards), cards).split(/[.!?;\n]+/)) {
       const m = SOUNDS.exec(s); if (!m) continue;
       const ahead = s.slice(0, m.index), pr = /\b(she|he|they)\b/i.exec(ahead);
-      let who = subjectIn(ppl, ahead);
+      let who = subjectIn(cards, ppl, ahead);
       if (!who && pr) { const fit = ppl.filter((p) => (p.pron || "she") === pr[1].toLowerCase()); who = fit.length === 1 ? fit[0] : ppl.length === 1 ? ppl[0] : null; }
-      if (!who && !ahead.trim()) who = subjectIn(ppl, s.slice(m.index), true);   // "Laughing, zara turns"
+      if (!who && !ahead.trim()) who = subjectIn(cards, ppl, s.slice(m.index), true);   // "Laughing, zara turns"
       if (who) out.add(who);
     }
     return out;
   }
   // a voice on their card, or on the variant of them that is on: typed, a sample, or a RefMod
-  const hasVoice = (cards, p) => [p, ...cards.filter((c) => c.of === p.id)].some((c) => oneLine(c.voiceNote) || c.voice || voiceMod(c));
+  const hasVoice = (cards, p) => [realOf(p), ...ownLook(cards, p)].some((c) => oneLine(c.voiceNote) || c.voice || voiceMod(c));
   // the recording that is the sound here, made music under the scene: on every shot its bar is on
   async function songUnder(uses) {
     const u = uses.find((x) => (cardOf(x.card) || {}).kind === "sound" && howOf(x) === "copy"); if (!u) return;
@@ -3256,16 +3425,17 @@
           return;
         }
       }
-      const cardsHere = onAtRef(ref);
+      const cardsHere = onAtRef(ref); let sungEl = null, ownEl = null;
       const svb = el("button", { class: lay.sentView ? "on" : "", text: "What it is sent", title: `What H3 gets for this ${isShot ? "shot" : "bridge"}, part by part`, onclick: () => { lay.sentView = !lay.sentView; keepLay(); drawInspector(); } });
-      const [words, said, chips] = wordsBox(b, cardsHere, {
-        placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nDrag a card onto the shot, then use its name here. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
+      const [words, said, chips] = wordsBox(b, ref, {
+        moved: () => { const s = sungPart(b, ref, onAtRef(ref)) || el("span"), o = ownBox(b, ref, isShot); sungEl.replaceWith(s); ownEl.replaceWith(o); sungEl = s; ownEl = o; },
+        placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nWrite a card's name to put it on the shot, or drag it on. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
         live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } });
       box.append(fld(isShot ? "What happens" : "Across the bridge", words, { cls: "words", right: svb,
         tip: "Coloured = understood: a card's name, a spoken line. Words in quotation marks after “says” are spoken; after a spoken line the page adds “She stops talking.” where only one person speaks. If no one should talk, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }), said);
       box.append(chips);
       { const sung = sungPart(b, ref, cardsHere), late = tightAt().get(ref);
-        if (sung) box.append(sung);
+        box.append(sungEl = sung || el("span"));
         if (late) box.append(el("div", { class: "note warn", text: late })); }
       if (lay.sentView) { box.append(el("div", { id: "sentpre", class: "svbox" })); setTimeout(fillSent, 0); }
       box.append(part("Takes", takesRow(ref)));
@@ -3324,7 +3494,7 @@
           ...(b.ends !== "start" ? [amount("hout", `Overlaps shot ${isLoop ? 1 : n + 1}`)] : []));
         own.push(prow("It overlaps", ends));
       }
-      own.push(ownBox(b, ref, isShot));
+      own.push(ownEl = ownBox(b, ref, isShot));
       const ownTitle = isShot ? "This shot's own settings" : "This bridge's own settings";
       box.append(basic() ? part(ownTitle, own, { tier: 3, tip: "Empty = the film's." }) : sec("blk:own", ownTitle, own, { force: set.length > 0, tip: "Empty = the film's." }));
       if (basic()) {   // the Advanced fold: its pictures on frames first, then Compare, then its own settings
@@ -3481,7 +3651,7 @@
       ? el("div", { class: "row acts" }, el("button", { class: "go", text: "Add to this film", onclick: () => loadFromLib(lib[sel.ids[0]]) }), el("span", { class: "grow" }),
         el("button", { text: "Remove from the library", onclick: async () => { if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } }))
       : el("div", { class: "row acts" },
-        isSubject(c) && !c.of ? el("button", { text: "+ Variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night). It takes their place on the shots it is on", onclick: () => addCard(c.kind, c.id) }) : null,
+        isSubject(c) && !c.of ? el("button", { text: "+ Variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night)", onclick: () => addCard(c.kind, c.id) }) : null,
         el("button", { text: "Save to library", title: c.of ? `Saves ${parent.name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) }), el("span", { class: "grow" }),
         el("button", { text: "Remove", title: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
     fold((sel.type === "use" ? "use:" : "card:") + c.kind);
@@ -5632,7 +5802,7 @@ void main() {
   const OWN_WORDS = /\s*(?:\{[\w.]+\}'s lips remain completely closed\.|\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
   // own: the page's sentences are out of t already, so any like them left in it were typed, and stay
   const unsent = (t, byName, own) => (t || "").replace(own ? /(?!)/ : OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/\{([\w.]+)\.narrator\}/gi, "{$1}").replace(/ in an off-screen voiceover:/g, " in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
-    .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
+    .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? ((byName.get(n.toLowerCase()) || {}).of ? n : n.split(".")[0]) : m0));
   // a block's own settings as the storyboard reads them, in the page's shape: a LoRA's strength in loras, its
   // sides and blocks in lside, another file in its place (written as this one at 0, that one on) in lfile
   function ownFrom(o) {
@@ -5691,8 +5861,7 @@ void main() {
   // the sentences the page writes into a block's words, as they stand in what the text window shows of it. The one a
   // place is set by stays in the words as it always has, unless it was changed by hand
   function pageSentences(b, ref) {
-    const all = onAtRef(ref), cards = Object.assign(all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), { uses: all.uses, heard: all.heard, song: all.song });
-    const out = [], own = partsOf(b);
+    const cards = onAtRef(ref), out = [], own = partsOf(b);
     for (const m of sendable(b, cards, null, true).matchAll(/\ue000([^\ue001]*)\ue001([^\ue002]*)\ue002/g)) {
       const pid = [...m[1]].map((c) => String.fromCharCode(c.charCodeAt(0) - 0xE100)).join("");
       if (pid.startsWith("say:") && (pid !== "say:scene" || pid in own)) out.push(m[2]);
@@ -5772,7 +5941,7 @@ void main() {
       const fruns = new Map();
       const stopF = (name) => fruns.delete(name);
       const goF = (name, here, extra) => { const w = ways.get(name); if (!w || fruns.has(name)) return; const u = { id: uid(), card: w.card.id, a: here, b: here, ...JSON.parse(JSON.stringify(w.params)), ...extra }; uses.push(u); fruns.set(name, u); };
-      const shots = []; let on = [], runs = new Map(); const uses = [], only = new Set();   // only: people who are just heard
+      const shots = []; let on = [], runs = new Map(); const uses = [], only = new Set(), beside = new Set();   // only: people who are just heard; beside: variants on with their card's other looks
       const sayOf = (p) => { const key = `${p.kind} ${pieces.filter((x, i) => i <= pieces.indexOf(p) && x.kind === p.kind).length}`;   // the page's sentences changed by hand, for this piece
         return Object.entries(Object.assign({}, P.parts || {}, (r.parts || {})[""] || {}, (r.parts || {})[key] || {})).filter(([k, v]) => k.startsWith("say:") && v).map(([, v]) => v); };
       // a kept voice note is in the words the page wrote, after the verb: out, or it would be said twice
@@ -5815,12 +5984,17 @@ void main() {
         for (const [n, db] of p.mix || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { use: "under", db: db == null ? -8 : db });
         for (const u of fruns.values()) u.b = here;
         for (const [name, put] of p.cards || []) {
-          if (put === "voice") only.add(name); else only.delete(name);
-          if (put) { on = on.filter((o) => o === name || !o.startsWith(name.split(".")[0] + ".")); if (!on.includes(name)) on.push(name); }
-          else on = on.filter((o) => o !== name && !o.startsWith(name + "."));
+          const base = name.split(".")[0], also = /^also/.test(put);
+          if (/voice$/.test(put)) only.add(name); else only.delete(name);
+          if (also) { if (on.some((o) => o.startsWith(base + ".") && !beside.has(o))) on = on.filter((o) => o !== base); }
+          else if (put) { beside.delete(name); on = on.filter((o) => o === name || !o.startsWith(base + ".")); }
+          if (!put) on = on.filter((o) => o !== name && !o.startsWith(name + "."));
+          else if (!on.includes(name)) on.push(name);
+          if (also) for (const o of on) if (o.startsWith(base + ".")) beside.add(o);
         }
-        for (const [name] of [...runs]) if (!on.includes(name)) runs.delete(name);
-        for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name) && !!runs.get(name).voice === only.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here, ...(only.has(name) ? { voice: true } : {}) }; uses.push(u); runs.set(name, u); } }
+        const out = on.filter((name) => name.includes(".") || !on.some((o) => o.startsWith(name + ".") && !beside.has(o)));   // a variant alone stands in for its card
+        for (const [name] of [...runs]) if (!out.includes(name)) runs.delete(name);
+        for (const name of out) { const c = byName.get(name); if (!c) continue; if (runs.has(name) && !!runs.get(name).voice === only.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here, ...(only.has(name) ? { voice: true } : {}) }; uses.push(u); runs.set(name, u); } }
       }
       shots.forEach((s) => delete s.flowed);
       for (const u of uses) { const c = cards.find((x) => x.id === u.card); if (c && c.kind === "person") { const base = cards.find((x) => x.id === c.of) || c; if (base.narrator) { if (u.voice) delete u.voice; else u.voice = false; } } }
@@ -6172,6 +6346,9 @@ void main() {
         prow("First shot", pick("sb.first", lens), { tip: "The length of a film's first shot. A shot added after it starts as long as the shot before." }),
         prow("New shots join with", pick("sb.join", [["flow", "a bridge"], ["cut", "a cut"]])),
         basic() ? null : prow("Bridges join", pick("sb.hold", HOLDS), { tip: "How a new film's bridges join their shots. Each film can still change it." })]),
+      part("Card names in a shot's words", [
+        el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, tk("Deleting a name takes its card off the shot", pref["sb.nameoff"] !== false, (c) => H3P.keep("sb.nameoff", c)))),
+        prow("Typing a name adds", pick("sb.look", [["last", "the variant it last had"], ["base", "the card itself"]]), { tip: "For a card with variants." })]),
       part("Rendering", [
         prow("Roll makes", pick("sb.roll", [2, 3, 4, 5, 6, 8, 10].map((n) => [n, `${n} takes`]), () => { if (sel.type) drawInspector(); })),
         prow("When a render finishes", pick("ping", H3P.PINGS, (x) => { if (x === "sound" || x === "both") H3P.beep(false); if (x === "notify" && Notification.permission === "default") Notification.requestPermission(); }),

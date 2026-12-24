@@ -231,6 +231,7 @@
   .chips { display:flex; flex-wrap:wrap; gap:4px; align-items:center; margin-top:8px; min-height:20px; }
   .chip { display:inline-flex; align-items:center; gap:5px; height:20px; padding:0 8px 0 6px; border-radius:10px; font-size:11.5px; background:var(--panel); border:1px solid var(--line); cursor:pointer; white-space:nowrap; }
   .chip:hover { border-color:var(--dim); } .chip i { width:8px; height:8px; border-radius:2px; flex:none; } .chip.warn { border-color:var(--warn); color:var(--warn); }
+  .chip .more { border:0; background:none; color:inherit; padding:0 6px; margin:0 -8px 0 -1px; height:18px; line-height:18px; font-size:10px; border-radius:0 9px 9px 0; border-left:1px solid var(--line); } .chip .more:hover { background:var(--line); }
   /* buttons with no words; adding a file */
   button.ib { width:24px; height:24px; padding:0; flex:none; display:inline-flex; align-items:center; justify-content:center; background:transparent; border-color:transparent; color:var(--dim); font-size:12px; }
   button.ib:hover:not(:disabled) { color:var(--text); border-color:var(--line); }
@@ -265,6 +266,7 @@
   /* under the words: a spoken line on one line, its quote taking what is left */
   .said .row.away { flex-wrap:nowrap; gap:8px; } .said .row.away .note { margin:0; } .said .row.away button { flex:none; }
   .said .row.sl1 { flex-wrap:nowrap; gap:4px; margin-top:6px; }
+  .said .row.sl1.who { flex-wrap:wrap; } .said .sl1.who .sq { flex:1 0 100%; }
   .said .sq { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .said .sl1 select { flex:none; field-sizing:content; max-width:92px; padding:1px 2px; font-size:11.5px; }
   .said .sl1 button { flex:none; padding:1px 6px; font-size:11.5px; white-space:nowrap; }

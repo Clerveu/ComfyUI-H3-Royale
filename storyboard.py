@@ -123,6 +123,9 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    a person's appearance and clothing, a thing's appearance, a place as shown in its pictures. A line that begins with its own <Subject ...> is sent as typed, once per picture.
    A variant (zara.soaked) takes zara's place while it is on, one variant at a time; -zara.soaked gives her
    back, and so does naming zara again. It uses zara's pictures, words, keep and voice where it gives none.
+   "also zara.soaked" puts it beside the look of her that is on, for two of her in one piece ("also voice
+   zara.soaked": heard, not seen). Each is a subject of its own: {zara.soaked} in the words is that one, and {zara}
+   is zara herself, or where only variants are on, the first of them.
    A look is words: they go where {look} is in the prompt, or after the piece's own text. "colour:" under a look
    ("colour: black and white, brightness 10, contrast 20, saturation 120, gamma 1.1, warmth 15") is done to the
    film's frames after rendering, on every piece the look is on; it is never sent. "lut:" under a look ("lut:
@@ -713,6 +716,8 @@ def parse(text):
     alt = "|".join(re.escape(n) for n in sorted(cards, key=len, reverse=True))
     card_rx = re.compile(rf"([+-]?)({alt})(?![\w.])(?=[ \t]*(?:,|\n|$)|[ \t]+[+-]?(?:{alt})(?![\w.]))") if cards else None
     ppl = "|".join(re.escape(n) for n in sorted((n for n, c in cards.items() if c["kind"] == "person"), key=len, reverse=True))
+    subj = "|".join(re.escape(n) for n in sorted((n for n, c in cards.items() if c["kind"] in SUBJECTS), key=len, reverse=True))
+    also_rx = re.compile(rf"also[ \t]+(voice[ \t]+)?({subj})(?![\w.])(?=[ \t]*(?:,|\n|$))") if subj else None   # beside its other looks
     voice_rx = re.compile(rf"voice[ \t]+({ppl})(?![\w.])(?=[ \t]*(?:,|\n|$))") if ppl else None   # heard, not seen
     sounds = {n: c["audio"] for n, c in cards.items() if c["audio"] is not None}
     snd_alt = "|".join(re.escape(n) for n in sorted(sounds, key=len, reverse=True))
@@ -741,6 +746,11 @@ def parse(text):
             cut = body.lstrip(" \t\r\n,")
             first_line = first_line and "\n" not in body[:len(body) - len(cut)]
             body = cut
+            s = also_rx.match(body) if also_rx and first_line else None
+            if s:
+                p.setdefault("cards", []).append((s.group(2), "also voice" if s.group(1) else "also"))
+                body = body[s.end():]
+                continue
             s = voice_rx.match(body) if voice_rx and first_line else None
             if s:
                 p.setdefault("cards", []).append((s.group(1), "voice"))
@@ -1026,15 +1036,16 @@ def _tags(word, numbers):
     return t[0] if len(t) == 1 else ", ".join(t[:-1]) + " and " + t[-1]
 
 
-def active_cards(cards, on):
+def active_cards(cards, on, beside=()):
     """The cards that are on, in the order they were written. A variant that is on stands in for its person or
-    place, and takes the pictures, keep and voice it doesn't give from them."""
+    place, and takes the pictures, keep and voice it doesn't give from them. beside: the variants that are on
+    beside their other looks and stand in for no one."""
     out = []
     for name, c in cards.items():
         if name not in on or c["kind"] not in SUBJECTS + WORDS + ("picture",):
             continue
         base = cards.get(name.split(".")[0]) if "." in name else None
-        if "." not in name and any(o.startswith(name + ".") for o in on):
+        if "." not in name and any(o.startswith(name + ".") and o not in beside for o in on):
             continue
         if base:
             own = c["images"] or c["clips"] or c["refmod"].get("look")
@@ -1099,9 +1110,12 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     for c in cards:
         if c["kind"] in SUBJECTS and not c.get("offscreen"):
             k = len(set(subjects.values())) + 1
-            subjects[c["name"]] = subjects[c["name"].split(".")[0]] = k
+            subjects[c["name"]] = k
+    for name, k in list(subjects.items()):   # {zara}: zara herself, or the first of her looks that is on
+        subjects.setdefault(name.split(".")[0], k)
     if info is not None:
-        info["subjects"] = {str(k): n for n, k in subjects.items() if "." not in n}
+        info["subjects"] = {str(k): n for n, k in subjects.items() if "." in n}
+        info["subjects"].update({str(k): n for n, k in subjects.items() if "." not in n})
     files = {}   # a file card that is on -> its tag here; "main.copy" answers to "main" as well
     for c in cards:
         if c["kind"] == "picture" and c["images"] and c["images"][0] in pos:
@@ -1543,6 +1557,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     modfiles_on = []   # the sound and video cards that are a RefMod alone and are on
     cards_on = []      # the cards that are on, carried from piece to piece
     voice_on = set()   # of those, the people who are only heard ("voice zara"), until they are named again
+    beside = set()     # of those, the variants that are on beside another look of their card ("also zara.soaked")
     # the media loader's videos and sounds, by its numbers: every one, or what the start line names
     there = {"video": refs["videos"] if refs else 0, "audio": len(ref_items)}
     have_refs = {k: set(range(1, there[k] + 1)) for k in there}
@@ -1652,7 +1667,16 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         for n in p["remove"]:
             have.discard(n)
         for name, put in p.get("cards") or ():
-            if put:
+            if str(put).startswith("also"):   # beside the look that is on: a look that had stepped back for it goes
+                base = name.split(".")[0]
+                if base in cards_on and any(o.startswith(base + ".") and o not in beside for o in cards_on):
+                    cards_on.remove(base)
+                if name not in cards_on:
+                    cards_on.append(name)
+                beside.update(o for o in cards_on if o.startswith(base + "."))
+                (voice_on.add if put == "also voice" else voice_on.discard)(name)
+            elif put:
+                beside.discard(name)
                 # the person or place itself again: its variants step back. A variant: the other variants do
                 cards_on = [o for o in cards_on if o == name or not o.startswith(name.split(".")[0] + ".")]
                 if name not in cards_on:
@@ -1660,7 +1684,11 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 (voice_on.add if put == "voice" else voice_on.discard)(name)
             else:
                 cards_on = [o for o in cards_on if o != name and not o.startswith(name + ".")]
-        mine_cards = [dict(c, offscreen=True) if c["name"] in voice_on else c for c in active_cards(cards, cards_on)]
+        mine_cards = [dict(c, offscreen=True) if c["name"] in voice_on else c for c in active_cards(cards, cards_on, beside)]
+        meant = {}   # whom {zara} is: herself, or the first of her looks that is on
+        for c in mine_cards:
+            b = c["name"].split(".")[0]
+            meant[b] = b if c["name"] == b else meant.get(b, c["name"])
         p = dict(p, text=narrated(p["text"]))
         if copying is not None and any(k == "audio" and n == copying[0] and not on for k, n, on in p.get("refs") or ()):
             copying = None   # -audio N stops a copied sound from this piece on
@@ -1675,7 +1703,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         raw_words = (prompt or "") + "\n" + (p["text"] or beat or "")
         for k, c in enumerate(mine_cards):
             if c["kind"] == "person" and not whole and ((c["voice"] is not None and 1 <= c["voice"] <= there["audio"]) or c["refmod"].get("voice")):
-                said_as = rf"\{{(?:{re.escape(c['name'])}|{re.escape(c['name'].split('.')[0])})\}}" + (rf"|(?<!\w){re.escape(c['heard'])}" if c.get("heard") and (not tells or c["name"].split(".")[0] in tells) else "")   # or as their narrator voice
+                own = re.escape(c["name"]) + (f"|{re.escape(c['name'].split('.')[0])}" if meant[c["name"].split(".")[0]] == c["name"] else "")
+                said_as = rf"\{{(?:{own})\}}" + (rf"|(?<!\w){re.escape(c['heard'])}" if c.get("heard") and (not tells or c["name"].split(".")[0] in tells) else "")   # or as their narrator voice
                 m = re.search(rf"(?:{said_as})\s*\(S\d+\)", raw_words, re.I)
                 if m and "<d>" in raw_words[m.end():]:
                     mine_cards[k] = dict(c, speaks=True, narrates=not tells or c["name"].split(".")[0] in tells)
