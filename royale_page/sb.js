@@ -474,13 +474,27 @@
   const lastOf = (rx, t) => { let i = -1, x; const r = new RegExp(rx.source, "gi"); while ((x = r.exec(t))) i = x.index; return i; };
   const baseOf = (c) => (c.of ? cardOf(c.of) || c : c);
   function people(cards) { const out = []; for (const c of cards) if (c.kind === "person" && !out.includes(baseOf(c))) out.push(baseOf(c)); return out; }
+  // Whose words a quote is: the name ahead of the speaking word, not whichever is nearest the quote ("The captain says
+  // to the pilot"). A name something is done to or beside ("to the pilot", "looks at ben and says", "ben's cup") gives
+  // way to one that isn't. first: the earliest such name rather than the latest, for what follows a quote
+  const TO = /\b(?:to|at|toward|towards|with|for|of|from|about|near|behind|past|beside|by|around|between|against|into|onto|over|under|on|after|before|opposite)\s+(?:(?:the|an?|his|her|their)\s+)?$/i;
+  function subjectIn(ppl, t, first) {
+    const hits = [];
+    for (const p of ppl) for (const m of t.matchAll(new RegExp(`\\b${p.name}\\b`, "gi"))) {
+      const object = TO.test(t.slice(0, m.index)), owner = /^['’]s\b(?!\s+(?:[\w-]+\s+){0,2}voice)/i.test(t.slice(m.index + m[0].length));
+      hits.push({ p, i: m.index, weak: object ? 2 : owner ? 1 : 0 });
+    }
+    hits.sort((a, b) => a.weak - b.weak || (first ? a.i - b.i : b.i - a.i));
+    return hits.length ? hits[0].p : null;
+  }
   function quotes(b, cards) {   // every quoted stretch of a block's words: where, spoken or not, and by whom
     const text = b.text || "", ppl = people(cards), out = [], rx = /"([^"\n]+)"|“([^”\n]+)”/g;
     let m, prev = 0;
+    const al = aliases(text, cards), named = (t) => al.reduce((x, [rx_, to]) => x.replace(rx_, to), t);
     while ((m = rx.exec(text))) {
       const inner = (m[1] || m[2]).trim(), a = m.index, z = a + m[0].length, before = text.slice(prev, a);
-      const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
-      const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
+      const lead = named(before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1));
+      const after = named(text.slice(z, z + 40).split(/[.!?\n"“]/)[0]);
       const say = lastOf(SAY, lead), thing = lastOf(THING, lead.replace(/\boff-screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
       const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + p.name).join("")})\\b`, "i");
       const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) ? lead.length : -1);
@@ -489,9 +503,9 @@
       let who = null;
       if (o.who) who = ppl.find((p) => p.id === o.who) || null;
       else {
-        let at = -1;
-        for (const p of ppl) { const i = lastOf(new RegExp(`\\b${p.name}\\b`), lead); if (i > at) { at = i; who = p; } }
-        if (!who) who = ppl.find((p) => new RegExp(`\\b${p.name}\\b`, "i").test(after)) || (ppl.length === 1 ? ppl[0] : null);
+        if (say >= 0) who = subjectIn(ppl, lead.slice(0, say));
+        if (!who) { let at = -1; for (const p of ppl) { const i = lastOf(new RegExp(`\\b${p.name}\\b`), lead); if (i > at) { at = i; who = p; } } }
+        if (!who) who = subjectIn(ppl, after, true) || (ppl.length === 1 ? ppl[0] : null);
       }
       // a voiceover: said so in the words or on its row, or by someone who is only heard here
       const vo = speech && !sing && !!who && (heardOnly(cards, who) || (o.vo != null ? o.vo : /\bvoice-?\s?over\b/i.test(lead)));
@@ -500,9 +514,23 @@
     }
     return out;
   }
-  function nameRx(cards) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
-    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").map((c) => baseOf(c).name))].filter(Boolean).sort((a, b) => b.length - a.length);
-    return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|")})(?![\\w}>])`, "gi") : null;
+  // A variant that is on answers to its own name too ("mendedpack" for backpack.mendedpack), where the words don't name
+  // the one it is a variant of: "zara is soaked" stays as it reads, and so does a word after "is" or "looks". 
+  // -> [[the variant's name as it is found, the name it stands for, the variant's name]]
+  const LINKED = "(?<!\\b(?:is|are|was|were|be|been|being|looks?|looked|gets?|got|getting|becomes?|feels?|seems?|very|so|all|completely|totally)\\s)";
+  function aliases(text, cards) {
+    const bare = (text || "").replace(/"[^"\n]+"|“[^”\n]+”/g, " "), out = [];
+    for (const v of cards) {
+      const base = v.of && baseOf(v);
+      if (!base || base === v || !isSubject(v) || !v.name || !base.name || P.cards.some((x) => !x.of && x.name === v.name) || nameIn(base, "i").test(bare)) continue;
+      out.push([new RegExp(`(?<![{\\w.<])${LINKED}${v.name}(?![\\w}>])`, "gi"), base.name, v.name]);
+    }
+    return out;
+  }
+  function nameRx(cards, al = []) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
+    const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").map((c) => baseOf(c).name))].filter(Boolean);
+    const all = [...names, ...al.map(([, , v]) => LINKED + v)].sort((a, b) => b.replace(LINKED, "").length - a.replace(LINKED, "").length);
+    return all.length ? new RegExp(`(?<![{\\w.<])(${all.join("|")})(?![\\w}>])`, "gi") : null;
   }
   // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
   const nameIn = (c, flags) => new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, flags);
@@ -572,9 +600,10 @@
   }
   function sendable0(b, cards, info, marks, lead) {
     const own = partsOf(b), M = marks ? mk : (pid, t) => t, said = (pid, t) => M(pid, pid in own ? own[pid] : t);
-    const text = b.text || "", rx = nameRx(cards), order = [], seen = new Set();
+    const text = b.text || "", al = aliases(text, cards), rx = nameRx(cards, al), order = [], seen = new Set();
+    const meant = (n) => (al.find((a) => a[2] === n.toLowerCase()) || [0, n.toLowerCase()])[1];
     const art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");   // "the guitar." -> the tag alone; "the diner counter" keeps its "the"
-    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(n.toLowerCase()); return `{${n.toLowerCase()}}`; }) : t);
+    const tag = (t) => (rx ? t.replace(art, "").replace(rx, (n) => { seen.add(meant(n)); return `{${meant(n)}}`; }) : t);
     const qs = quotes(b, cards), spoke = new Set(), voiced = new Set();
     const many = new Set(qs.filter((q) => q.speech && !q.sing && q.who).map((q) => q.who)).size > 1;   // two or more people speak here
     let out = "", at = 0, stop = null;   // stop: [where in the text, the sentence] still to be put in after a line
@@ -669,8 +698,9 @@
     return out.replace(/\{(look|music|task|summary|soundscape|beat)\}/gi, "$1");
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
-    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
+    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", al = aliases(text, cards), rx = nameRx(cards, al);
     const kind = new Map(cards.filter((c) => !isWords(c) && !isLora(c)).map((c) => [baseOf(c).name, c.kind])), hue = new Map(cards.filter((c) => colOf(c)).map((c) => [baseOf(c).name, colOf(c)]));
+    for (const [, to, v] of al) { kind.set(v, kind.get(to)); if (hue.has(to)) hue.set(v, hue.get(to)); }
     const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}"${hue.has(x.toLowerCase()) ? ` style="background:${hue.get(x.toLowerCase())}55"` : ""}>${esc(x)}</mark>` : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
