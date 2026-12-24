@@ -1161,13 +1161,15 @@
     picks: C.mods.map((m) => Object.assign({}, m.look ? { visual: { file: m.vfile, w: 1 } } : {}, m.voice ? { audio: { file: m.afile, w: 1 } } : {})) }) } });
 
   // ---------------------------------------------------------------- saving, undo
-  let saveTimer = 0;
-  function save() { clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
+  let saveTimer = 0, rev = 0, savedRev = 0;   // the changes made, and how many of them are kept
+  const paintSaved = () => { $("#saved").textContent = savedRev === rev ? "Saved" : ""; };   // by the film's title
+  function save() { rev++; paintSaved(); clearTimeout(saveTimer); saveTimer = setTimeout(saveNow, 700); }
   async function saveNow() {
     clearTimeout(saveTimer);
     if (!P) return;
     P.edited = Date.now();
-    try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(P) }); }
+    const at = rev;
+    try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(P) }); savedRev = Math.max(savedRev, at); paintSaved(); }
     catch (e) { say("Couldn't save this film: " + e.message, true); }
   }
   // undo and redo: the film as it was, without its takes (a render that lands meanwhile is never undone)
@@ -1273,7 +1275,7 @@
   function say(text, bad) { if (roll && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
 
   // ---------------------------------------------------------------- drawing
-  function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; }
+  function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; paintSaved(); }
   function drawStates() {
     for (const b of document.querySelectorAll(".blk[data-ref]")) {
       const st = stateOf(b.dataset.ref), dot = $(".dot", b);
@@ -2480,7 +2482,15 @@
       sel = { type: "shot", ids: [sref(sh)] };
     });
     toMarker();
+    showNewShot();
     const t = $("#insp textarea"); if (t) t.focus();
+  }
+  // the timeline along to the shot just added, and to "+ shot" after it, where they are past its right-hand edge
+  function showNewShot() {
+    const sc = $("#tlscroll"), b = $(`.blk[data-ref="${sel.ids[0]}"]`), end = $("#addloop") || $("#addbare"); if (!b || !end) return;
+    const over = end.getBoundingClientRect().right + 8 - (sc.getBoundingClientRect().left + sc.clientWidth);
+    const room = b.getBoundingClientRect().left - $("#tlhead").getBoundingClientRect().right - 8;   // never past its own start
+    if (over > 0) sc.scrollLeft += Math.max(0, Math.min(over, room));
   }
   function select(type, id, add) {
     if (!(type === "card" && rowSel.has(id))) rowSel = new Set();
@@ -2938,10 +2948,10 @@
       // a recording that is the whole of the sound: a line typed here is never heard, and their voice isn't sent
       if (cards.song && spoken.length) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: "Only the song is heard here." }),
         el("button", { text: "Music under the scene", title: "On every shot the song is on", onclick: () => songUnder(cards.uses) })));
-      else if (spoken.length && cards.uses.some((u) => (cardOf(u.card) || {}).kind === "video" && keepsSound(u)))
-        list.append(el("div", { class: "note warn", text: "Only the video's own sound is heard here." }));
+      const loud = cards.uses.some((u) => (cardOf(u.card) || {}).kind === "video" && keepsSound(u));
+      if (!cards.song && loud && spoken.length) list.append(el("div", { class: "note warn", text: "Only the video's own sound is heard here." }));
       // a voice goes with a line in quotes: a sound made without one is made in a voice H3 isn't told about
-      if (!cards.song) for (const p of soundMakers(b, cards)) {
+      if (!cards.song && !loud) for (const p of soundMakers(b, cards)) {
         if (hasVoice(cards, p) && !spoken.some((q) => q.who === p)) list.append(el("div", { class: "note warn", text: `${p.name}'s voice isn't sent here: it only goes with a line in quotes.` }));
       }
       if (lost.length && oneLine(b.text)) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => c.name).join(", ")}`,
