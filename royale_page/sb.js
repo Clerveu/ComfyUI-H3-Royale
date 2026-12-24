@@ -5522,7 +5522,8 @@ void main() {
       dlgFoot(el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("button", { class: "go", text: "Open this text", onclick: () => openText(ta.value, C.storyboard) })));
   }
   const OWN_WORDS = /\s*(?:\{[\w.]+\}'s lips remain completely closed\.|\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
-  const unsent = (t, byName) => (t || "").replace(OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/\{([\w.]+)\.narrator\}/gi, "{$1}").replace(/ in an off-screen voiceover:/g, " in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
+  // own: the page's sentences are out of t already, so any like them left in it were typed, and stay
+  const unsent = (t, byName, own) => (t || "").replace(own ? /(?!)/ : OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/\{([\w.]+)\.narrator\}/gi, "{$1}").replace(/ in an off-screen voiceover:/g, " in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
     .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? n.split(".")[0] : m0));
   // a block's own settings as the storyboard reads them, in the page's shape: a LoRA's strength in loras, its
   // sides and blocks in lside, another file in its place (written as this one at 0, that one on) in lfile
@@ -5555,25 +5556,65 @@ void main() {
   const modFrom = (c, ch) => { const x = (c.refmod || {})[ch]; if (!x) return null; const m = modLib.find((o) => o.name.toLowerCase() === String(x.name).toLowerCase() && (ch === "look" ? o.look : o.voice));
     return x.asked === false && !m ? null : Object.assign({ name: m ? m.name : x.name }, +x.weight === 1 ? {} : { w: +x.weight }); };
   // shown: the text as the window opened it. A card it didn't list stays: leaving it out again says nothing
-  const heardNote = (c, was) => {   // what a voice is like, from the text's heard: line; as the card has it, where they say the same
-    const n = (/^(?:(?:fe)?male )?narrator voice, (.+)$/i.exec(oneLine(c.heard)) || [])[1] || "", had = oneLine(was && was.voiceNote);
-    return asLike(had) === n ? had : n;
+  // what a voice is like, from the text's heard: line, in whatever words; as the card has it, where they say the same.
+  // "narrator voice" ahead of it is the page's own. -> null when there is no line, which says nothing about the voice
+  const heardNote = (c, was) => {
+    const line = oneLine(c.heard); if (!line) return null;
+    const n = line.replace(/^(?:(?:fe)?male )?narrator voice(?=\s*(?:[,:;.\u2013\u2014-]|$))[\s,:;.\u2013\u2014-]*/i, ""), had = oneLine(was && was.voiceNote);
+    return asLike(had) === asLike(n) ? had : n;
   };
+  // "voice: a hoarse voice" typed under a person, with no sound to go with it: theirs too. The storyboard only reads
+  // "voice: audio 2", and would run these words onto the line above. -> [the text without them, Map(card name -> words)]
+  function typedVoices(text) {
+    const said = new Map(), at = text.search(/^[ \t]*[>~]/m), head = at < 0 ? text : text.slice(0, at);
+    let who = null;
+    const kept = head.split("\n").filter((l) => {
+      const c = /^\s*(\w+)\s+([A-Za-z][\w.]*)\s*:/.exec(l); if (c) { who = c[1].toLowerCase() === "person" ? c[2].toLowerCase() : null; return true; }
+      const v = /^\s*voice\s*:(?!\s*audio\s+\d)\s*(.*?)\s*$/i.exec(l); if (!v || !who || !v[1]) return true;
+      said.set(who, v[1]); return false;
+    });
+    return [kept.join("\n") + (at < 0 ? "" : text.slice(at)), said];
+  }
   function namedNowhere() {   // cards named on shots they have no bar on, said once for the film
     const n = new Map();
     for (const s of P.shots) { const on = onAtRef(sref(s)); for (const c of namedAway(s, withCtx(on.filter((x) => on.uses.some((u) => u.card === x.id)), on.uses))) n.set(c.name, (n.get(c.name) || 0) + 1); }
     return n.size ? `Named on shots they aren't on: ${[...n].map(([k, v]) => `${k} (${v})`).join(", ")}.` : "";
   }
+  // the sentences the page writes into a block's words, as they stand in what the text window shows of it. The one a
+  // place is set by stays in the words as it always has, unless it was changed by hand
+  function pageSentences(b, ref) {
+    const all = onAtRef(ref), cards = Object.assign(all.filter((c, k) => !c.of || !all.slice(k + 1).some((x) => x.of === c.of)), { uses: all.uses, heard: all.heard, song: all.song });
+    const out = [], own = partsOf(b);
+    for (const m of sendable(b, cards, null, true).matchAll(/\ue000([^\ue001]*)\ue001([^\ue002]*)\ue002/g)) {
+      const pid = [...m[1]].map((c) => String.fromCharCode(c.charCodeAt(0) - 0xE100)).join("");
+      if (pid.startsWith("say:") && (pid !== "say:scene" || pid in own)) out.push(m[2]);
+    }
+    return out;
+  }
+  // t without the sentences the page wrote: was and now are what it writes into that block, before the text was
+  // changed and as it is now read; each comes out as many times as the page wrote it, and no more
+  function withoutSentences(t, was, now) {
+    const times = (list, s) => list.filter((x) => x === s).length;
+    for (const s of new Set([...was, ...now])) for (let k = Math.max(times(was, s), times(now, s)); k > 0; k--) {
+      const i = t.lastIndexOf(s); if (i >= 0) t = t.slice(0, i) + t.slice(i + s.length);
+    }
+    return t.replace(/ {2,}/g, " ").replace(/ +\n/g, "\n").trim();
+  }
   async function openText(text, shown) {
     let r;
     await readMods();
-    try { r = await post("/h3royale/sb/read", { text }); } catch (e) { r = { error: e.message }; }
+    const [plain, typed] = typedVoices(text);
+    try { r = await post("/h3royale/sb/read", { text: plain }); } catch (e) { r = { error: e.message }; }
     if (r.error) { await ask(r.error, { only: true }); return; }
     const pieces = r.pieces || [];
     if (!pieces.length) { await ask("There is no shot in that text. A shot starts with > on a line.", { only: true }); return; }
     const C0 = compile(), known = new Map(C0.entries.map((e) => [e.name, e]));   // the ways this film already uses its files
     const listed = new Set([...(shown || C0.storyboard).split(/^[>~]/m)[0].matchAll(/^(\w+) ([\w.]+):/gm)].map((m) => (/^(sound|song|video)$/.test(m[1]) ? m[2].split(".")[0] : m[2]).toLowerCase()));
     let moved = 0;   // lengths H3 can't make, moved to one it can
+    // the page's sentences in each block as it was, by its seed, which the text carries (copies share one: in their order)
+    const wrote = new Map(), taken = new Map();
+    for (const ref of C0.refs) { const b = blockOf(ref), k = b && `${ref[0] === "s" ? "shot" : "bridge"} ${b.seed}`; if (b) wrote.set(k, [...(wrote.get(k) || []), pageSentences(b, ref)]); }
+    const wroteIn = (k) => { const n = taken.get(k) || 0, all = wrote.get(k) || []; taken.set(k, n + 1); return all[Math.min(n, all.length - 1)] || []; };
     edit(() => {
       const old = new Map(P.cards.map((c) => [cardName(c), c])), cards = [], byName = new Map(), ways = new Map(), byNo = new Map();
       for (const [name, c] of Object.entries(r.cards || {})) {
@@ -5604,7 +5645,7 @@ void main() {
         const same = was && was.kind === c.kind, { level, col, bw, lut, mod, vmod, ...had } = same ? was : {};
         const card = { ...had, id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.kind === "picture" ? (c.desc || "").replace(/^<Picture> is /, "") : c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
                        clips: was ? was.clips || [] : [], move: c.move || "", pron: was ? was.pron : undefined,
-                       voice: was ? was.voice || null : null, voiceNote: c.voice_note || heardNote(c, was) || (was && was.voiceNote) || "", lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
+                       voice: was ? was.voice || null : null, voiceNote: typed.get(name) || c.voice_note || (heardNote(c, was) ?? (was && was.voiceNote) ?? ""), lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
         if (modFrom(c, "look")) card.mod = modFrom(c, "look");
         if (c.kind === "person" && modFrom(c, "voice")) card.vmod = modFrom(c, "voice");
         // never written, so never taken away: a RefMod the text had no line for, a level that goes unsaid
@@ -5627,24 +5668,27 @@ void main() {
       const sayOf = (p) => { const key = `${p.kind} ${pieces.filter((x, i) => i <= pieces.indexOf(p) && x.kind === p.kind).length}`;   // the page's sentences changed by hand, for this piece
         return Object.entries(Object.assign({}, P.parts || {}, (r.parts || {})[""] || {}, (r.parts || {})[key] || {})).filter(([k, v]) => k.startsWith("say:") && v).map(([, v]) => v); };
       // a kept voice note is in the words the page wrote, after the verb: out, or it would be said twice
-      const notes = cards.filter((c) => c.kind === "person").map((c) => oneLine(c.voiceNote).replace(/[.,;]+$/, "")).filter(Boolean).map((n) => new RegExp(`(?<=${SAY.source}) in ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i"));
+      // (the note it had too, where the text changed it: the words still carry the old one)
+      const notes = [...new Set(cards.filter((c) => c.kind === "person").flatMap((c) => [c.voiceNote, (old.get(cardName(c)) || {}).voiceNote]).map((v) => oneLine(v).replace(/[.,;]+$/, "")).filter(Boolean))].map((n) => new RegExp(`(?<=${SAY.source}) in ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i"));
       const unnoted = (t) => notes.reduce((x, rx) => x.replace(rx, ""), t || "");
-      const unsaid = (t, p) => sayOf(p).reduce((x, v) => x.split(" " + v).join("").split(v).join(""), t || "").replace(/ {2,}/g, " ").trim();
+      const made = [];   // [shot or join, the shot it is on or after, its words as the text had them, its piece]
       for (const p of pieces) {
         const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
         const asked = p.frames || (p.seconds || 0) * FPS, off = asked && Math.abs(frames - asked) >= (p.frames ? 1 : 0.05 * FPS);   // seconds: as they show, to a tenth
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
           if (off) moved++;
-          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsaid(unsent(unnoted(p.text), byName), p), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
+          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(unnoted(p.text), byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
           last.flowed = true;
+          made.push([last.join, last, unnoted(p.text), p]);
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
           if (off) moved++;
-          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsaid(unsent(unnoted(p.text), byName), p), shots.length && P.settings.lead_in !== false ? 17 : 0), seed: p.seed || newSeed(),
+          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(unnoted(p.text), byName), shots.length && P.settings.lead_in !== false ? 17 : 0), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
                                                 trim: p.trim || null, speed: p.speed || null, rev: !!p.reverse, frz: p.freeze || null, fade: p.fade || null, dis: p.dissolve || null, vol: p.volume || null, mute: !!p.mute });
           shots.push(sh);
+          made.push([sh, sh, unnoted(p.text), p, shots.length > 1 && P.settings.lead_in !== false ? 17 : 0]);
         }
         const here = p.kind === "bridge" ? jref(shots[shots.length - 1]) : sref(shots[shots.length - 1]);
         {   // the parts of what it is sent changed by hand, as the text has them for it (its section 5)
@@ -5683,6 +5727,13 @@ void main() {
       for (const o of P.cards) if (!listed.has(cardName(o)) && !byName.has(cardName(o)) && !cards.includes(o)) cards.push(o);
       P.cards = cards; P.shots = shots; P.uses = uses; P.loop = !!(pieces[pieces.length - 1] || {}).loop; sel = { type: null, ids: [] };
       P.parts = Object.assign(Object.fromEntries(Object.entries(P.parts || {}).filter(([k]) => k.startsWith("say:"))), (r.parts || {})[""] || {});
+      // only now is it known what the page writes into each: a sentence typed by hand that it doesn't write stays
+      sungMemo = null;
+      const written = made.map(([b, sh]) => pageSentences(b, b === sh ? sref(sh) : jref(sh)));
+      made.forEach(([b, sh, t, p, lead], k) => {
+        const own = withoutSentences(t, wroteIn(`${p.kind} ${b.seed}`), written[k]);
+        b.text = b === sh ? cutsBack(unsent(own, byName, true), lead) : unsent(own, byName, true);
+      });
     });
     closeDialog();
     const told = [moved ? `${moved} length${moved > 1 ? "s" : ""} moved to the nearest H3 can make.` : "", namedNowhere(), (r.notes || [])[0]].filter(Boolean).join(" ");
