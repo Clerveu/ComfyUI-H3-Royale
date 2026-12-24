@@ -76,6 +76,7 @@ window.H3Tutorial = (page) => {
     const best = (kind) => of(kind).find(used) || of(kind).find((c) => (c.pics || []).length) || of(kind)[0];
     const star = best("person"), place = best("place");
 
+    if (!read.includes("hello") && !P.cards.length && !P.shots.length) return { n: 1, id: "hello", hello: true, say: [] };
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
     // a card: + New, its kind, its name, its picture, and for someone how they are referred to. -> what is still to do of it, or null
     const make = (n, kind, c, first) => {
@@ -105,12 +106,13 @@ window.H3Tutorial = (page) => {
 
     const chosen = sel.type === "shot" && P.shots.find((s) => "s:" + s.id === sel.ids[0]), sh = P.shots.find((s) => on(s, "person")) || chosen || P.shots[0];
     const who = on(sh, "person"), where = on(sh, "place"), she = who ? who.c : star, typed = !!(sh.text || "").trim();
+    const speaks = page.quotes(sh, page.onAtRef("s:" + sh.id)).some((q) => q.speech), quiet = Date.now() - lastKey > 2500;   // speaks: something in it the page takes as said aloud
     const eg = `${cap(she.name)} walks in and says "First tip! Make sure you give characters enough to say or do, or they'll babble."`;
     const words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea"), bar = (x) => () => $(`#lanes .bar[data-use="${x.u.id}"]`);
-    if (!read.includes("words") || !typed) {
+    if (!read.includes("words") || !speaks) {
       if (chosen !== sh) return { n: 4, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot to open it."], act: block(sh), show: () => click(block(sh)) };
-      return { n: 4, in: ["insp", "tl"], id: "words" + typed, eg, say: ["This is the shot's prompt. Write what happens in it, and put anything they say in quotes. Try this:"],
-        act: typed && Date.now() - lastKey > 1200 ? () => $("#tut .next") : words, next: typed ? "words" : null, show: typed ? null : () => type(box, eg) };
+      return { n: 4, in: ["insp", "tl"], id: "words" + speaks, eg, say: [typed && !speaks && quiet ? "Now give them something to say, in quotes after \"says\". Try this:" : "This is the shot's prompt. Write what happens in it, and put anything they say in quotes. Try this:"],
+        act: speaks && Date.now() - lastKey > 1200 ? () => $("#tut .next") : words, next: speaks ? "words" : null, show: speaks || (typed && !quiet) ? null : () => type(box, eg) };
     }
     if (!who) return { n: 4, in: ["bin", "tl"], id: "who", eg, act: words, also: card(star), goal: block(sh), show: () => pull(card(star), block(sh)),
       say: [nameOf(star), " isn't in this shot yet. Most cards are automatically added to shots when their name is typed in the prompt. All cards can be added by dragging them onto the shot."] };
@@ -124,7 +126,8 @@ window.H3Tutorial = (page) => {
     if (page.busy()) return { n: 6, id: "busy", say: ["Your shot is rendering."], live: () => $("#status").textContent };
     if (state !== "ok") return { n: 6, id: "render" + bad, act: all, show: () => click(all), live: bad ? () => $("#status").textContent : null,
       say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render what needs it"), " to try again."] : ["Your shot has everything it needs. Press ", b("Render what needs it"), " to make it."] };
-    return { n: 6, id: "end", done: true, act: () => (played ? null : $("#view .cap .pp:not(.pp0):not(.loopbtn)")), say: ["That's your first shot! Press play to watch it."] };
+    if (!played) return { n: 6, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: ["That's your first shot! Press play to watch it."] };
+    return { n: 6, id: "seen", done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
   }
   // what a step needs is behind the library: back from there first
   function now() {
@@ -134,7 +137,7 @@ window.H3Tutorial = (page) => {
   }
   let lastKey = 0, played = false, tried = false;   // tried: a render was asked for here, so what is said in red is about it
   document.addEventListener("input", () => { lastKey = Date.now(); }, true);
-  document.addEventListener("click", (e) => { if (step && step.done && e.target.closest("#view .cap .pp:not(.loopbtn):not(.mutebtn)")) played = true; if (e.target.closest("button") && /^Render/.test(e.target.closest("button").textContent)) tried = true; }, true);
+  document.addEventListener("click", (e) => { if (step && step.last && e.target.closest("#view .cap .pp:not(.loopbtn):not(.mutebtn)")) played = true; if (e.target.closest("button") && /^Render/.test(e.target.closest("button").textContent)) tried = true; }, true);
 
   // ---- its strip under the top bar, and the rings
   let strip = null, fx = null, drawn = "", step = null;
@@ -155,8 +158,21 @@ window.H3Tutorial = (page) => {
     if (H3P.has("sb.tools")) lay.tools = H3P.pref["sb.tools"];
     page.applyTools(); page.applyLay(); page.keepLay(); page.draw();
   }
-  function close() { stop(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut"); }
+  function close() { stop(); const h = $("#tuthello"); if (h) h.remove(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut"); }
+  // what it is for, in a window before the first line (the owner's words)
+  function hello() {
+    const go_ = el("button", { class: "go", text: "Let's make one", onclick: () => keep({ read: [...(mark().read || []), "hello"] }) });
+    document.body.append(el("div", { id: "tuthello" }, el("div", { class: "dlg" },
+      el("div", { class: "dhead" }, el("h2", { text: "Your first shot" }), el("button", { class: "x", text: "✕", title: "End the tutorial", onclick: () => keep({ over: true }) })),
+      el("p", { text: "In this tutorial you'll learn:" }),
+      el("ul", {}, ...["What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"].map((t) => el("li", { text: t }))),
+      el("p", {}, "You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", el("i", { text: "good" }), " further down the line."),
+      el("div", { class: "dfoot" }, el("span", { class: "grow" }), go_))));
+    go_.focus();
+  }
   function paint(s) {
+    const h = $("#tuthello"); if (h) h.remove();
+    if (s.hello) hello();
     strip.textContent = "";
     strip.append(...[el("div", { class: "say" }, ...s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text }))),
         s.eg ? el("div", { class: "eg", text: s.eg }) : null, s.live ? el("div", { class: "live" }) : null),
@@ -189,7 +205,7 @@ window.H3Tutorial = (page) => {
     if (!run && lay.before && page.P()) restore();
     if (strip) {
       step = now();
-      const k = JSON.stringify([page.P().id, step.id, step.say]);
+      const k = JSON.stringify([page.P().id, step.id, step.say, !!step.show]);
       // a panel this step needs never stays folded; with a new line, everything folded meanwhile is open again
       if ((k !== drawn || (step.in || []).some((x) => lay[x])) && unfold()) { page.applyLay(); page.draw(); step = now(); }
       if (k !== drawn) { drawn = k; stop(); paint(step); }
