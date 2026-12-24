@@ -1534,12 +1534,11 @@
     }
     return [best || base, null];
   }
-  // the bar a card has on a block changed there only: another look of it, or heard and not seen
-  function rebarHere(c, ref, to, says) {
+  // the bar a card has on a block, there only: another look of it
+  function rebarHere(c, ref, to) {
     const us = usesOn(ref, c.id); if (!us.length) return;
-    rebar(ref, us, { card: to.id, says: JSON.parse(JSON.stringify(Object.assign(saysOf(us[0]), says))) });
+    rebar(ref, us, { card: to.id, says: saysOf(us[0]) });
   }
-  function hearHere(c, ref, v) { const x = { card: c.id }; setHeard(x, v); guarded(() => rebarHere(c, ref, c, { voice: x.voice })); }
   function swapLook(c, ref, to) {   // the words go on meaning whom they meant
     const b = blockOf(ref);
     guarded(() => {
@@ -3055,12 +3054,10 @@
       for (const q of quotes(b, cards)) {
         const quote = (cls, pre) => el("span", { class: "sq " + cls, text: `${pre}“${q.inner}”`, title: q.inner });
         if (!q.speech) { list.append(el("div", { class: "row sm sl1" }, quote("dim", ""), el("span", { class: "dim", text: "not spoken" }), el("button", { text: "It is spoken", onclick: () => put(q.inner, { speech: true }) }))); continue; }
-        const look = q.who && !q.sing && (q.who.look || kinOn(bars, q.who)[0]), away = look && heardOnly(cards, q.who);
         const who = el("select", { title: "Who says it" }, ...ppl.map((p) => el("option", { value: p.id, text: p.name })), el("option", { value: "none", text: ppl.length ? "no one on this shot" : "no one named" }));
         who.value = q.who ? q.who.id : "none"; who.onchange = () => put(q.inner, { who: who.value });
-        list.append(el("div", { class: "row sm sl1 who" }, quote(q.unsure ? "bad" : "", q.unsure ? "who says " : q.sing ? "sings " : ""), who,
+        list.append(el("div", { class: "row sm sl1" }, quote(q.unsure ? "bad" : "", q.unsure ? "who says " : q.sing ? "sings " : ""), who,
           q.who && !q.sing && !heardOnly(cards, q.who) ? el("button", { class: q.vo ? "on" : "", text: "Voiceover", title: "We hear it while they are on screen with their mouth closed", onclick: () => put(q.inner, { vo: !q.vo }) }) : null,
-          look ? el("button", { class: away ? "on" : "", text: "Heard, not seen", title: `They are off screen in this ${b.kind ? "bridge" : "shot"}`, onclick: () => hearHere(look, ref, !away) }) : null,
           el("button", { text: "Not spoken", title: "These words are not said aloud (writing on a sign, a title)", onclick: () => put(q.inner, { speech: false }) })));
       }
       const qs = quotes(b, cards), spoken = qs.filter((q) => q.speech && !q.sing);
