@@ -10,7 +10,7 @@
 (() => {
   "use strict";
   const PREF0 = { volume: 0.8, muted: false, start_muted: false, ping: "tab", "sb.start": "last", "sb.language": "English", "sb.first": 124,
-                  "sb.join": "flow", "sb.nameoff": true, "sb.look": "last", "sb.hold": 5, "sb.roll": 4, "sb.time": "s", "sb.tools": null, "sb.export": "dl", "sb.films": {} };
+                  "sb.join": "flow", "sb.nameoff": true, "sb.motion": true, "sb.look": "last", "sb.hold": 5, "sb.roll": 4, "sb.time": "s", "sb.tools": null, "sb.export": "dl", "sb.films": {} };
   const pref = Object.assign({}, PREF0), timers = {}, read = new Set();
   const post = (k) => fetch(`/api/settings/${encodeURIComponent("H3Royale." + k)}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pref[k]), keepalive: true }).catch(() => {});
   function keep(k, v, now) { pref[k] = v; read.add(k); clearTimeout(timers[k]); if (now) post(k); else timers[k] = setTimeout(() => post(k), 500); }

@@ -1493,7 +1493,7 @@
     if (!ks.length) return;
     const vid = (cardOf(cardId) || {}).kind === "video";   // a video goes on the shots it is dropped on, not the flow after
     const end = (k) => (!vid && hasJoin(k) && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
-    guarded(() => {
+    return guarded(() => {
       let a = ks[0];
       for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]), ...freshUse(cardOf(cardId)) }); a = ks[k + 1]; }
     });
@@ -1590,6 +1590,50 @@
     }
     namedAt.set(ref, { text: t, names });
     return { names, put, moved, wait: n.wait };
+  }
+  // ---- animations: one bucket, on or off in Settings (Animations). What the styles move stops with html.still; what is
+  // moved from here asks motion() first. Until someone says, it goes by what their system is set to
+  const motion = () => (H3P.has("sb.motion") ? pref["sb.motion"] !== false : !matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const applyMotion = () => document.documentElement.classList.toggle("still", !motion());
+  // a card whose name is typed flies out of the words onto its shot, and back in as the name is deleted
+  function barsAt(ref) {   // the cards with a bar on a block, and where on screen each is there: card -> {c, use, bar, x, y}
+    const out = new Map(); if (!motion()) return out;
+    const box = (n) => n && n.getBoundingClientRect(), k = box($(`#track .blk[data-ref="${ref}"]`)), sc = box($("#tlscroll")), hd = box($("#tlhead")), tb = box($("#tlbar")), pos = posMap(), at = pos.get(ref);
+    const within = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    for (const u of P.uses) if (pos.get(u.a) <= at && at <= pos.get(u.b) && cardOf(u.card)) {
+      const bar = $(`#lanes .bar[data-use="${u.id}"]`), r = box(bar);
+      out.set(u.card, { c: cardOf(u.card), use: u.id, bar, ...(!sc.width || !k ? { x: tb.left + 150, y: tb.top - 8 }   // the timeline is folded: to its title
+        : { x: within(k.left, hd.right + 4, sc.right - 120), y: within(r ? r.top - 14 : k.bottom, sc.top, sc.bottom - 30) }) });
+    }
+    return out;
+  }
+  function penAt(ta, back) {   // where the cursor is in the words, on screen: after the letter before it, in the layer behind them, which has the same text
+    const w = document.createTreeWalker(back, NodeFilter.SHOW_TEXT), r = document.createRange(); let at = ta.selectionStart || 0, n;
+    while ((n = w.nextNode())) { if (at <= n.length) { r.setStart(n, Math.max(0, at - 1)); r.setEnd(n, at); const q = [...r.getClientRects()].pop(); if (q) return { x: q.right, y: q.top - 10 }; break; } at -= n.length; }
+    const q = back.getBoundingClientRect(); return { x: q.left + 8, y: q.top };
+  }
+  function flyCards(ref, was) {   // was: barsAt before what was just done
+    if (!motion() || !sel.ids.includes(ref)) return;
+    const back = $("#insp .words .hl .back"), ta = $("#insp .words .hl textarea"); if (!back || !ta) return;
+    const now = barsAt(ref), pen = penAt(ta, back), had = new Set([...was.values()].map((w) => w.use)); let n = 0;
+    for (const [id, to] of now) if (!was.has(id)) {
+      const names = [baseOf(to.c).name, cardName(to.c)], far = (q) => Math.hypot(q.left - pen.x, q.top - pen.y);
+      const q = [...back.querySelectorAll("mark")].filter((m) => names.includes(m.textContent.toLowerCase())).map((m) => m.getBoundingClientRect()).sort((a, b) => far(a) - far(b))[0];
+      fly(to.c, q ? { x: q.left, y: q.top - 10 } : pen, to, n);
+      if (to.bar && !had.has(to.use)) to.bar.animate([{ opacity: 0 }, { opacity: 0, offset: 0.75 }, { opacity: 1 }], { duration: 700 + 70 * n });   // its bar is there as it lands
+      n++;
+    }
+    for (const [id, at] of was) if (!now.has(id)) fly(at.c, at, pen, n++, true);
+  }
+  function fly(c, a, z, n, home) {   // home: back to the cursor, and into the words there
+    const pic = thumbURL(c), face = el("div", { class: "card " + c.kind, style: colOf(c) ? `border-left-color:${colOf(c)}` : null }, pic ? el("img", { src: pic }) : null, el("div", { class: "nm", text: cardName(c) }));
+    const out = el("div", { class: "fly", style: `left:${a.x}px;top:${a.y}px` }, face), dx = z.x - a.x, dy = z.y - a.y; document.body.append(out);
+    const go = (n_, frames) => n_.animate(frames, { duration: home ? 600 : 700, delay: 70 * n, fill: "both" }), till = home ? 0.8 : 1;
+    const [x, y] = home ? ["cubic-bezier(.6,0,.4,1)", "cubic-bezier(.4,0,.5,1)"] : ["cubic-bezier(.3,.1,.3,1)", "cubic-bezier(.5,0,.5,1)"];   // apart, so it goes in a curve
+    go(out, [{ translate: "0 0", easing: x }, { translate: `${dx}px 0`, offset: till }, { translate: `${dx}px 0` }].slice(0, home ? 3 : 2));
+    go(face, [{ translate: "0 0", easing: y }, { translate: `0 ${dy}px`, offset: till }, { translate: `0 ${dy}px` }].slice(0, home ? 3 : 2));
+    go(face, home ? [{ scale: 0.6 }, { scale: 0.9, offset: 0.3 }, { scale: 0.7, offset: 0.72, easing: "ease-in" }, { scale: 0.05 }] : [{ scale: 0.4 }, { scale: 1, offset: 0.35 }, { scale: 1, offset: 0.7 }, { scale: 0.55 }]);
+    go(face, [{ opacity: 0 }, { opacity: 1, offset: 0.1 }, { opacity: 1, offset: home ? 0.95 : 0.85 }, { opacity: 0 }]).onfinish = () => out.remove();
   }
   let pressed = false;   // a button or a drag on the way: nothing is drawn again under it
   for (const [t, v] of [["pointerdown", true], ["pointerup", false], ["pointercancel", false], ["dragend", false]]) window.addEventListener(t, () => { pressed = v; }, true);
@@ -3080,7 +3124,7 @@
       for (const c of namedAway(b, bars)) {   // a card's name alone doesn't put it on the shot
         const sh = P.shots.find((s) => s === b || s.join === b), flow = sh !== b, spoken = cards.heard.has(c.id);
         list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is named here but isn't on this ${flow ? "bridge" : "shot"}${spoken ? `, so ${{ he: "he's", they: "they're" }[c.pron] || "she's"} heard, not seen` : ""}` }),
-          el("button", { text: "Add", title: `Put ${c.name} on this ${flow ? "bridge" : "shot"}`, onclick: () => (flow ? addUseAt(c.id, jref(sh)) : addUse(c.id, [sh.id])) })));
+          el("button", { text: "Add", title: `Put ${c.name} on this ${flow ? "bridge" : "shot"}`, onclick: async () => { const on = barsAt(ref); await (flow ? addUseAt(c.id, jref(sh)) : addUse(c.id, [sh.id])); flyCards(ref, on); } })));
       }
       // a variant's own name means nothing to H3 where the words don't name its card: offered, never guessed ("night")
       for (const v of bars) {
@@ -3103,9 +3147,9 @@
     let was = namesAt(b, ref), later = 0;
     const show = () => { drawBin(); drawTimeline(); drawViewer(); if (ta.isConnected) { paint(); moved(); } else if (!$("#insp").contains(document.activeElement)) drawInspector(); };
     const look = (caret) => {   // the cards whose names came or went
-      const had = plan.error, r = typedIn(b, ref, was, caret);
+      const had = plan.error, on = barsAt(ref), r = typedIn(b, ref, was, caret);
       was = { text: b.text || "", names: r.names };
-      if (r.moved) { tidy(); changed(); show(); if (r.put.length) tooMany(r.put, had); }
+      if (r.moved) { tidy(); changed(); show(); flyCards(ref, on); if (r.put.length) tooMany(r.put, had); }
       clearTimeout(later); if (r.wait) later = setTimeout(rested, 500);
     };
     const rested = () => { if (blockOf(ref) !== b) return; if (pressed) { later = setTimeout(rested, 200); return; } look(null); };   // a name at the very end of what is typed
@@ -3114,8 +3158,8 @@
       if (blockOf(ref) !== b) return;
       if (planSeq !== n) { setTimeout(() => tooMany(put, had), 400); return; }   // typed on meanwhile
       if (!plan.error || had) return;
-      const why = plan.error; for (const c of put) takeOff(c, ref);
-      tidy(); changed(); show(); planSaid = false; say("Not done: " + why, true);
+      const why = plan.error, on = barsAt(ref); for (const c of put) takeOff(c, ref);
+      tidy(); changed(); show(); flyCards(ref, on); planSaid = false; say("Not done: " + why, true);
     };
     const typed = ta.oninput; ta.oninput = () => { typed(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
@@ -6349,6 +6393,7 @@ void main() {
           { tip: "On this page and the results page. Mark the tab puts ✓ before the tab's name until you come back to it." })]),
       part("Playback and timeline", [vol,
         el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, tk("Start muted", !!pref.start_muted, (c) => H3P.keep("start_muted", c), { tip: "This page and the results page open muted." }))),
+        el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, tk("Animations", motion(), (c) => { H3P.keep("sb.motion", c); applyMotion(); }, { tip: "Cards flying between a shot's words and the timeline, panels and lists easing in and out" }))),
         prow("Show time as", pick("sb.time", [["s", "seconds (5.2 s)"], ["f", "frames (124f)"], ["tc", "timecode (00:05:04)"]], () => draw())),
         prow("Layout", el("button", { text: "Reset layout", title: "Panel sizes, folded panels and sections, and lane heights as they started", onclick: resetLayout }))]),
       part("Takes kept", [
@@ -6522,7 +6567,7 @@ void main() {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
     await H3P.ready;   // the person's settings, kept in Comfy
     if (H3P.has("sb.tools")) lay.tools = pref["sb.tools"]; else if (lay.tools) H3P.keep("sb.tools", lay.tools);   // picked in this browser before Comfy kept it
-    applyTools();
+    applyTools(); applyMotion();
     readLib().then(() => { if (P) drawBin(); });
     await readMods();   // the RefMod library, where there is one
     const last = localStorage.getItem("h3sb.project");

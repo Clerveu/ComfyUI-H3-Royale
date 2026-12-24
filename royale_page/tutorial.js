@@ -183,26 +183,9 @@ window.H3Tutorial = (page) => {
     }
   }
   const ARROW = '<svg viewBox="0 0 96 64" width="96" height="64"><path d="M4 32 40 4v16h52v24H40v16z" fill="#ffce4a" stroke="#201a08" stroke-width="3" stroke-linejoin="round"/></svg>';
-  // a name typed puts its card on the shot, away from where they are looking: a copy of the card goes from the name down to its bar
-  let onShot = null;
-  function landing() {
-    const P = page.P(), now_ = new Set(P.uses.map((u) => u.id)), was = onShot; onShot = { film: P.id, ids: now_, cards: new Set(P.uses.map((u) => u.card)) };
-    if (!was || was.film !== P.id || Date.now() - lastKey > 1500) return;
-    for (const u of P.uses) if (!was.cards.has(u.card)) {
-      const c = P.cards.find((x) => x.id === u.card), from = $(`#insp .hl mark.${c.kind}`), src = $(`#bin .card[data-id="${c.id}"]`), to = $(`#lanes .bar[data-use="${u.id}"]`); if (!from || !src || !to) continue;
-      const a = from.getBoundingClientRect(), z = to.getBoundingClientRect(), q = src.getBoundingClientRect(), g = src.cloneNode(true); g.classList.add("fly"); g.classList.remove("sel");
-      Object.assign(g.style, { left: a.left + "px", top: a.top + "px", width: q.width + "px", height: q.height + "px" }); fx.append(g);
-      const dx = z.left - a.left, dy = z.top - a.top;
-      g.animate([{ transform: "scale(.4)", opacity: 0 }, { transform: "translate(-30px, -20px) scale(1.15)", opacity: 1, offset: 0.2 }, { transform: `translate(${dx}px, ${dy - 30}px) scale(1.15)`, opacity: 1, offset: 0.85 }, { transform: `translate(${dx}px, ${dy}px) scale(.7)`, opacity: 0 }], { duration: 1500, easing: "cubic-bezier(.5,0,.3,1)" }).onfinish = () => {
-        g.remove(); const r = to.isConnected ? to.getBoundingClientRect() : z; if (!fx) return;
-        const h = el("i", { class: "hit", style: `left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px` }); fx.append(h);
-        h.animate([{ opacity: 1 }, { opacity: 0.25, offset: 0.35 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], 1600).onfinish = () => h.remove();
-      };
-    }
-  }
   function tick() {
     const run = on();
-    if (run && !strip) { saved = null; played = tried = false; onShot = null; open(); } else if (!run && strip) close();
+    if (run && !strip) { saved = null; played = tried = false; open(); } else if (!run && strip) close();
     if (!run && lay.before && page.P()) restore();
     if (strip) {
       step = now();
@@ -211,7 +194,7 @@ window.H3Tutorial = (page) => {
       if ((k !== drawn || (step.in || []).some((x) => lay[x])) && unfold()) { page.applyLay(); page.draw(); step = now(); }
       if (k !== drawn) { drawn = k; stop(); paint(step); }
       const l = step.live && $("#tut .live"); if (l && l.textContent !== step.live()) l.textContent = step.live();
-      landing(); rings(step); requestAnimationFrame(tick);
+      rings(step); requestAnimationFrame(tick);
     } else setTimeout(tick, 200);
   }
 

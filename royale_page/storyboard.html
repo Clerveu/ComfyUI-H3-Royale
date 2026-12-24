@@ -254,7 +254,10 @@
   /* windows: a heading with the way out, and a last row with what it does on the right */
   .dhead { display:flex; align-items:center; gap:8px; margin:-4px 0 10px; } .dhead h2 { flex:1; margin:0; font-size:16px; }
   .dfoot { display:flex; align-items:center; gap:6px; margin-top:14px; flex-wrap:wrap; } .dfoot > .grow { flex:1; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation:none !important; transition:none !important; } }
+  /* Settings, Animations: off, nothing on the page moves by itself. The script's own (sb.js, motion()) go by the same setting */
+  html.still *, html.still *::before, html.still *::after { animation:none !important; transition:none !important; }
+  /* a card on its way between the words and its shot: the outer goes sideways, the card in it up or down */
+  .fly { position:fixed; z-index:48; pointer-events:none; } .fly .card { margin:0; width:max-content; max-width:220px; padding-right:14px; transform-origin:0 50%; box-shadow:0 8px 24px #000a; }
 
   /* ---------------- the shot and bridge panels */
   .ph .state { flex:none; }
