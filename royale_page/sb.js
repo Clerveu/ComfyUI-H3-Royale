@@ -291,13 +291,13 @@
         const end = (k) => { closeDialog(); done(k); };
         dialog(el("h2", { text: "Make a card from this picture" }),
           el("div", { class: "dim sm", text: pics[0].name }),
-          el("div", { class: "row", style: "margin-top:12px;gap:6px;flex-wrap:wrap" }, ...kinds.map(([k, t]) => el("button", { text: t, onclick: () => end(k) }))),
+          el("div", { class: "row", style: "margin-top:12px;gap:6px;flex-wrap:wrap" }, ...kinds.map(([k, t]) => el("button", { text: t, "data-kind": k, onclick: () => end(k) }))),
           el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Cancel", onclick: () => end(null) })));
       });
       if (kind) for (const c of await picCards([{ files: pics, kind, name: null }])) { last = c.id; made.push(c.id); }
     }
     if (put) for (const id of made) await put(id);
-    if (last && !put) { if (binTab() !== "film") { lay.binTab = "film"; keepLay(); } edit(() => { sel = { type: "card", ids: [last] }; }); }
+    if (last && !put) { if (binTab() !== "film") { lay.binTab = "film"; keepLay(); } select("card", last); }   // opened, not an edit: one Ctrl+Z takes the card back
   }
   // several pictures at once: a card each, or one from all of them, each with its kind and its name.
   // only: the kind, where it is already settled (a step of the wizard). -> [{files, kind, name}], or null
@@ -353,7 +353,7 @@
     await addUse(c.id, shotIds);
   }
   async function upload(f) {
-    const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard"); fd.append("overwrite", "true");
+    const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard");   // not overwriting: another file of that name is another card's, and Comfy gives this one a name of its own
     const r = await getJSON("/upload/image", { method: "POST", body: fd }); return (r.subfolder ? r.subfolder + "/" : "") + r.name;
   }
   const firstLen = () => (GRID.includes(+pref["sb.first"]) ? +pref["sb.first"] : 124);   // Settings: a film's first shot
@@ -2428,6 +2428,7 @@
   }
   // a new shot at the end. "+ shot": the cards and length of the selected shot, else of the last; "+ empty" (bare):
   // no cards. Either way a sound or video runs on only from the last shot, and a music video's song always does
+  const joinsAs = () => (tutorial && tutorial.on() ? "flow" : pref["sb.join"]);   // Settings: how new shots join
   function addShot(bare) {
     edit(() => {
       const last = P.shots[P.shots.length - 1], sh = newShot();
@@ -2437,7 +2438,7 @@
       const song = songUse(), file = (u) => isFile(cardOf(u.card) || {}), loopEnd = last && P.loop ? jref(last) : null;
       const on = P.uses.filter((u) => (P.mv && u === song) || (covers(u, last) && (file(u) || covers(u, src))));   // bars that run on over it
       const over = P.uses.filter((u) => !file(u) && covers(u, src) && !covers(u, last) && !on.some((x) => x.card === u.card));   // and ones it gets of its own
-      const cut = !!last && pref["sb.join"] === "cut";   // Settings: how a new shot joins the one before
+      const cut = !!last && joinsAs() === "cut";   // Settings: how a new shot joins the one before
       const room = !last || cut || fits(() => { P.shots.push(sh); });   // the shot before now renders what a flow holds of it
       P.shots.push(sh);
       if (cut || !room) last.join.kind = "cut";
@@ -2548,7 +2549,7 @@
   }
   function putIn(runs, t) {   // runs of shots into the film before P.shots[t]; the bridges this makes
     const n = P.shots.length, C = t > 0 ? P.shots[t - 1] : null, spot = C && hasJoin(t - 1) ? C.join : !C && P.loop && n ? loopJoin() : null;
-    const flowy = spot ? spot.kind === "flow" : pref["sb.join"] !== "cut";
+    const flowy = spot ? spot.kind === "flow" : joinsAs() !== "cut";
     if (C && !spot) C.join.kind = flowy ? "flow" : "cut";   // after the last shot
     const edges = spot && flowy ? [spot] : C && !spot && flowy ? [C.join] : [];
     for (const run of runs) { const l = run[run.length - 1]; l.join = newJoin(); if (!flowy) l.join.kind = "cut"; else edges.push(l.join); }
@@ -5032,7 +5033,7 @@ void main() {
       for (let n = 0; n < 400; n++) {
         const at = startsAt(), last = P.shots[P.shots.length - 1], endF = at.get(sref(last)) + rawOn(last), left = M.F(M.t1) - endF;
         if (left < GRID[0]) break;
-        const flowy = pref["sb.join"] !== "cut"; last.join.kind = flowy ? "flow" : "cut";
+        const flowy = joinsAs() !== "cut"; last.join.kind = flowy ? "flow" : "cut";
         let own = flowy ? last.join.len : 0;
         if (left - own < GRID[0]) { last.join.kind = "cut"; own = 0; }
         const len = GRID.filter((g) => g <= Math.min(Math.max(GRID[0], last.len), left - own)).pop(); if (!len) break;
@@ -5173,7 +5174,7 @@ void main() {
   // set is how long a clip may get (P.song.auto.max, 15 s: H3's own limit). One undo
   function autoOpts() {
     const a = (P.song && P.song.auto) || {}, max = said(a.max) && isFinite(+a.max) ? Math.min(15, Math.max(2, +a.max)) : 15;
-    return { max, bridges: a.bridges == null ? pref["sb.join"] !== "cut" : !!a.bridges, every: a.every || "" };
+    return { max, bridges: a.bridges == null ? joinsAs() !== "cut" : !!a.bridges, every: a.every || "" };
   }
   // the longest clip, cut or bridge, and words for every clip: the same rows in the wizard and in Auto timeline's own window
   function paceRows() {
@@ -5776,7 +5777,7 @@ void main() {
         projectsDialog();
       })));
     dialog(dlgHead("Films"), rows,
-      dlgFoot(basic() ? null : [el("span", { class: "dim sm", text: "starting from" }), from],
+      dlgFoot([tutorial ? startTutorial("") : null, ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
         el("button", { text: "New music video", title: "A film with a song: pick the song and be taken through the rest", onclick: async () => { await newProject(); P.mv = true; P.name = "Untitled music video"; theSong(); save(); closeDialog(); draw(); songWizard(0); } }),
         el("button", { class: "go", text: "New film", onclick: async () => { await newProject(); closeDialog(); } })));
   }
@@ -6044,10 +6045,12 @@ void main() {
     $("#bText").style.display = basic() ? "none" : ""; $("#aResults").style.display = basic() ? "none" : "";
   }
   function setTools(v) { lay.tools = v; keepLay(); H3P.keep("sb.tools", v); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
+  const startTutorial = (cls) => el("button", { class: "go " + cls, text: "Start the tutorial", onclick: () => { closeDialog(); tutorial.start(); } });
   function askTools() {
     const pick = (v) => { closeDialog(); setTools(v); };
     const opt = (v, name, what) => el("button", { onclick: () => pick(v) }, el("b", { text: name }), el("span", { class: "dim", text: what }));
-    dialog(el("div", { class: "dhead" }, el("h2", { text: "Pick a toolset" })),
+    dialog(...(tutorial ? [el("div", { class: "dhead" }, el("h2", { text: "New here?" })), startTutorial("newhere")] : []),
+      el("div", { class: "dhead" }, el("h2", { text: tutorial ? "Or pick a toolset" : "Pick a toolset" })),
       el("div", { class: "toolpick" }, opt("basic", "Basic", "What every film needs"), opt("full", "Full", "Every control")));
   }
   for (const b of document.querySelectorAll("#tools button")) b.onclick = () => setTools(b.dataset.tools);
@@ -6182,6 +6185,9 @@ void main() {
   });
   window.addEventListener("beforeunload", () => { saveNow(); noteView(true); });
 
+  // the tutorial (tutorial.js), only at ?tutorial for now
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, P: () => P, sel: () => sel }) : null;
+
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
     await H3P.ready;   // the person's settings, kept in Comfy
@@ -6194,6 +6200,6 @@ void main() {
       const list = await listProjects().catch(() => []);
       if (!(list.length && await openProject(list[0].id))) await newProject();
     }
-    if (!lay.tools && !$("#veil").classList.contains("open")) askTools();
+    if ((!lay.tools || (tutorial && !tutorial.on())) && !$("#veil").classList.contains("open")) askTools();
   })();
 })();

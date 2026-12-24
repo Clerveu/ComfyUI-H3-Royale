@@ -1,0 +1,23 @@
+/* The storyboard page's tutorial (tutorial.js): its strip, always the same height so nothing under it moves from line to line,
+   and what is laid over the page to point at things. Over a window's veil too: what the window asks is part of a step */
+#app.tut { grid-template-rows:44px 72px minmax(0, 1fr) auto; }
+#tut { --gold:#ffce4a; grid-column:1 / 4; position:relative; z-index:25; display:flex; align-items:center; gap:12px; padding:0 12px 0 14px; min-width:0; overflow:hidden; background:#262319; border-bottom:1px solid #ffce4a66; }
+#tut .say { font-size:18px; line-height:1.35; animation:tutline .35s ease-out; } @keyframes tutline { from { opacity:0; transform:translateY(5px); } }
+#tut .say b { font-weight:600; color:var(--gold); } #tut .say b.person { color:#8fb2ff; } #tut .say b.place { color:#74d3ab; } #tut .say b.try { color:#fff; user-select:text; }
+#tut button { flex:none; } #tut .how, #tut .go { padding:5px 13px; font-size:14px; } #tut .how { background:transparent; border-color:#ffffff38; }
+#tut .grow { flex:1; } #tut .x { background:transparent; border-color:transparent; color:var(--dim); } #tut .x:hover { color:var(--text); border-color:var(--line); }
+#tut .tile { flex:none; display:flex; align-items:center; gap:8px; padding:4px 11px 4px 4px; border-radius:8px; border:1px solid #ffffff2e; background:var(--panel); cursor:grab; } #tut .tile:active { cursor:grabbing; }
+#tut .tile img { height:52px; border-radius:5px; display:block; } #tut .tile span { font-size:13px; }
+#tut .dots { display:flex; gap:5px; flex:none; } #tut .dots i { width:7px; height:7px; border-radius:50%; background:#ffffff26; } #tut .dots i.past { background:#ffce4a88; } #tut .dots i.now { background:var(--gold); }
+#tutfx > * { position:fixed; z-index:45; pointer-events:none; }
+#tutfx .ring { border-radius:9px; }
+#tutfx .ring.act { border:3px solid #ffce4a; animation:tutring 1.2s ease-in-out infinite; } @keyframes tutring { 50% { box-shadow:0 0 0 7px #ffce4a38; } }
+#tutfx .ring.goal { border:2px dashed #ffce4aa6; } #tutfx .ring.goal.on { border:3px dashed #ffce4a; background:#ffce4a14; }
+#tutfx .ring.look { border:2px solid #fff; }
+#tutfx .hit { border-radius:8px; box-shadow:0 0 0 4px #ffce4a, inset 0 0 0 99px #ffce4a2e; }
+#tutfx .hand { width:26px; height:30px; margin:-2px 0 0 -3px; transform-origin:3px 2px; z-index:47; filter:drop-shadow(0 2px 4px #000c);
+  background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath d='M3 2v21l5.4-5 3.6 9 4.4-1.8-3.6-8.8H20z' fill='%23ffce4a' stroke='%23201a08' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat; }
+#tutfx .ghost { z-index:46; margin:0; opacity:.95; box-shadow:0 8px 22px #000b; border-radius:6px; }
+#tutfx .typed { z-index:46; border:1px solid #ffce4a; border-radius:6px; background:var(--panel); color:#ffce4a; font:14px/1.9 system-ui, "Segoe UI", sans-serif; padding:6px 8px; white-space:pre-wrap; overflow-wrap:break-word; }
+/* the first window, and the Films window */
+.newhere { display:block; width:100%; padding:14px 16px; margin-bottom:18px; font-size:15px; }
