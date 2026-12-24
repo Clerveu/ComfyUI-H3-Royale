@@ -3620,7 +3620,7 @@
         box.append(prow("Narrator voice", pr));
       }
       if (c.kind === "person" && !c.of && !heard) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
-        const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
+        const pr = el("select", { "data-k": "pron" }, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
         box.append(prow("Referred to as", pr, { tip: "For the sentences the page writes about them: “She stops talking.”" }));
       }
@@ -4613,7 +4613,10 @@ void main() {
       x.fillText(`${g.label} · not rendered yet`, W / 2, y, W - 20); x.font = 16 * k + "px sans-serif";
       pics.forEach((im, i) => { const q = Math.min(im.naturalWidth, im.naturalHeight), px = W / 2 + (i - pics.length / 2) * (s + 12) + 6;
         x.drawImage(im, (im.naturalWidth - q) / 2, (im.naturalHeight - q) / 4, q, q, px, y + 18 * k, s, s); });
-      x.fillText((g.b.text || "").slice(0, 70), W / 2, s ? y + 18 * k + s + 30 * k : H / 2 + 25 * k, W - 20);
+      const lines = [""];   // its words, up to three lines of them, never cut inside a word
+      for (const w of oneLine(g.b.text).split(/\s+/)) { const t = (lines[lines.length - 1] + " " + w).trim(); if (lines[lines.length - 1] && x.measureText(t).width > W - 40) lines.push(w); else lines[lines.length - 1] = t; }
+      if (lines.length > 3) { lines.length = 3; lines[2] += " …"; }
+      lines.forEach((t, i) => x.fillText(t, W / 2, (s ? y + 18 * k + s + 30 * k : H / 2 + 25 * k) + i * 21 * k, W - 20));
       return c;
     }
     function bind(unit, p, g) {
@@ -6513,7 +6516,7 @@ void main() {
   window.addEventListener("beforeunload", () => { saveNow(); noteView(true); });
 
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, P: () => P, sel: () => sel }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, stateOf, busy: () => !!job, P: () => P, sel: () => sel }) : null;
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }

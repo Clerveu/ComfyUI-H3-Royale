@@ -6,7 +6,7 @@
 // with the person's settings beside the film's scroll and marker (sb.js viewOf), never in the film.
 window.H3Tutorial = (page) => {
   "use strict";
-  const { $, el, lay } = page, STEPS = 5;
+  const { $, el, lay } = page, STEPS = 6;
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
   // ---- two pictures for someone with none to hand: saved to their computer, to be picked there like any other
@@ -51,18 +51,18 @@ window.H3Tutorial = (page) => {
   const mark = () => { const P = page.P(); return (P && page.viewOf(P.id).tutorial) || null; };
   const keep = (patch) => page.keepView(page.P().id, { tutorial: Object.assign({}, mark(), patch) }, true);
   const on = () => { const m = mark(); return !!m && !m.over; };
-  const PANES = ["bin", "insp", "tl"];
   async function start() {   // an empty film: the one that is open, if nothing is in it yet
     const P = page.P();
     if (!P || P.cards.length || P.shots.length || P.about || P.scene || P.name !== "Untitled film") await page.newProject("last");
     delete page.P().flowHold;   // their setting for how bridges join isn't for this film
     if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
-    keep({ read: [], over: false, shut: PANES.filter((k) => lay[k]) });
+    keep({ read: [], over: false });
     page.save();
   }
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
-  //   act: to press or drag; goal: where to; look: what the line is about; offer: the picture they can save; next: a line that is read, or words typed
+  //   act: to press, type in or drag; also: another that does as well; goal: where to; look: what the line is about, and call: what its arrow says;
+  //   in: the panels it needs; eg: a prompt to copy, on a line of its own; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
   const PIC = { person: "nell", place: "kitchen" };
@@ -77,72 +77,89 @@ window.H3Tutorial = (page) => {
     const star = best("person"), place = best("place");
 
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
-    // a card: + New, its kind, its name, its picture. -> what is still to do of it, or null
+    // a card: + New, its kind, its name, its picture, and for someone how they are referred to. -> what is still to do of it, or null
     const make = (n, kind, c, first) => {
       const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
-      if (!c && menu) return { n, id: kind + "kind", act: item, say: one ? ["These are the kinds of card. For a person or an animal, press ", b("Character"), "."] : ["Press ", b("Place"), "."] };
-      if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, "Press ", b("+ New"), "."] };
+      if (!c && menu) return { n, id: kind + "kind", act: item, say: one ? ["These are all the kinds of card you can make. For a person or an animal, press ", b("Character"), "."] : ["This time, press ", b("Place"), "."] };
+      if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, b("+ New"), "."] };
       const name = () => $("#insp input[data-k=name]"), its = sel.type === "card" && sel.ids[0] === c.id, unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || typing(() => $("#insp textarea[data-k=is]")));
-      if (!unnamed && !unseen && !(its && typing(name))) return null;
-      if (!its) return { n, in: ["bin"], id: kind + "open", act: card(c), show: () => click(card(c)), say: ["Click ", nameOf(c), "."] };
+      const unsaid = one && !c.pron && !c.narrator && !read.includes("pron");   // "she" until they say: always asked, or "She stops talking." is written about a man
+      if (!unnamed && !unseen && !unsaid && !(its && typing(name))) return null;
+      if (!its) return { n, in: ["bin"], id: kind + "open", act: card(c), show: () => click(card(c)), say: ["Click ", nameOf(c), "'s card to open it."] };
       if (unnamed || typing(name)) return { n, in: ["insp"], id: kind + "name" + unnamed, act: () => (unnamed || Date.now() - lastKey < 1200 ? name() : $("#tut .next")), next: unnamed ? null : "blur", show: unnamed ? () => type(name, PIC[kind]) : null,
-        say: one ? ["Name them in one word. Writing that name in a shot puts them in it."] : ["Name it in one word."] };
-      const box = () => $("#insp .add.wide") || $("#insp .pics .add"), pic = PIC[kind];
-      return { n, in: ["insp"], id: kind + "pic" + (saved === pic), act: box, show: () => click(box), offer: saved === pic ? null : pic,
-        say: saved === pic ? [`It's in your downloads as ${pic}.png. Press `, b("+ Pictures"), " and pick it."] : one ? ["Press ", b("+ Pictures of them"), " and pick a photo or a drawing from your computer."] : ["Give it a picture the same way: press ", b("+ Pictures of the place"), "."] };
+        say: one ? ["Give them a name, in one word. Typing that name in a shot's prompt is what adds them to the shot."] : ["Give it a name, in one word."] };
+      if (unseen) {
+        const box = () => $("#insp .add.wide") || $("#insp .pics .add"), pic = PIC[kind];
+        return { n, in: ["insp"], id: kind + "pic" + (saved === pic), act: box, show: () => click(box), offer: saved === pic ? null : pic,
+          say: saved === pic ? [`It's in your downloads as ${pic}.png. Press `, b("+ Pictures"), " and pick it."] : one ? ["Press ", b("+ Pictures of them"), " and pick a photo or a drawing from your computer, so they look the same in every shot."] : ["Give it a picture the same way: press ", b("+ Pictures of the place"), "."] };
+      }
+      const row = () => { const p = $("#insp select[data-k=pron]"); return p && p.closest(".pr"); };
+      return { n, in: ["insp"], id: "pron", act: row, next: "pron", show: () => click(() => $("#insp select[data-k=pron]")), say: ["Set ", b("Referred to as"), " to she, he or they. If it's wrong, their dialogue can come out strange."] };
     };
-    const a = make(1, "person", star, P.cards.length ? ["Now someone to be in it. "] : ["A card is something you want in your film: a person, a place, a thing. "]);
+    const a = make(1, "person", star, P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
     if (a) return a;
-    const z = make(2, "place", place, ["Places get a card too. "]);
+    const z = make(2, "place", place, ["Places get a card too, so your shots can be set there. Press "]);
     if (z) return z;
 
-    if (!P.shots.length) { const at = () => $("#add"); return { n: 3, in: ["tl"], id: "shot", say: ["Press ", b("+ shot"), ". A shot is what you put them in."], act: at, show: () => click(at) }; }
+    if (!P.shots.length) { const at = () => $("#add"); return { n: 3, in: ["tl"], id: "shot", say: ["To add your first shot, press the ", b("+ shot"), " button to start your storyboard."], act: at, show: () => click(at) }; }
 
     const chosen = sel.type === "shot" && P.shots.find((s) => "s:" + s.id === sel.ids[0]), sh = P.shots.find((s) => on(s, "person")) || chosen || P.shots[0];
-    const who = on(sh, "person"), where = on(sh, "place"), she = who ? who.c : star, line = `${cap(she.name)} walks in and says, "I'm on a card."`;
-    if (!read.includes("words")) {
-      if (chosen !== sh) return { n: 4, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot."], act: block(sh), show: () => click(block(sh)) };
-      const box = () => $("#insp .words textarea"), typed = !!(sh.text || "").trim();
-      return { n: 4, in: ["insp"], id: "words" + typed, say: ["Say what happens. Try: ", { text: line, kind: "try" }], act: typed && Date.now() - lastKey > 1200 ? () => $("#tut .next") : () => $("#insp .fld.words"),
-        next: typed ? "words" : null, show: typed ? null : () => type(box, line) };
+    const who = on(sh, "person"), where = on(sh, "place"), she = who ? who.c : star, typed = !!(sh.text || "").trim();
+    const eg = `${cap(she.name)} walks in and says "First tip! Make sure you give characters enough to say or do, or they'll babble."`;
+    const words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea"), bar = (x) => () => $(`#lanes .bar[data-use="${x.u.id}"]`);
+    if (!read.includes("words") || !typed) {
+      if (chosen !== sh) return { n: 4, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot to open it."], act: block(sh), show: () => click(block(sh)) };
+      return { n: 4, in: ["insp", "tl"], id: "words" + typed, eg, say: ["This is the shot's prompt. Write what happens in it, and put anything they say in quotes. Try this:"],
+        act: typed && Date.now() - lastKey > 1200 ? () => $("#tut .next") : words, next: typed ? "words" : null, show: typed ? null : () => type(box, eg) };
     }
-    if (!who) return { n: 4, in: ["bin", "tl"], id: "who", act: card(star), goal: block(sh), show: () => pull(card(star), block(sh)), say: [nameOf(star), " isn't in this shot. Write the name in your words, or drag the card onto the shot."] };
-    if (!read.includes("card")) return { n: 4, in: ["tl"], id: "card", look: () => $(`#lanes .bar[data-use="${who.u.id}"]`), next: "card",
-      say: new RegExp(`\\b${who.c.name}\\b`, "i").test(sh.text) ? ["You wrote ", nameOf(who.c), ", so ", nameOf(who.c), " is in the shot. That's the bar under it."] : [nameOf(who.c), " is in the shot. That's the bar under it."] };
-    if (!where) return { n: 5, in: ["bin", "tl"], id: "where", act: card(place), goal: block(sh), show: () => pull(card(place), block(sh)), say: ["Your words don't say ", nameOf(place), ". Drag its card onto the shot to put it there."] };
-    return { n: STEPS + 1, id: "end", done: true, say: ["That's as far as this goes for now."] };
+    if (!who) return { n: 4, in: ["bin", "tl"], id: "who", eg, act: words, also: card(star), goal: block(sh), show: () => pull(card(star), block(sh)),
+      say: [nameOf(star), " isn't in this shot yet. Most cards are automatically added to shots when their name is typed in the prompt. All cards can be added by dragging them onto the shot."] };
+    if (!read.includes("card")) return { n: 4, in: ["tl"], id: "card", look: bar(who), call: `${cap(who.c.name)} is in this shot`, next: "card",
+      say: [...(new RegExp(`\\b${who.c.name}\\b`, "i").test(sh.text) ? ["You typed ", nameOf(who.c), " in the prompt, so ", nameOf(who.c), "'s card was added to the shot."] : [nameOf(who.c), "'s card is on the shot."]), " The bars under a shot show you what's in it."] };
+    if (!where) return { n: 5, in: ["bin", "tl"], id: "where", act: card(place), goal: block(sh), show: () => pull(card(place), block(sh)),
+      say: ["Now add ", nameOf(place), ". Dragging a card onto the shot does the same thing as typing its name. We just aren't using the place in the prompt yet, so drag this one."] };
+    if (!read.includes("place")) return { n: 5, in: ["tl"], id: "place", look: bar(where), call: `${cap(where.c.name)} is in this shot`, next: "place", say: [b(cap(where.c.name), "place"), " has a bar now too, so that's where the shot is set."] };
+
+    const all = () => $("#bAll"), state = page.stateOf("s:" + sh.id), bad = tried && $("#status").classList.contains("bad");
+    if (page.busy()) return { n: 6, id: "busy", say: ["Your shot is rendering."], live: () => $("#status").textContent };
+    if (state !== "ok") return { n: 6, id: "render" + bad, act: all, show: () => click(all), live: bad ? () => $("#status").textContent : null,
+      say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render what needs it"), " to try again."] : ["Your shot has everything it needs. Press ", b("Render what needs it"), " to make it."] };
+    return { n: 6, id: "end", done: true, act: () => (played ? null : $("#view .cap .pp:not(.pp0):not(.loopbtn)")), say: ["That's your first shot! Press play to watch it."] };
   }
-  // what a step needs is folded away, or behind the library: that first
+  // what a step needs is behind the library: back from there first
   function now() {
-    const s = here(), k = (s.in || []).find((x) => lay[x]);
-    const way = (say, at) => ({ n: s.n, id: "way:" + say, say: [say], act: at, show: () => click(at) });
-    if (k) return way({ bin: "Open the cards again.", insp: "Open the details again.", tl: "Open the timeline again." }[k], () => $({ bin: "#foldBin", insp: "#foldInsp", tl: "#foldTl" }[k]));
-    if ((s.in || []).includes("bin") && lay.binTab === "lib") return way("Go back to this film's cards.", () => $('#binp .tabs [data-tab="film"]'));
+    const s = here(), at = () => $('#binp .tabs [data-tab="film"]');
+    if ((s.in || []).includes("bin") && lay.binTab === "lib") return { n: s.n, eg: s.eg, id: "library", say: ["Go back to this film's cards."], act: at, show: () => click(at) };
     return s;
   }
-  let lastKey = 0;
+  let lastKey = 0, played = false, tried = false;   // tried: a render was asked for here, so what is said in red is about it
   document.addEventListener("input", () => { lastKey = Date.now(); }, true);
+  document.addEventListener("click", (e) => { if (step && step.done && e.target.closest("#view .cap .pp:not(.loopbtn):not(.mutebtn)")) played = true; if (e.target.closest("button") && /^Render/.test(e.target.closest("button").textContent)) tried = true; }, true);
 
   // ---- its strip under the top bar, and the rings
-  let strip = null, fx = null, drawn = "", shut = [], step = null;
+  let strip = null, fx = null, drawn = "", step = null;
+  // every panel, lane and kind of card is open while it runs, and as they had it afterwards: kept with the layout, so closing the page loses nothing
+  const FOLDS = { bin: false, insp: false, tl: false, lanes: {}, kfold: {}, hideShy: false, tlH: null }, fresh = (k) => JSON.parse(JSON.stringify(FOLDS[k]));
+  function unfold() { const was = JSON.stringify(Object.keys(FOLDS).map((k) => lay[k] || null)); for (const k in FOLDS) lay[k] = fresh(k); return JSON.stringify(Object.keys(FOLDS).map((k) => lay[k] || null)) !== was; }
   function open() {
-    shut = mark().shut || [];
+    if (!lay.before) { lay.before = {}; for (const k in FOLDS) lay.before[k] = lay[k] === undefined ? fresh(k) : lay[k]; }
     lay.tools = "basic"; page.applyTools();   // for this film; the choice they made is kept as it was, and is back when this is over
-    for (const k of PANES) lay[k] = false;
+    unfold(); page.keepLay();
     if (lay.binTab !== "film") lay.binTab = "film";
     strip = el("div", { id: "tut" }); fx = el("div", { id: "tutfx" }); drawn = "";
     $("#top").after(strip); document.body.append(fx); $("#app").classList.add("tut");
     page.applyLay(); page.draw();
   }
-  function close() {
-    stop(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut");
+  function restore() {
+    Object.assign(lay, lay.before); delete lay.before;
     if (H3P.has("sb.tools")) lay.tools = H3P.pref["sb.tools"];
-    for (const k of shut) lay[k] = true;
     page.applyTools(); page.applyLay(); page.keepLay(); page.draw();
   }
+  function close() { stop(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut"); }
   function paint(s) {
     strip.textContent = "";
-    strip.append(...[el("div", { class: "say" }, ...s.say.map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text })))),
+    strip.append(...[el("div", { class: "say" }, ...s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text }))),
+        s.eg ? el("div", { class: "eg", text: s.eg }) : null, s.live ? el("div", { class: "live" }) : null),
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
       s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else keep({ read: [...(mark().read || []), s.next] }); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
@@ -153,22 +170,48 @@ window.H3Tutorial = (page) => {
   function rings(s) {   // on what they are on now: everything moves as the film grows
     const veil = $("#veil").classList.contains("open"), over = $("#veil2").classList.contains("open");
     // up: a text box's name sits on its top edge, and is part of it
-    for (const [k, find] of [["act", !inHand && s.act], ["goal", s.goal], ["look", s.look]]) {
+    for (const [k, find] of [["act", !inHand && s.act], ["also", !inHand && s.also], ["goal", s.goal], ["look", s.look]]) {
       const n = (find && find()) || null, r = n && n.getBoundingClientRect(), hid = !r || !r.width || over || (veil && !$("#dlg").contains(n)) || running;
       let g = fx.querySelector(".ring." + k); if (!g) fx.append(g = el("i", { class: "ring " + k }));
       g.style.display = hid ? "none" : "";
       g.classList.toggle("on", inHand);
       if (!hid) { const m = k === "goal" && r.width < 400 && r.height > 300 ? -5 : 4, up = n.matches(".fld") ? 8 : 0; Object.assign(g.style, { left: r.left - m + "px", top: r.top - m - up + "px", width: r.width + 2 * m + "px", height: r.height + 2 * m + up + "px" }); }
+      if (k !== "look") continue;
+      let c = fx.querySelector(".call"); if (!c) { fx.append(c = el("div", { class: "call" })); c.innerHTML = ARROW; c.append(el("span")); }
+      c.style.display = hid || !s.call ? "none" : "";
+      if (!hid && s.call) { c.lastChild.textContent = s.call; c.style.left = Math.min(r.right + 12, innerWidth - c.offsetWidth - 16) + "px"; c.style.top = r.top + r.height / 2 - c.offsetHeight / 2 + "px"; }
+    }
+  }
+  const ARROW = '<svg viewBox="0 0 96 64" width="96" height="64"><path d="M4 32 40 4v16h52v24H40v16z" fill="#ffce4a" stroke="#201a08" stroke-width="3" stroke-linejoin="round"/></svg>';
+  // a name typed puts its card on the shot, away from where they are looking: a copy of the card goes from the name down to its bar
+  let onShot = null;
+  function landing() {
+    const P = page.P(), now_ = new Set(P.uses.map((u) => u.id)), was = onShot; onShot = { film: P.id, ids: now_, cards: new Set(P.uses.map((u) => u.card)) };
+    if (!was || was.film !== P.id || Date.now() - lastKey > 1500) return;
+    for (const u of P.uses) if (!was.cards.has(u.card)) {
+      const c = P.cards.find((x) => x.id === u.card), from = $(`#insp .hl mark.${c.kind}`), src = $(`#bin .card[data-id="${c.id}"]`), to = $(`#lanes .bar[data-use="${u.id}"]`); if (!from || !src || !to) continue;
+      const a = from.getBoundingClientRect(), z = to.getBoundingClientRect(), q = src.getBoundingClientRect(), g = src.cloneNode(true); g.classList.add("fly"); g.classList.remove("sel");
+      Object.assign(g.style, { left: a.left + "px", top: a.top + "px", width: q.width + "px", height: q.height + "px" }); fx.append(g);
+      const dx = z.left - a.left, dy = z.top - a.top;
+      g.animate([{ transform: "scale(.4)", opacity: 0 }, { transform: "translate(-30px, -20px) scale(1.15)", opacity: 1, offset: 0.2 }, { transform: `translate(${dx}px, ${dy - 30}px) scale(1.15)`, opacity: 1, offset: 0.85 }, { transform: `translate(${dx}px, ${dy}px) scale(.7)`, opacity: 0 }], { duration: 1500, easing: "cubic-bezier(.5,0,.3,1)" }).onfinish = () => {
+        g.remove(); const r = to.isConnected ? to.getBoundingClientRect() : z; if (!fx) return;
+        const h = el("i", { class: "hit", style: `left:${r.left - 6}px;top:${r.top - 6}px;width:${r.width + 12}px;height:${r.height + 12}px` }); fx.append(h);
+        h.animate([{ opacity: 1 }, { opacity: 0.25, offset: 0.35 }, { opacity: 1, offset: 0.6 }, { opacity: 0 }], 1600).onfinish = () => h.remove();
+      };
     }
   }
   function tick() {
     const run = on();
-    if (run && !strip) { saved = null; open(); } else if (!run && strip) close();
+    if (run && !strip) { saved = null; played = tried = false; onShot = null; open(); } else if (!run && strip) close();
+    if (!run && lay.before && page.P()) restore();
     if (strip) {
       step = now();
       const k = JSON.stringify([page.P().id, step.id, step.say]);
+      // a panel this step needs never stays folded; with a new line, everything folded meanwhile is open again
+      if ((k !== drawn || (step.in || []).some((x) => lay[x])) && unfold()) { page.applyLay(); page.draw(); step = now(); }
       if (k !== drawn) { drawn = k; stop(); paint(step); }
-      rings(step); requestAnimationFrame(tick);
+      const l = step.live && $("#tut .live"); if (l && l.textContent !== step.live()) l.textContent = step.live();
+      landing(); rings(step); requestAnimationFrame(tick);
     } else setTimeout(tick, 200);
   }
 
