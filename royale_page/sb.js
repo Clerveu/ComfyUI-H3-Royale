@@ -5702,11 +5702,11 @@ void main() {
   // t without the sentences the page wrote: was and now are what it writes into that block, before the text was
   // changed and as it is now read; each comes out as many times as the page wrote it, and no more
   function withoutSentences(t, was, now) {
-    const times = (list, s) => list.filter((x) => x === s).length;
+    const times = (list, s) => list.filter((x) => x === s).length; let out = false;
     for (const s of new Set([...was, ...now])) for (let k = Math.max(times(was, s), times(now, s)); k > 0; k--) {
-      const i = t.lastIndexOf(s); if (i >= 0) t = t.slice(0, i) + t.slice(i + s.length);
+      const i = t.lastIndexOf(s); if (i >= 0) { t = t.slice(0, i) + t.slice(i + s.length); out = true; }
     }
-    return t.replace(/ {2,}/g, " ").replace(/ +\n/g, "\n").trim();
+    return (out ? t.replace(/ +\n/g, "\n") : t).replace(/ {2,}/g, " ").trim();   // words nothing came out of stay to the letter: a space less is another prompt, and another render
   }
   async function openText(text, shown) {
     let r;
