@@ -3416,12 +3416,6 @@
         prow("H3 keeps", [lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null], { tier: lvSet ? null : 3 }));
     } else {   // a character, a place, a thing: what it is, its pictures, what to keep of them, how it is used, its voice
       const has = !!((c.pics || []).length || (c.clips || []).length || c.mod), heard = narratorCard(c);
-      if (c.kind === "person" && !c.of) {
-        const they = el("select", {}, el("option", { value: "", text: "on screen" }), el("option", { value: "voice", text: "a narrator: heard, not seen" }));
-        they.value = c.narrator ? "voice" : "";
-        they.onchange = () => edit(() => { if (they.value) c.narrator = true; else delete c.narrator; });
-        box.append(prow("They are", they, { tip: "In the whole film. A bar can say otherwise for its own shots." }));
-      }
       // a narrator is never sent with looks or pictures: they aren't asked for, and any there are stay, marked
       if (heard && (has || oneLine(c.is) || oneLine(c.keep))) {
         const seen = P.uses.some((u) => (u.card === c.id || (cardOf(u.card) || {}).of === c.id) && !heardUse(u));
@@ -3453,6 +3447,12 @@
           prow("H3 keeps", [lv, lvSet ? backBtn(() => { delete c.level; }) : null], { tier: lvSet || c.kind === "person" ? null : 3 }));
       }
       if (c.kind === "place") box.append(prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }));
+      if (c.kind === "person" && !c.of) {
+        const they = el("select", {}, el("option", { value: "", text: "on screen" }), el("option", { value: "voice", text: "a narrator: heard, not seen" }));
+        they.value = c.narrator ? "voice" : "";
+        they.onchange = () => edit(() => { if (they.value) c.narrator = true; else delete c.narrator; });
+        box.append(prow("They are", they, { tip: "In the whole film. A bar can say otherwise for its own shots." }));
+      }
       if (c.kind === "person" && !c.of && heard) {   // which of H3's narrator voices: "Female / Male narrator voice"
         const pr = el("select", {}, ...[["she", "female"], ["he", "male"], ["they", "not said"]].map(([v, t]) => el("option", { value: v, text: t })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });

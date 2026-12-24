@@ -168,12 +168,13 @@ window.H3Tutorial = (page) => {
   }
   function rings(s) {   // on what they are on now: everything moves as the film grows
     const veil = $("#veil").classList.contains("open"), over = $("#veil2").classList.contains("open");
+    // up: a text box's name sits on its top edge, and is part of it
     for (const [k, find] of [["act", !inHand && s.act], ["goal", s.goal], ["look", s.look]]) {
       const n = (find && find()) || null, r = n && n.getBoundingClientRect(), hid = !r || !r.width || over || (veil && !$("#dlg").contains(n)) || running;
       let g = fx.querySelector(".ring." + k); if (!g) fx.append(g = el("i", { class: "ring " + k }));
       g.style.display = hid ? "none" : "";
       g.classList.toggle("on", inHand);
-      if (!hid) { const m = k === "goal" && r.width < 400 && r.height > 300 ? -5 : 4; Object.assign(g.style, { left: r.left - m + "px", top: r.top - m + "px", width: r.width + 2 * m + "px", height: r.height + 2 * m + "px" }); }
+      if (!hid) { const m = k === "goal" && r.width < 400 && r.height > 300 ? -5 : 4, up = n.matches(".fld") ? 8 : 0; Object.assign(g.style, { left: r.left - m + "px", top: r.top - m - up + "px", width: r.width + 2 * m + "px", height: r.height + 2 * m + up + "px" }); }
     }
   }
   function tick() {
