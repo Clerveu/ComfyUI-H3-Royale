@@ -6,8 +6,7 @@
 #tut .say b { font-weight:600; color:var(--gold); } #tut .say b.person { color:#8fb2ff; } #tut .say b.place { color:#74d3ab; } #tut .say b.try { color:#fff; user-select:text; }
 #tut button { flex:none; } #tut .how, #tut .go { padding:5px 13px; font-size:14px; } #tut .how { background:transparent; border-color:#ffffff38; }
 #tut .grow { flex:1; } #tut .x { background:transparent; border-color:transparent; color:var(--dim); } #tut .x:hover { color:var(--text); border-color:var(--line); }
-#tut .tile { flex:none; display:flex; align-items:center; gap:8px; padding:4px 11px 4px 4px; border-radius:8px; border:1px solid #ffffff2e; background:var(--panel); cursor:grab; } #tut .tile:active { cursor:grabbing; }
-#tut .tile img { height:52px; border-radius:5px; display:block; } #tut .tile span { font-size:13px; }
+#tut .offer { display:flex; align-items:center; gap:9px; margin-left:10px; padding:3px 12px 3px 4px; background:transparent; border-color:#ffffff2e; color:var(--dim); } #tut .offer:hover { color:var(--text); } #tut .offer img { height:42px; border-radius:4px; display:block; }
 #tut .dots { display:flex; gap:5px; flex:none; } #tut .dots i { width:7px; height:7px; border-radius:50%; background:#ffffff26; } #tut .dots i.past { background:#ffce4a88; } #tut .dots i.now { background:var(--gold); }
 #tutfx > * { position:fixed; z-index:45; pointer-events:none; }
 #tutfx .ring { border-radius:9px; }

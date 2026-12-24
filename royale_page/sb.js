@@ -1388,7 +1388,7 @@
   function newMenu(btn) {   // + New: every kind of card, one click each
     const old = $("#newmenu"); if (old) { old.remove(); return; }
     const r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px` },
-      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).map(([k]) => el("div", { class: "it", onclick: () => { m.remove(); addCard(k); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
+      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).map(([k]) => el("div", { class: "it", "data-kind": k, onclick: () => { m.remove(); addCard(k); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
     document.body.append(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }

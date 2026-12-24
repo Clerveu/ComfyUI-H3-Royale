@@ -1,7 +1,7 @@
 // The storyboard page's tutorial: someone who has never seen the page makes a small film with their own hands, a line at
 // a time. Who it is for, why, and its steps: spec/TUTORIAL.md.
-// It points, shows and waits. It never changes the film: whatever is in it, the person put there with the page's own buttons
-// and drops. Where they are is worked out from the film each time the screen is drawn, so any way of doing a step counts,
+// It points, shows and waits. It never changes the film: whatever is in it, the person put there, the way the page always has it
+// done: + New, the computer's own file window, typing. Nothing here is a way of doing things that is gone afterwards. Where they are is worked out from the film each time the screen is drawn, so any way of doing a step counts,
 // and undoing one brings its line back. What can't be read off the film (that it is on, which lines were read) is kept
 // with the person's settings beside the film's scroll and marker (sb.js viewOf), never in the film.
 window.H3Tutorial = (page) => {
@@ -9,9 +9,9 @@ window.H3Tutorial = (page) => {
   const { $, el, lay } = page, STEPS = 5;
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
-  // ---- the pictures it hands out: drawn here, dragged onto the page as files
+  // ---- two pictures for someone with none to hand: saved to their computer, to be picked there like any other
   const PICS = {
-    nell: { kind: "person", w: 1024, h: 1024, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f3dcc0"/><circle cx="200" cy="190" r="165" fill="#f8e9d4"/>
+    nell: { w: 1024, h: 1024, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f3dcc0"/><circle cx="200" cy="190" r="165" fill="#f8e9d4"/>
       <path d="M108 178c0-74 40-116 94-116s92 42 92 116v84c0 16-14 26-30 26H138c-18 0-30-10-30-26z" fill="#3a2430"/>
       <path d="M52 400c4-66 44-96 100-106h96c56 10 96 40 100 106z" fill="#e8a020"/><path d="M152 294l48 58 48-58 20 6-34 100h-68l-34-100z" fill="#c9830f"/><path d="M166 290h68l-34 50z" fill="#fff4e2"/>
       <path d="M176 236h48v52c0 16-48 16-48 0z" fill="#d99a78"/><path d="M138 164c0-46 26-68 62-68s62 22 62 68c0 56-30 98-62 98s-62-42-62-98z" fill="#efb794"/>
@@ -21,7 +21,7 @@ window.H3Tutorial = (page) => {
       <path d="M201 184c-3 10-7 17-6 20 2 3 8 3 11 1" fill="none" stroke="#c98463" stroke-width="4" stroke-linecap="round"/><path d="M177 224c12 13 35 13 47 0" fill="none" stroke="#b3434a" stroke-width="6" stroke-linecap="round"/>
       <circle cx="156" cy="206" r="11" fill="#e88f7c" opacity=".45"/><circle cx="245" cy="206" r="11" fill="#e88f7c" opacity=".45"/>
       <circle cx="200" cy="366" r="6" fill="#8a5606"/></svg>` },
-    kitchen: { kind: "place", w: 1280, h: 720, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#cfe0d2"/><rect y="282" width="640" height="78" fill="#b98a5e"/>
+    kitchen: { w: 1280, h: 720, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#cfe0d2"/><rect y="282" width="640" height="78" fill="#b98a5e"/>
       <g stroke="#a37548" stroke-width="2"><path d="M0 306h640M0 332h640M90 282l-40 78M210 282l-18 78M330 282v78M450 282l20 78M560 282l44 78"/></g>
       <g fill="#dcebe0" stroke="#bcd2c1" stroke-width="1.5"><rect y="140" width="640" height="44"/><path d="M0 162h640M40 140v44M80 140v44M120 140v44M160 140v44M200 140v44M240 140v44M280 140v44M320 140v44M360 140v44M400 140v44M440 140v44M480 140v44M520 140v44M560 140v44M600 140v44" fill="none"/></g>
       <rect x="236" y="26" width="168" height="112" rx="4" fill="#fff"/><rect x="244" y="34" width="152" height="96" fill="#9fd4ee"/><path d="M244 130v-26c24-18 44-10 64 0 26-20 60-16 88-2v28z" fill="#7dbb74"/><circle cx="366" cy="56" r="12" fill="#fff3b0"/><path d="M320 34v96M244 82h152" stroke="#fff" stroke-width="6"/>
@@ -35,28 +35,17 @@ window.H3Tutorial = (page) => {
       <path d="M560 0v46" stroke="#444" stroke-width="3"/><path d="M526 78c4-24 18-34 34-34s30 10 34 34z" fill="#e8a020"/><ellipse cx="560" cy="80" rx="18" ry="7" fill="#fff3b0"/>
       <rect x="60" y="160" width="60" height="26" rx="3" fill="#c98f54"/><path d="M70 160c4-16 36-16 40 0z" fill="#e0b27a"/><path d="M176 186v-14h22v14z" fill="#c2603f"/><path d="M187 172c-14-6-12-22-4-26 2 8 6 8 6 16 2-10 8-12 12-10-2 10-6 16-14 20z" fill="#4f9a55"/></svg>` },
   };
-  const LAB = { person: "a character", place: "a place", thing: "a thing" };
   for (const [name, p] of Object.entries(PICS)) {
     const im = new Image();
     im.onload = () => { const c = Object.assign(document.createElement("canvas"), { width: p.w, height: p.h }); c.getContext("2d").drawImage(im, 0, 0, p.w, p.h); c.toBlob((b) => { p.file = new File([b], name + ".png", { type: "image/png" }); }, "image/png"); };
     im.src = p.url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(p.svg);
   }
-  const picOf = (c) => { const m = /(?:^|\/)([a-z]+)(?: \(\d+\))?\.png/.exec((c.pics || [])[0] || ""); return m && PICS[m[1]] ? m[1] : null; };   // which of these a card is made from
-  // One held over the page is, to the page, a file from the computer: browsers don't let a page put a file in a drag of its
-  // own, so each event of ours is stopped and the same one, with the file, sent to where it was
-  let held = null;
-  for (const t of ["dragenter", "dragover", "dragleave", "drop"]) window.addEventListener(t, (e) => {
-    if (!held || !e.isTrusted) return;
-    e.stopImmediatePropagation();
-    const dt = new DataTransfer(); dt.items.add(PICS[held].file);
-    const as = new DragEvent(t, { bubbles: true, cancelable: true, composed: true, dataTransfer: dt, clientX: e.clientX, clientY: e.clientY, relatedTarget: e.relatedTarget });
-    e.target.dispatchEvent(as);
-    if (as.defaultPrevented || t === "drop") e.preventDefault();
-  }, true);
+  function hand(name) { const u = URL.createObjectURL(PICS[name].file), a = el("a", { href: u, download: name + ".png" }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); saved = name; }
+  let saved = null;
   let inHand = false;   // anything being dragged: what it is dragged to is what is pointed at then
   document.addEventListener("dragstart", () => { inHand = true; });
   // let go: a drag's own end isn't heard here once what was dragged has been drawn again, a moving mouse always is
-  for (const t of ["dragend", "drop", "pointermove"]) window.addEventListener(t, () => { inHand = false; held = null; }, true);
+  for (const t of ["dragend", "drop", "pointermove"]) window.addEventListener(t, () => { inHand = false; }, true);
 
   // ---- whether it is on for the film that is open, and what was read
   const mark = () => { const P = page.P(); return (P && page.viewOf(P.id).tutorial) || null; };
@@ -73,59 +62,60 @@ window.H3Tutorial = (page) => {
   }
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
-  //   act: to press or drag; goal: where to; look: what the line is about; tile: the picture to drag; next: a line that is read, or words typed
+  //   act: to press or drag; goal: where to; look: what the line is about; offer: the picture they can save; next: a line that is read, or words typed
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
+  const PIC = { person: "nell", place: "kitchen" };
   const b = (text, kind) => ({ text, kind });   // a name in its card's colour, or something to find on the page
-  const theName = (c) => b(c.name === "kitchen" ? "the kitchen" : c.kind === "person" ? cap(c.name) : c.name, c.kind);
+  const nameOf = (c) => b(c.kind === "person" ? cap(c.name) : c.name, c.kind);
+  const typing = (at) => { const n = at(); return !!n && (n === document.activeElement || n.contains(document.activeElement)); };
   function here() {
-    const P = page.P(), read = mark().read || [], open = $("#veil").classList.contains("open");
-    const has = (c) => (c.pics || []).length > 0 && !c.of;
-    const star = P.cards.find((c) => c.kind === "person" && has(c)), place = P.cards.find((c) => c.kind === "place" && has(c) && picOf(c) !== "nell");
-    const wrong = (name) => P.cards.find((c) => picOf(c) === name && c.kind !== PICS[name].kind);
+    const P = page.P(), read = mark().read || [], sel = page.sel(), menu = $("#newmenu"), of = (kind) => P.cards.filter((c) => c.kind === kind && !c.of);
+    const barsOn = (sh) => page.onAtRef("s:" + sh.id).uses.map((u) => ({ u, c: P.cards.find((c) => c.id === u.card) })).filter((x) => x.c);
+    const on = (sh, kind) => barsOn(sh).find((x) => x.c.kind === kind), used = (c) => P.uses.some((u) => u.card === c.id);
+    const best = (kind) => of(kind).find(used) || of(kind).find((c) => (c.pics || []).length) || of(kind)[0];
+    const star = best("person"), place = best("place");
 
-    // the page asks what a dropped picture is
-    if (open && $("#dlg [data-kind]")) {
-      const f = ($("#dlg .dim") || {}).textContent, name = Object.keys(PICS).find((k) => f === k + ".png"), n = star ? 2 : 1;
-      if (!name) return { n, id: "ask", say: ["Press what it is. A person or an animal is ", b("a character"), "."] };
-      const at = () => $(`#dlg [data-kind="${PICS[name].kind}"]`);
-      return { n, id: "ask:" + name, say: name === "nell" ? [b("Nell", "person"), " is a person: press ", b("A character"), "."] : [b("The kitchen", "place"), " is a place: press ", b("A place"), "."], act: at, show: () => click(at) };
-    }
-    const bring = (n, name, say) => { const w = wrong(name), to = () => $("#binp");
-      return { n, in: ["bin"], id: name + (w ? w.kind : ""), tile: name, act: () => $("#tut .tile"), goal: to, show: () => pull(() => $("#tut .tile img"), to),
-        say: w ? ["That made ", name === "nell" ? "Nell" : "the kitchen", " ", LAB[w.kind] || "something else", ". Press Ctrl+Z, then drag ", name === "nell" ? "Nell" : "it", " in again."] : say }; };
-    if (!star) return bring(1, "nell", ["A card is something you want in a shot: a person, a place, a thing. Drag ", b("Nell", "person"), " onto the page."]);
-    if (!place) return bring(2, "kitchen", ["Places get a card too. Drag ", b("the kitchen", "place"), " in."]);
+    if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
+    // a card: + New, its kind, its name, its picture. -> what is still to do of it, or null
+    const make = (n, kind, c, first) => {
+      const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
+      if (!c && menu) return { n, id: kind + "kind", act: item, say: one ? ["These are the kinds of card. For a person or an animal, press ", b("Character"), "."] : ["Press ", b("Place"), "."] };
+      if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, "Press ", b("+ New"), "."] };
+      const name = () => $("#insp input[data-k=name]"), its = sel.type === "card" && sel.ids[0] === c.id, unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || typing(() => $("#insp textarea[data-k=is]")));
+      if (!unnamed && !unseen && !(its && typing(name))) return null;
+      if (!its) return { n, in: ["bin"], id: kind + "open", act: card(c), show: () => click(card(c)), say: ["Click ", nameOf(c), "."] };
+      if (unnamed || typing(name)) return { n, in: ["insp"], id: kind + "name" + unnamed, act: () => (unnamed || Date.now() - lastKey < 1200 ? name() : $("#tut .next")), next: unnamed ? null : "blur", show: unnamed ? () => type(name, PIC[kind]) : null,
+        say: one ? ["Name them in one word. Writing that name in a shot puts them in it."] : ["Name it in one word."] };
+      const box = () => $("#insp .add.wide") || $("#insp .pics .add"), pic = PIC[kind];
+      return { n, in: ["insp"], id: kind + "pic" + (saved === pic), act: box, show: () => click(box), offer: saved === pic ? null : pic,
+        say: saved === pic ? [`It's in your downloads as ${pic}.png. Press `, b("+ Pictures"), " and pick it."] : one ? ["Press ", b("+ Pictures of them"), " and pick a photo or a drawing from your computer."] : ["Give it a picture the same way: press ", b("+ Pictures of the place"), "."] };
+    };
+    const a = make(1, "person", star, P.cards.length ? ["Now someone to be in it. "] : ["A card is something you want in your film: a person, a place, a thing. "]);
+    if (a) return a;
+    const z = make(2, "place", place, ["Places get a card too. "]);
+    if (z) return z;
 
     if (!P.shots.length) { const at = () => $("#add"); return { n: 3, in: ["tl"], id: "shot", say: ["Press ", b("+ shot"), ". A shot is what you put them in."], act: at, show: () => click(at) }; }
 
-    const barsOn = (sh) => page.onAtRef("s:" + sh.id).uses.map((u) => ({ u, c: P.cards.find((c) => c.id === u.card) })).filter((x) => x.c);
-    const on = (sh, kind) => barsOn(sh).find((x) => x.c.kind === kind), chosen = page.sel().type === "shot" && P.shots.find((s) => "s:" + s.id === page.sel().ids[0]);
-    const sh = P.shots.find((s) => on(s, "person") && on(s, "place")) || P.shots.find((s) => on(s, "person") || on(s, "place")) || chosen || P.shots[0];
-    const who = on(sh, "person"), where = on(sh, "place");
-    if (!who || !where) {
-      const c = who ? place : star, got = who || where;
-      return { n: 4, in: ["bin", "tl"], id: "on:" + c.id + (got ? got.c.id : ""), act: card(c), goal: block(sh), look: got ? () => $(`#lanes .bar[data-use="${got.u.id}"]`) : null, show: () => pull(card(c), block(sh)),
-        say: !got ? ["Drag both cards onto the shot."] : who ? ["That bar says ", theName(who.c), " is in it. Now ", theName(place), "."] : ["That bar says it is in ", theName(where.c), ". Now ", theName(star), "."] };
-    }
-
-    const name = cap(who.c.name), line = `${name} walks in and says, "I'm on a card."`;
+    const chosen = sel.type === "shot" && P.shots.find((s) => "s:" + s.id === sel.ids[0]), sh = P.shots.find((s) => on(s, "person")) || chosen || P.shots[0];
+    const who = on(sh, "person"), where = on(sh, "place"), she = who ? who.c : star, line = `${cap(she.name)} walks in and says, "I'm on a card."`;
     if (!read.includes("words")) {
-      if (chosen !== sh) return { n: 5, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot."], act: block(sh), show: () => click(block(sh)) };
+      if (chosen !== sh) return { n: 4, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot."], act: block(sh), show: () => click(block(sh)) };
       const box = () => $("#insp .words textarea"), typed = !!(sh.text || "").trim();
-      return { n: 5, in: ["insp"], id: "words:" + name + typed, say: ["Say what happens. Try: ", { text: line, kind: "try" }], act: typed && Date.now() - lastKey > 1200 ? () => $("#tut .next") : () => $("#insp .fld.words"),
+      return { n: 4, in: ["insp"], id: "words" + typed, say: ["Say what happens. Try: ", { text: line, kind: "try" }], act: typed && Date.now() - lastKey > 1200 ? () => $("#tut .next") : () => $("#insp .fld.words"),
         next: typed ? "words" : null, show: typed ? null : () => type(box, line) };
     }
-    if (!read.includes("card")) {
-      const lit = () => $("#insp .hl mark.person");
-      return { n: 5, id: "card:" + !!lit(), look: lit, next: "card", say: [theName(who.c), ` is in the shot because of the card${lit() ? ", and that's why the name lights up." : ". Write the name in your words and it lights up."}`] };
-    }
+    if (!who) return { n: 4, in: ["bin", "tl"], id: "who", act: card(star), goal: block(sh), show: () => pull(card(star), block(sh)), say: [nameOf(star), " isn't in this shot. Write the name in your words, or drag the card onto the shot."] };
+    if (!read.includes("card")) return { n: 4, in: ["tl"], id: "card", look: () => $(`#lanes .bar[data-use="${who.u.id}"]`), next: "card",
+      say: new RegExp(`\\b${who.c.name}\\b`, "i").test(sh.text) ? ["You wrote ", nameOf(who.c), ", so ", nameOf(who.c), " is in the shot. That's the bar under it."] : [nameOf(who.c), " is in the shot. That's the bar under it."] };
+    if (!where) return { n: 5, in: ["bin", "tl"], id: "where", act: card(place), goal: block(sh), show: () => pull(card(place), block(sh)), say: ["Your words don't say ", nameOf(place), ". Drag its card onto the shot to put it there."] };
     return { n: STEPS + 1, id: "end", done: true, say: ["That's as far as this goes for now."] };
   }
   // what a step needs is folded away, or behind the library: that first
   function now() {
     const s = here(), k = (s.in || []).find((x) => lay[x]);
-    const way = (say, at) => ({ n: s.n, tile: s.tile, id: "way:" + say, say: [say], act: at, show: () => click(at) });
+    const way = (say, at) => ({ n: s.n, id: "way:" + say, say: [say], act: at, show: () => click(at) });
     if (k) return way({ bin: "Open the cards again.", insp: "Open the details again.", tl: "Open the timeline again." }[k], () => $({ bin: "#foldBin", insp: "#foldInsp", tl: "#foldTl" }[k]));
     if ((s.in || []).includes("bin") && lay.binTab === "lib") return way("Go back to this film's cards.", () => $('#binp .tabs [data-tab="film"]'));
     return s;
@@ -152,16 +142,10 @@ window.H3Tutorial = (page) => {
   }
   function paint(s) {
     strip.textContent = "";
-    const p = s.tile && PICS[s.tile];
-    if (p) {
-      const im = el("img", { src: p.url, draggable: "false" }), t = el("div", { class: "tile", draggable: "true" }, im, el("span", { text: s.tile }));
-      t.ondragstart = (e) => { if (!p.file) { e.preventDefault(); return; } stop(); held = s.tile; e.dataTransfer.setData("text/h3tutorial", s.tile); e.dataTransfer.effectAllowed = "copy"; e.dataTransfer.setDragImage(im, im.clientWidth / 2, im.clientHeight / 2); };
-      t.onclick = () => play(step);   // pressed and not dragged: how it goes
-      strip.append(t);
-    }
     strip.append(...[el("div", { class: "say" }, ...s.say.map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text })))),
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
-      s.next ? el("button", { class: "go next", text: "Next", onclick: () => keep({ read: [...(mark().read || []), s.next] }) }) : null,
+      s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else keep({ read: [...(mark().read || []), s.next] }); } }) : null,
+      s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
       s.done ? el("button", { class: "go", text: "Done", onclick: () => keep({ over: true }) }) : null,
       el("span", { class: "grow" }), el("span", { class: "dots" }, ...Array.from({ length: STEPS }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
       el("button", { class: "x", text: "✕", title: "End the tutorial", onclick: () => keep({ over: true }) })].filter(Boolean));
@@ -179,7 +163,7 @@ window.H3Tutorial = (page) => {
   }
   function tick() {
     const run = on();
-    if (run && !strip) open(); else if (!run && strip) close();
+    if (run && !strip) { saved = null; open(); } else if (!run && strip) close();
     if (strip) {
       step = now();
       const k = JSON.stringify([page.P().id, step.id, step.say]);
