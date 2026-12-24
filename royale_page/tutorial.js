@@ -125,7 +125,7 @@ window.H3Tutorial = (page) => {
     const all = () => $("#bAll"), state = page.stateOf("s:" + sh.id), bad = tried && $("#status").classList.contains("bad");
     if (page.busy()) return { n: 6, id: "busy", say: ["Your shot is rendering."], live: () => $("#status").textContent };
     if (state !== "ok") return { n: 6, id: "render" + bad, act: all, show: () => click(all), live: bad ? () => $("#status").textContent : null,
-      say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render what needs it"), " to try again."] : ["Your shot has everything it needs. Press ", b("Render what needs it"), " to make it."] };
+      say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render"), " to try again."] : ["Your shot has everything it needs. Press ", b("Render"), " to make it."] };
     if (!played) return { n: 6, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: ["That's your first shot! Press play to watch it."] };
     return { n: 6, id: "seen", done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
   }

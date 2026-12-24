@@ -129,7 +129,7 @@
   let plan = { pieces: [], refs: [], notes: [], error: null };
   let sigs = new Map();               // block ref -> what it would be rendered from, as one short name
   let job = null;                     // the render in the queue
-  let roll = null;                    // several takes of one block, one run after another: { ref, n, k }
+  let roll = null;                    // new takes of one block, one run after another: { ref, n, k, fresh }
   let undo = [];
   let lastL = null;                   // the timeline as last drawn (layout)
   let panel = null;                   // the Royale box's own list of settings
@@ -1300,7 +1300,7 @@
       tidyPins(sh);
     }
   }
-  function say(text, bad) { if (roll && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
+  function say(text, bad) { if (roll && roll.n > 1 && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
 
   // ---------------------------------------------------------------- drawing
   function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; paintSaved(); }
@@ -1316,10 +1316,10 @@
     if ($("#sentpre")) fillSent();
     const need = plan.refs.filter((r) => stateOf(r) !== "ok").length;
     $("#bAll").disabled = !!job || !plan.refs.length || !need;
-    $("#bAll").textContent = need && plan.refs.length ? `Render what needs it (${need})` : "Render what needs it";
+    $("#bAll").textContent = need && plan.refs.length ? `Render (${need})` : "Render";
     const left = unfinished().length, fin = $("#bFinish"), ok = canFinish(plan.refs);
     fin.disabled = !ok || !left; fin.textContent = left && plan.refs.length && left < plan.refs.length ? `Finish (${left})` : "Finish";
-    fin.title = !plan.refs.length ? "" : !left ? "Every clip's take is finished" : ok ? "Upscale the picked take of every clip not yet finished" : job ? "" : "Render what needs it first";
+    fin.title = !plan.refs.length ? "" : !left ? "Every clip's take is finished" : ok ? "Upscale the picked take of every clip not yet finished" : job ? "" : "Render every clip first";
     $("#bStop").style.display = job ? "" : "none";
     const tot = plan.pieces.length ? null : 0;
     let frames = 0;
@@ -3329,7 +3329,7 @@
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
         if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
       }) })));
-    row.append(el("button", { text: "New take", title: "A new roll of the dice. The takes it has are kept", onclick: () => edit(() => { blockOf(ref).seed = newSeed(); }) }));
+    row.append(el("button", { text: "New take", disabled: !!job, title: "Render a new take", onclick: () => rollTakes(ref, 1, true) }));
     row.append(el("button", { text: `Roll ${rollN()}`, disabled: !!job, title: `Render ${rollN()} new takes`, onclick: () => rollTakes(ref, rollN()) }));
     if (picked(ref)) {
       const scope = scopeOf(ref), ok = canFinish(scope), done = !!finOf(ref);
@@ -3495,7 +3495,9 @@
       if (now !== shownFor) { shownFor = now; box.classList.add("fresh"); box.scrollTop = 0; clearTimeout(freshT); freshT = setTimeout(() => box.classList.remove("fresh"), 220); }
     }
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
+    if (sel.type) lastUp = { type: sel.type, ids: sel.ids.slice(), rows: [...rowSel] };
     $("#toFilm").classList.toggle("on", !sel.type);
+    $("#toFilm").title = sel.type ? "Show the film's own settings here (Esc)" : canGoBack() ? "Back to what was selected" : "";
     if (!sel.type) { filmPanel(box); return; }
     if (sel.type === "shot" && !one) {
       box.append(phead(`${sel.ids.length} shots`), el("div", { class: "note", text: "Drag a card onto one to put it on all. Delete removes them." }));
@@ -5017,7 +5019,7 @@ void main() {
   async function filmFile() {
     await replanNow();
     if (plan.error) { say(plan.error, true); return null; }
-    if (plan.refs.some((r) => stateOf(r) !== "ok")) { say("Render what needs it first.", true); return null; }
+    if (plan.refs.some((r) => stateOf(r) !== "ok")) { say("Render every clip first.", true); return null; }
     const fin = plan.refs.filter((r) => finOf(r)), how = { film: true, up: fin.length > 0, drafts: fin.length ? new Set(plan.refs.filter((r) => !finOf(r))) : null };
     const C = compile({ drafts: how.drafts }), key = filmKey(C, Object.assign(runSettings(P.name || "Storyboard", ""), { upscale_pass: how.up }));
     if (P.film && P.film.key === key) return P.film;
@@ -5025,11 +5027,11 @@ void main() {
     return new Promise((done) => { how.then = done; render(null, null, how); });
   }
   // n new takes of one block: a new seed and a render each, one after another. A block whose words, length or
-  // settings have no take yet starts on the seed it has
+  // settings have no take yet starts on the seed it has, unless it is asked for a fresh one (New take)
   const rollN = () => Math.max(2, Math.min(10, Math.round(+pref["sb.roll"]) || 4));   // Settings: how many takes Roll makes
-  async function rollTakes(ref, n) {
+  async function rollTakes(ref, n, fresh) {
     if (job || roll) return;
-    roll = { ref, n, k: 0 };
+    roll = { ref, n, k: 0, fresh };
     nextTake(false);
   }
   async function nextTake(bad, stopped) {
@@ -5037,7 +5039,7 @@ void main() {
     const b = blockOf(roll.ref);
     if (bad || !b || roll.k >= roll.n) { roll = null; draw(); if (!stopped) H3P.ping(bad, P.name); return; }
     await replanNow();
-    if (roll.k > 0 || takesOf(roll.ref).some((t) => t.sig === sigs.get(roll.ref))) { snap(); b.seed = newSeed(); tidy(); save(); }
+    if (roll.k > 0 || roll.fresh || takesOf(roll.ref).some((t) => t.sig === sigs.get(roll.ref))) { snap(); b.seed = newSeed(); tidy(); save(); }
     roll.k++;
     await render(roll.ref);
     if (!job) { roll = null; draw(); }
@@ -5844,7 +5846,7 @@ void main() {
     const both = (list) => el("div", { class: "fs-acts" }, el("button", { class: was === "dl" ? "go" : "", text: "Download", onclick: how("dl", () => download(list)) }),
       el("button", { class: was === "keep" ? "go" : "", text: "Save in the export folder", title: "Settings says where", onclick: how("keep", () => keep(list)) }));
     dialog(dlgHead("Export"),
-      part("The film", film.length ? both(film) : el("div", { class: "note", text: "Render the whole film first: Render what needs it." })),
+      part("The film", film.length ? both(film) : el("div", { class: "note", text: "Render the whole film first." })),
       part(`Each clip's picked take (${takes.length})`, [takes.length ? both(takes) : el("div", { class: "note", text: "No clip has a take yet." }),
         takes.length && missing.length ? el("div", { class: "note warn", text: `No take yet: ${listed(missing)}.` }) : null]));
   }
@@ -5891,6 +5893,13 @@ void main() {
     if (filmBadFor !== P.id && P.shots.length) { filmBadFor = P.id; checkFilm().then((b) => { filmBad = b; if (b) redrawSettings(); }); }
   }
   let scrollKeep = null;
+  // the Film button, pressed while the film is showing: back to what was selected last, if it is still there
+  let lastUp = null;
+  const canGoBack = () => !!lastUp && (lastUp.type === "lib" ? !!lib[lastUp.ids[0]] : selOk(lastUp));
+  function filmOrBack() {
+    if (sel.type) { openFilm(); return; }
+    if (canGoBack()) { sel = { type: lastUp.type, ids: lastUp.ids.slice() }; rowSel = new Set(lastUp.rows); draw(); }
+  }
   function openFilm(section) {   // the film's panel, at one of its sections ("whole": its top; else one of the Royale box's groups)
     sel = { type: null, ids: [] };
     if (lay.insp) lay.insp = false;
@@ -6208,29 +6217,59 @@ void main() {
   }
   // what a new film starts from, as Settings and the Films window offer it
   const startOpts = (tpl) => [["last", "the last film's settings"], ["defaults", "the defaults"], ...Object.keys(tpl).map((n) => ["tpl:" + n, "saved settings: " + n])];
-  async function projectsDialog() {
+  // the Films window: a click picks a film, Ctrl+click one more, Shift+click every film from the last one clicked;
+  // a double-click, Enter or its Open button opens it; its ✕ or Delete takes it, with the films picked beside it
+  async function projectsDialog(scroll) {
     const [list, tpl] = await Promise.all([listProjects(), templates()]);
     const from = el("select", { onchange: () => H3P.keep("sb.start", from.value) }, ...startOpts(tpl).map(([v, t]) => el("option", { value: v, text: t })));
     from.value = pref["sb.start"]; if (!from.value) from.value = "last";
-    const rows = el("div", { class: "plist" });
-    for (const p of list) rows.append(el("div", { class: "it" },
-      el("div", { class: "grow", onclick: async () => { await openProject(p.id); closeDialog(); } }, p.mv ? el("span", { class: "mvmark", text: "♪", title: "A music video" }) : null, el("b", { text: p.name }), el("span", { class: "dim sm", text: `  ${p.mv ? "music video · " : ""}${p.shots} shot${p.shots === 1 ? "" : "s"} · ${new Date(p.edited).toLocaleString()}` + (p.id === P.id ? " · open" : "") })),
-      ibtn("✕", "Delete this film and its takes", async () => {
-        if (!await ask(`Delete “${p.name}” and the takes kept for it?`, { yes: "Delete" })) return;
-        const open = p.id === P.id;
-        if (open) { clearTimeout(saveTimer); P = null; }   // or the film would be saved straight back
+    const rows = el("div", { class: "plist", tabIndex: -1 }), on = new Set(), rowOf = new Map();
+    let anchor = null;
+    const open = async (id) => { await openProject(id); closeDialog(); };
+    const taken = (id) => (on.has(id) ? list.filter((p) => on.has(p.id)) : list.filter((p) => p.id === id));   // what a film's ✕ deletes
+    const paint = () => { rows.classList.toggle("many", on.size > 1); for (const [id, r] of rowOf) { const n = taken(id).length; r.classList.toggle("sel", on.has(id)); $(".ib", r).title = n > 1 ? `Delete the ${n} films selected and their takes` : "Delete this film and its takes"; } };
+    const pick = (id, e) => {
+      const ids = list.map((p) => p.id), add = e.ctrlKey || e.metaKey;
+      if (e.shiftKey && anchor) {
+        const a = ids.indexOf(anchor), b = ids.indexOf(id);
+        if (!add) on.clear(); for (const x of ids.slice(Math.min(a, b), Math.max(a, b) + 1)) on.add(x);
+      } else { anchor = id; if (add) { if (!on.delete(id)) on.add(id); } else { on.clear(); on.add(id); } }
+      paint(); rows.focus({ preventScroll: true });
+    };
+    const remove = async (gone) => {
+      if (!gone.length) return;
+      const names = gone.slice(0, 12).map((p) => p.name).join("\n") + (gone.length > 12 ? `\nand ${gone.length - 12} more` : "");
+      if (!await ask(gone.length === 1 ? `Delete “${gone[0].name}” and the takes kept for it?` : `Delete these ${gone.length} films and the takes kept for them?\n\n${names}`, { yes: "Delete" })) { rows.focus({ preventScroll: true }); return; }
+      const cur = P.id, mine = gone.some((p) => p.id === cur), bad = [];
+      for (const p of [...gone].sort((a, b) => (a.id === cur) - (b.id === cur))) {   // the open film last
+        if (p.id === cur) { clearTimeout(saveTimer); P = null; }   // or the film would be saved straight back
         try {
           const r = await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}`, { method: "DELETE" });
           if (!r.ok && r.status !== 404) throw new Error(r.status);
           await post("/h3royale/sb/drop", { project: p.id, all: true }).catch(() => {});
-        } catch (e) { say("Couldn't delete that film: " + e.message, true); }
-        if (open) { const rest = (await listProjects().catch(() => [])).filter((x) => x.id !== p.id); if (!(rest.length && await openProject(rest[0].id))) await newProject(); }
-        projectsDialog();
-      })));
+        } catch (e) { bad.push(`“${p.name}” (${e.message})`); }
+      }
+      if (mine) { const rest = (await listProjects().catch(() => [])).filter((x) => x.id !== cur); if (!(rest.length && await openProject(rest[0].id))) await newProject(); }
+      if (bad.length) say("Couldn't delete " + bad.join(", "), true);
+      projectsDialog(rows.scrollTop);
+    };
+    rows.onkeydown = (e) => {
+      if (e.key === "Delete") { e.preventDefault(); remove(list.filter((p) => on.has(p.id))); }
+      else if (e.key === "Enter" && e.target === rows && on.size === 1) { e.preventDefault(); open([...on][0]); }
+      else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") { e.preventDefault(); for (const p of list) on.add(p.id); paint(); }
+    };
+    for (const p of list) {
+      const r = el("div", { class: "it", onclick: (e) => { if (!e.target.closest("button")) pick(p.id, e); }, ondblclick: (e) => { if (!e.target.closest("button") && !e.ctrlKey && !e.metaKey && !e.shiftKey) open(p.id); } },
+        el("div", { class: "grow" }, p.mv ? el("span", { class: "mvmark", text: "♪", title: "A music video" }) : null, el("b", { text: p.name }), el("span", { class: "dim sm", text: `  ${p.mv ? "music video · " : ""}${p.shots} shot${p.shots === 1 ? "" : "s"} · ${new Date(p.edited).toLocaleString()}` + (p.id === P.id ? " · open" : "") })),
+        el("button", { class: "op", text: "Open", onclick: () => open(p.id) }), ibtn("✕", "", () => remove(taken(p.id))));
+      rowOf.set(p.id, r); rows.append(r);
+    }
+    paint();
     dialog(dlgHead("Films"), rows,
       dlgFoot([tutorial ? startTutorial("") : null, ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
         el("button", { text: "New music video", title: "A film with a song: pick the song and be taken through the rest", onclick: async () => { await newProject(); P.mv = true; P.name = "Untitled music video"; theSong(); save(); closeDialog(); draw(); songWizard(0); } }),
         el("button", { class: "go", text: "New film", onclick: async () => { await newProject(); closeDialog(); } })));
+    rows.scrollTop = scroll || 0; rows.focus({ preventScroll: true });
   }
 
   // ---------------------------------------------------------------- this film's settings: drawn from the Royale box's own list
@@ -6510,7 +6549,7 @@ void main() {
   }
   for (const b of document.querySelectorAll("#tools button")) b.onclick = () => setTools(b.dataset.tools);
   applyTools();
-  $("#bProjects").onclick = projectsDialog;
+  $("#bProjects").onclick = () => projectsDialog();
   $("#bText").onclick = textDialog;
   $("#bAll").onclick = () => render(null);
   $("#aResults").onclick = () => window.open("/h3royale", "_blank");
@@ -6593,7 +6632,7 @@ void main() {
     if (files.length) { filesToCards(files); return; }
     if (e.dataTransfer.getData("text/h3lib") || dragLib) libDropped(e);
   });
-  $("#toFilm").onclick = (e) => { e.stopPropagation(); openFilm(); };
+  $("#toFilm").onclick = (e) => { e.stopPropagation(); filmOrBack(); };
   function foldPane(k) { lay[k] = !lay[k]; keepLay(); applyLay(); }
   $("#binp .phead").onclick = (e) => { if (lay.bin || e.target.closest(".fold")) foldPane("bin"); };
   $("#inspp .phead").onclick = (e) => { if (lay.insp || e.target.closest(".fold")) foldPane("insp"); };

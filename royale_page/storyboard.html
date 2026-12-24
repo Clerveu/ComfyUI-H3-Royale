@@ -378,7 +378,7 @@
   #dlg:has(> .toolpick) { width:min(440px, 92vw); }
   #dlg:has(> .setwin) { width:min(600px, 92vw); } #dlg:has(> .setwin) { --lw:160px; } #dlg:has(> .setwin) .pc input[type=text] { width:100%; }
   #dlg:has(> .plist), #dlg:has(> .qlist) { width:min(560px, 92vw); }
-  .plist .it .ib { opacity:0; transition:opacity .12s; } .plist .it:hover .ib, .plist .it .ib:focus-visible { opacity:1; }
+  .plist .it > button { opacity:0; transition:opacity .12s; } .plist .it:hover > button, .plist .it.sel > button, .plist .it > button:focus-visible { opacity:1; }
   .dlg > .sec:first-of-type { margin-top:4px; }
   .plist { max-height:min(62vh, 560px); overflow-y:auto; margin:0 -4px; padding:0 4px; }
   .dlg .fld textarea { min-height:90px; }
@@ -563,7 +563,9 @@
   .dlg textarea { min-height:300px; font:12px/1.4 ui-monospace, Consolas, monospace; }
   .dlg .textex { margin:3px 0 8px; padding:6px 8px; border:1px dashed var(--line); border-radius:6px; color:var(--dim); font:12px/1.4 ui-monospace, Consolas, monospace; white-space:pre-wrap; user-select:text; }
   .plist .it { display:flex; align-items:center; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line); }
-  .plist .it .grow { cursor:pointer; }
+  .plist .it { cursor:pointer; } .plist .it .grow { flex:1; min-width:0; } .plist:focus { outline:none; }
+  .plist .it:hover { background:color-mix(in srgb, var(--sel) 4%, transparent); } .plist .it.sel { background:color-mix(in srgb, var(--accent) 24%, transparent); }
+  .plist .it .op { padding:1px 9px; font-size:12px; flex:none; } .plist.many .it:not(:hover) > .op:not(:focus-visible) { opacity:0; }
   /* the film's panel: sections that fold, each row its label over its control */
   .f { display:flex; flex-direction:column; align-items:stretch; gap:3px; margin:8px 0; }
   .f > label { color:var(--dim); font-size:12px; }
@@ -586,7 +588,7 @@
     <span id="status" class="dim sm"></span>
     <button id="bQueue" style="display:none" title="What is in Comfy's queue">Queue</button>
     <button id="bStop" style="display:none">Stop</button>
-    <button id="bAll" class="go">Render what needs it</button>
+    <button id="bAll" class="go">Render</button>
     <button id="bFinish" title="Upscale the picked take of every clip not yet finished">Finish</button>
     <button id="bExport" title="Download the film or its takes, or save them in Comfy's output folder">Export</button>
     <button id="bText" class="tgap" title="This film as storyboard text">Text</button>

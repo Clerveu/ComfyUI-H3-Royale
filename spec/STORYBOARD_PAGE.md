@@ -316,7 +316,7 @@ memory on a long upscale                                               bounded h
 ```
 
 ## 11. How the page is worked (decided with the owner, 12-14)
-1. **Two ways to render.** "Render this clip" and "Render what needs it". Every clip shows its state: rendered, needs rendering, rendering. A clip can be watched on its own. (A piece is a plain H3 render kept on disk as its raw result; a clip already in the cache is shown by decoding it, with no rendering.)
+1. **Two ways to render.** "Render this clip" and "Render". Every clip shows its state: rendered, needs rendering, rendering. A clip can be watched on its own. (A piece is a plain H3 render kept on disk as its raw result; a clip already in the cache is shown by decoding it, with no rendering.)
 2. **A clip keeps its takes for good,** inside the project, outside the cache's housekeeping. Flip between them on the clip and pick one; picking another re-renders only the joins either side.
 3. **A clip has its own seed from the moment it is made,** so its place in the order no longer decides its roll. A move then changes a clip only for the reasons that are real.
 4. **A new length is a new shot.** Dragging an edge marks the clip as needing rendering and keeps its current take in its list. No trimming of finished footage. This is how H3 works and is not worked around.
@@ -450,9 +450,9 @@ start:                               with nothing after it: none of the numbered
 - The project is one file in Comfy's user folder (`h3_storyboard/<id>.json`): cards, card bars (a card, from shot, to shot), shots each with the join to the next shot, takes and picks per clip, the film's settings, the scene's words.
 - The page writes the text (`compile` in `sb.js`), asks the pack what each piece would be sent (`/h3royale/sb/plan`, nothing rendered) after every change, and names each clip's state from that: a clip is rendered when its picked take was made from exactly what it would be sent now (words, pictures, length, seed, the settings that change a piece; a join also from its two shots; a shot after the first also from shot 1 when the keystone or a still is in play).
 - A person's or place's name typed in a clip's words becomes its tag (`zara` -> `{zara}`) when the card is on that clip. Typing the name puts the card on the clip and deleting it takes it off, however it got there (the owner, 12-23): nobody types a card's name without wanting it in the shot, and it was the first thing newcomers tried. Not inside quotes. Two looks of one card can be on a clip together, for two of the same person in a shot.
-- Render this clip is a solo run; with the keystone or a still in play it is a short storyboard of shot 1 and the clip instead, because a solo run leaves those out (7.12, 3). Render what needs it is the whole film; the cache does the rest.
+- Render this clip is a solo run; with the keystone or a still in play it is a short storyboard of shot 1 and the clip instead, because a solo run leaves those out (7.12, 3). Render, in the top bar, is the whole film; the cache does the rest.
 - After a run, each piece's stretch of the take is cut out and kept as the clip's take (`<Comfy>/user/h3_royale_storyboard/<project>/`), the film too, and the pieces' cache names are added to `held.txt` in the piece cache, which housekeeping skips. A take remembers the seed, length and words it was made from; picking it puts those back.
-- New take gives a clip a new seed and keeps the takes it has.
+- New take renders a clip again on a new seed and keeps the takes it has.
 - The settings page is drawn from the box's own field list; the page sets name, seed, arms, seeds per arm, mode and shots itself, and leaves off what every clip says for itself (shot and bridge seconds, bridge overlap, same seed). Pins, the source video, the lock and places are plain boxes there until their lanes exist.
 - Text: shown, copied, and opened back in (`/h3royale/sb/read`); pictures stay with cards of the same name.
 
@@ -678,7 +678,7 @@ In this order:
   two clips overlapping for a dissolve. Any change shows at once, with nothing queued. The engine puts the film
   together with the same formulas, and its file is needed only for Export.
 - **Draft then finish.** Renders are always drafts: the upscale pass tick comes off the page's settings page (the
-  box keeps its own); the upscale settings stay there, as how finishing is done. "Finish" beside Render what needs it
+  box keeps its own); the upscale settings stay there, as how finishing is done. "Finish" beside Render
   upscales the picked take of every clip not yet finished; "Finish this take" on a clip. A finished take is the same
   take with "finished" on it, not a new one; the viewer, Play film and Export use the finished version where there is
   one; an unfinished take shows its draft. Changing the upscale settings marks finished takes as needing finishing
@@ -851,7 +851,7 @@ In this order:
   pictures and videos; a place's Have H3 draw it under them); Keep only once it has a picture; a voice; actions last.
   A bar: On these shots, then The card. The film: what it is and its language, then its settings on the same rows,
   sections by how often they are needed, the box's own routes (pins list, places, long videos) in one section last.
-  The top bar in the order a film is made (Render what needs it the page's one filled button, Finish, Export), Play
+  The top bar in the order a film is made (Render the page's one filled button, Finish, Export), Play
   film as a button in the viewer, the timeline's keys under "?", every window with one heading and one last row.
   Nothing a control does, sends or is tiered as changed.
   Pictures on the timeline (the owner, 12-20; built 12-20): the button beside Shots steps through words, pictures,
