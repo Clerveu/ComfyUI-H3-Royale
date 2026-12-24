@@ -396,10 +396,14 @@
   function withCtx(cards, uses) {
     const song = uses.find((u) => (cardOf(u.card) || {}).kind === "sound" && howOf(u) === "copy");
     cards.uses = uses;
-    cards.heard = new Set(uses.filter((u) => u.voice).map((u) => u.card));
+    cards.heard = new Set(uses.filter(heardUse).map((u) => u.card));
     cards.song = song ? { name: cardOf(song.card).name, quiet: song.use === "copy" && song.quiet !== false } : null;
     return cards;
   }
+  // someone set as a narrator on their card is only heard, on every bar that doesn't say otherwise
+  function narratorCard(c) { if (!c || c.kind !== "person") return false; const base = c.of ? cardOf(c.of) || c : c; return !!base.narrator; }
+  function heardUse(u) { return u.voice != null ? !!u.voice : narratorCard(cardOf(u.card)); }
+  function setHeard(u, v) { if (v === narratorCard(cardOf(u.card))) delete u.voice; else u.voice = v; }
   const heardOnly = (cards, c) => !!cards.heard && (cards.heard.has(c.id) || P.cards.some((v) => v.of === c.id && cards.heard.has(v.id)));
   // How H3 gets a file, from what its bar is for. sound: copy (the recording is the sound), under (mixed in afterwards),
   // roll (runs along as a reference), whole (handed over as it is). video: whole, or frames (carried on from)
@@ -2028,7 +2032,7 @@
   const USES = { sound: [["copy", "the recording is the sound", "is the sound"], ["under", "music under the scene", "under"], ["ref", "something to sound like, or heard in the scene", "reference"], ["own", "my own words", "own words"]],
                  video: [["swap", "put someone in it", "swap"], ["guide", "a structure guide: its layout and camera steer the shots", "guide"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
   function useNote(u) {
-    const c = cardOf(u.card); if (u.voice) return " · narrator";
+    const c = cardOf(u.card); if (heardUse(u)) return " · narrator";
     if (c.kind === "place") return framingOf(u) === "frame" && placePic(c) ? " · exact framing" : "";
     const x = isFile(c) && USES[c.kind].find(([k]) => k === u.use);
     return x ? " · " + x[2] + (u.use === "under" ? ` ${u.db == null ? -8 : u.db} dB` : "") : "";
@@ -2925,7 +2929,22 @@
           q.who && !q.sing && !heardOnly(cards, q.who) ? el("button", { class: q.vo ? "on" : "", text: "Voiceover", title: "We hear it while they are on screen with their mouth closed", onclick: () => put(q.inner, { vo: !q.vo }) }) : null,
           el("button", { text: "Not spoken", title: "These words are not said aloud (writing on a sign, a title)", onclick: () => put(q.inner, { speech: false }) })));
       }
-      if (lost.length) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => c.name).join(", ")}`,
+      const qs = quotes(b, cards), spoken = qs.filter((q) => q.speech && !q.sing);
+      for (const p of [...new Set(spoken.filter((q) => q.vo && q.who && !heardOnly(cards, q.who)).map((q) => q.who))]) {
+        list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${p.name} is on screen in this ${b.kind ? "bridge" : "shot"}, mouth closed.` }),
+          el("button", { text: "A narrator: heard, not seen", title: "In the whole film", onclick: () => edit(() => {
+            p.narrator = true; for (const u of bars.uses) if (u.voice === false && baseOf(cardOf(u.card) || {}) === p) delete u.voice; }) })));
+      }
+      // a recording that is the whole of the sound: a line typed here is never heard, and their voice isn't sent
+      if (cards.song && spoken.length) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: "Only the song is heard here." }),
+        el("button", { text: "Music under the scene", title: "On every shot the song is on", onclick: () => songUnder(cards.uses) })));
+      else if (spoken.length && cards.uses.some((u) => (cardOf(u.card) || {}).kind === "video" && keepsSound(u)))
+        list.append(el("div", { class: "note warn", text: "Only the video's own sound is heard here." }));
+      // a voice goes with a line in quotes: a sound made without one is made in a voice H3 isn't told about
+      if (!cards.song) for (const p of soundMakers(b, cards)) {
+        if (hasVoice(cards, p) && !spoken.some((q) => q.who === p)) list.append(el("div", { class: "note warn", text: `${p.name}'s voice isn't sent here: it only goes with a line in quotes.` }));
+      }
+      if (lost.length && oneLine(b.text)) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => c.name).join(", ")}`,
         title: lost.length > 1 ? "H3 isn't told which part they play. Write their names where you mean them." : "H3 isn't told which part it plays. Write its name where you mean it." }));
       for (const c of namedAway(b, bars)) {   // a card's name alone doesn't put it on the shot
         const sh = P.shots.find((s) => s === b || s.join === b), flow = sh !== b, spoken = cards.heard.has(c.id);
@@ -2937,7 +2956,7 @@
       for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "note warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
       for (const c of bars) {
         const u = info.unnamed.find((x) => x === baseOf(c));
-        chips.append(chip(c, !u ? {} : u.kind === "place" ? { tip: "Not named in your words, so H3 is told the scene is set there." }
+        chips.append(chip(c, !u || !oneLine(b.text) ? {} : u.kind === "place" ? { tip: "Not named in your words, so H3 is told the scene is set there." }
           : { warn: true, tip: `Your words don't say “${u.name}”, so H3 isn't told which part it plays. Write “${u.name}” where you mean it.` }));
       }
       if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left." }));
@@ -2946,6 +2965,30 @@
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
     return [el("div", { class: "hl" }, back, ta), list, chips];
+  }
+  // who the words have humming, laughing and so on: someone named, or meant by "she", ahead of the sound
+  const SOUNDS = /\b(?:hums?|humming|sings?|singing|laughs?|laughing|sighs?|sighing|cry|cries|crying|screams?|screaming)\b/i;
+  function soundMakers(b, cards) {
+    const ppl = people(cards), al = aliases(b.text, cards), out = new Set();
+    for (const part_ of unquoted(b, cards).split(/[.!?;\n]+/)) {
+      const s = al.reduce((x, [rx, to]) => x.replace(rx, to), part_), m = SOUNDS.exec(s); if (!m) continue;
+      const ahead = s.slice(0, m.index), pr = /\b(she|he|they)\b/i.exec(ahead);
+      let who = subjectIn(ppl, ahead);
+      if (!who && pr) { const fit = ppl.filter((p) => (p.pron || "she") === pr[1].toLowerCase()); who = fit.length === 1 ? fit[0] : ppl.length === 1 ? ppl[0] : null; }
+      if (!who && !ahead.trim()) who = subjectIn(ppl, s.slice(m.index), true);   // "Laughing, zara turns"
+      if (who) out.add(who);
+    }
+    return out;
+  }
+  // a voice on their card, or on the variant of them that is on: typed, a sample, or a RefMod
+  const hasVoice = (cards, p) => [p, ...cards.filter((c) => c.of === p.id)].some((c) => oneLine(c.voiceNote) || c.voice || voiceMod(c));
+  // the recording that is the sound here, made music under the scene: on every shot its bar is on
+  async function songUnder(uses) {
+    const u = uses.find((x) => (cardOf(x.card) || {}).kind === "sound" && howOf(x) === "copy"); if (!u) return;
+    const pos = posMap(), sung = blockList().some((r) => { if (pos.get(r) < pos.get(u.a) || pos.get(r) > pos.get(u.b)) return false;
+      const b = blockOf(r), cs = onAtRef(r); return !!sungText(b, cs) || quotes(b, cs).some((q) => q.sing); });
+    if (sung && !await ask("The song goes under the scene on every shot it is on, so no one sings to it on any of them.", { yes: "Music under the scene" })) return;
+    edit(() => setUse(u, "under"));
   }
   // a length as typed, in frames: as Settings prints it, or plain seconds (frames, where Settings shows frames), or with s or f
   function typedLen(text) {
@@ -3370,26 +3413,37 @@
         cf("What to take from it", textBox("keep", "Say what to take from it: only its colors; the picture itself is never shown")),
         prow("H3 keeps", [lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null], { tier: lvSet ? null : 3 }));
     } else {   // a character, a place, a thing: what it is, its pictures, what to keep of them, how it is used, its voice
-      const has = !!((c.pics || []).length || (c.clips || []).length || c.mod);
-      box.append(cf({ person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind],
+      const has = !!((c.pics || []).length || (c.clips || []).length || c.mod), heard = narratorCard(c);
+      if (c.kind === "person" && !c.of) {
+        const they = el("select", {}, el("option", { value: "", text: "on screen" }), el("option", { value: "voice", text: "a narrator: heard, not seen" }));
+        they.value = c.narrator ? "voice" : "";
+        they.onchange = () => edit(() => { if (they.value) c.narrator = true; else delete c.narrator; });
+        box.append(prow("They are", they, { tip: "In the whole film. A bar can say otherwise for its own shots." }));
+      }
+      // a narrator is never sent with looks or pictures: they aren't asked for, and any there are stay, marked
+      if (heard && (has || oneLine(c.is) || oneLine(c.keep))) {
+        const seen = P.uses.some((u) => (u.card === c.id || (cardOf(u.card) || {}).of === c.id) && !heardUse(u));
+        box.append(el("div", { class: "note warn", text: seen ? "Their looks and pictures go only to the shots where a bar puts them on screen." : "Their looks and pictures aren't sent: they are heard, not seen." }));
+      }
+      if (!heard || oneLine(c.is)) box.append(cf({ person: "Who this is", place: "What this place is", thing: "What this is" }[c.kind],
         textBox("is", (parent ? { person: "Describe them as they are now, in full: the woman in the red coat, drenched, hair flat", place: "Describe the place as it is now, in full: the wooden pier at night, wet from the rain, its lamps lit", thing: "Describe it as it is now, in full: the black electric guitar with white tribal graphics, its strings snapped" }
           : { person: "Describe them: a woman in a red coat", place: "Describe the place: a wooden pier at dusk", thing: "Describe it: a black electric guitar with white tribal graphics" })[c.kind]),
         { tip: "With a picture, “a woman” is sent as “the woman”: it means the one shown." }));
       const pk = () => pickFiles(c, "media"), cm = () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got));
       const tip = "Pictures, or a video they are in (say which one they are under it: “the man in the blue shirt”).";
       const md = inLib || c.mod ? null : () => fromMods("look", (m) => setLook(c, m));
-      if (!has) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md, drop: cardFiles(c, "media") }));
+      if (!has) { if (!heard) box.append(addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md, drop: cardFiles(c, "media") })); }
       else {
         const pics = el("div", { class: "pics" });
         (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
         (c.clips || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("video", { src: viewURL(f), muted: true, preload: "metadata", title: refFile(f).split("/").pop() + ". Choose its part, crop or mirror it", style: clipLook(f), onclick: () => editClip(f, false, (r) => edit(() => { c.clips[k] = r; })) }), el("button", { text: "✕", title: "Remove this video", onclick: () => edit(() => { c.clips.splice(k, 1); }) }))));
         if (c.mod) pics.append(modTile(c, "mod"));
-        pics.append(addTile("+", pk, cm, { tip, mod: md, drop: cardFiles(c, "media") }));
+        if (!heard) pics.append(addTile("+", pk, cm, { tip, mod: md, drop: cardFiles(c, "media") }));
         box.append(dropBox(pics, cardFiles(c, "media")));
         if (lookMod(c)) box.append(modStrength(c, "mod"));
       }
       if (c.kind === "place" && !inLib) box.append(sec("card:draw", "Have H3 draw it", drawRow(c), { force: !!oneLine(c.drawWords) || !!(c.draws && c.draws.list.length) }));
-      if (has || c.of) {
+      if ((has || c.of) && (!heard || oneLine(c.keep) || c.level)) {
         const lv0 = c.of && !has ? "partially_preserved" : "fully_preserved";
         const lv = el("select", { title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || lv0; lv.onchange = () => edit(() => { c.level = lv.value; });
         const lvSet = !!c.level && c.level !== lv0 && c.kind !== "person";
@@ -3397,7 +3451,12 @@
           prow("H3 keeps", [lv, lvSet ? backBtn(() => { delete c.level; }) : null], { tier: lvSet || c.kind === "person" ? null : 3 }));
       }
       if (c.kind === "place") box.append(prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }));
-      if (c.kind === "person" && !c.of) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
+      if (c.kind === "person" && !c.of && heard) {   // which of H3's narrator voices: "Female / Male narrator voice"
+        const pr = el("select", {}, ...[["she", "female"], ["he", "male"], ["they", "not said"]].map(([v, t]) => el("option", { value: v, text: t })));
+        pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
+        box.append(prow("Narrator voice", pr));
+      }
+      if (c.kind === "person" && !c.of && !heard) {   // for the sentences the page writes about them: "Her mouth stays closed", "He stops talking."
         const pr = el("select", {}, ...["she", "he", "they"].map((v) => el("option", { value: v, text: v })));
         pr.value = c.pron || "she"; pr.onchange = () => edit(() => { c.pron = pr.value; });
         box.append(prow("Referred to as", pr, { tip: "For the sentences the page writes about them: “She stops talking.”" }));
@@ -3842,7 +3901,7 @@
     const pick = (opts, v, on, title) => { const x = el("select", { title: title || null }, ...opts.map(([k, t]) => el("option", { value: k, text: t }))); x.value = v == null ? "" : v; x.onchange = () => edit(() => on(x.value)); return x; };
     const tick = (text, v, on, o) => tk(text, v, (x) => edit(() => on(x)), o);
     const people_ = P.cards.filter((x) => x.kind === "person" && !x.of);
-    if (c.kind === "person") return [prow("They are", pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], u.voice ? "voice" : "", (v) => { if (v) u.voice = true; else delete u.voice; }))];
+    if (c.kind === "person") return [prow("They are", pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], heardUse(u) ? "voice" : "", (v) => setHeard(u, !!v)))];
     if (!c.file && !isMod(c)) return [el("div", { class: "note warn", text: "This card has no file yet." })];
     if (isMod(c) && !fileMod(c)) return [el("div", { class: "note warn", text: `${(c.vmod || c.mod).name} isn't in the RefMod library any more, so H3 isn't handed it.` })];
     const md = isMod(c);
@@ -3854,7 +3913,7 @@
           : w.length ? `${song}; its singing voices belong to ${listed(w.map((p) => `{${p.name}}`))}, and the music is the band behind them.` : `${song}: the film's soundtrack over the scene. No one in the scene sings it.`];
         Object.assign(u, { is: L.is.join("\n"), keep: keep.join("\n"), job: L.job, sum: L.sum, amb: L.sung ? "<Audio> only, copied exactly as the complete final audio track." : L.amb, how: how === "under" || how === "frames" || how === "guide" ? "whole" : how, sound: keepsSound(u) });
       }
-      u.use = v;
+      setUse(u, v);
     };
     out.push(prow("It is for", pick(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use])));
     if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([prow("Size", pick(VSIZES, vidSize(u), (v) => { u.size = v; }), { tip: "The size H3 is handed it at." })]));
@@ -4877,21 +4936,33 @@ void main() {
   // its words (sungText), in the wording a sung line typed by hand gets.
   const songUse = () => P.uses.find((u) => { const c = cardOf(u.card); return c && c.kind === "sound" && c.file && u.use === "copy"; }) || null;
   const songCard = () => { const u = songUse(); return u ? cardOf(u.card) : null; };
+  // the song's bar however it is used: its waveform, its lyrics' places and who sings it stay when it is no longer the sound
+  const songBar = () => { const c = songUse() ? null : songCardAny(); return songUse() || (c && P.uses.find((u) => u.card === c.id)) || null; };
+  const SONG_IS = { copy: "The song is the sound of the shots it is on.", under: "The song is music under the scene: no one sings to it.",
+                    ref: "The song is only something to sound like: it isn't heard as it is.", own: "The song is used in your own words." };
+  const songHow = () => { const u = songBar(); return u ? SONG_IS[u.use] || "" : ""; };
+  // what a sound's or a video's bar is for, changed (inside an edit). A film's song stays its song when it stops being the sound
+  function setUse(u, v) {
+    const c = cardOf(u.card);
+    if (c && c.kind === "sound" && u.use === "copy" && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound")) { theSong().card = c.id; P.mv = true; }
+    u.use = v;
+    if (v === "under" && u.db == null) u.db = -8;
+  }
   const isMV = () => !!P && (!!P.mv || !!songUse());
   const theSong = () => (P.song = P.song || { artist: "", title: "", lines: [], offset: 0, version: null });
   const lyricLines = () => (P && P.song && P.song.lines) || [];
   const songAn = new Map(), anWait = new Map();   // a song's file -> what was read of it; -> the reading under way
   function analysis(c) {   // a promise of the song as read: {dur, buffer, peaks, vocal, beatEnv, beats}
     if (!anWait.has(c.file)) anWait.set(c.file, fetch(viewURL(c.file)).then((r) => { if (!r.ok) throw new Error("couldn't read the file"); return r.arrayBuffer(); })
-      .then((b) => SONG.analyze(b)).then((an) => { an.beats = SONG.beats(an); songAn.set(c.file, an); if (P && songCard() === c) drawTimeline(); return an; },
-        (e) => { songAn.set(c.file, null); if (P && songCard() === c) drawTimeline(); throw e; }));
+      .then((b) => SONG.analyze(b)).then((an) => { an.beats = SONG.beats(an); songAn.set(c.file, an); if (P && songCardAny() === c) drawTimeline(); return an; },
+        (e) => { songAn.set(c.file, null); if (P && songCardAny() === c) drawTimeline(); throw e; }));
     return anWait.get(c.file);
   }
   const anNow = (c) => { if (!c || !c.file) return null; if (!anWait.has(c.file)) analysis(c).catch(() => {}); return songAn.get(c.file) || null; };
   // the song against the film: the song's time (seconds into its file) at a frame of the film as rendered, and back.
   // f0: the bar's first frame; t0, t1: the part of the file the card uses; end: the frame after the bar's last
   function songMap() {
-    const u = songUse(); if (!u) return null;
+    const u = songBar(); if (!u) return null;
     const c = cardOf(u.card), at = startsAt(), f0 = at.get(u.a); if (f0 == null || !at.has(u.b)) return null;
     const t0 = +c.t0 || 0, t1 = +c.t1 || c.dur || 0;
     return { u, c, f0, t0, t1, end: at.get(u.b) + blockLen(u.b), off: (P.song && +P.song.offset) || 0, T: (f) => t0 + (f - f0) / FPS, F: (t) => f0 + (t - t0) * FPS };
@@ -4948,7 +5019,7 @@ void main() {
   }
   // a block that starts on a sung line, or in its first 0.75 s: flagged, never moved. -> Map(block ref -> what to say)
   function tightAt() {
-    const M = songMap(), out = new Map(); if (!M) return out;
+    const M = songMap(), out = new Map(); if (!M || M.u.use !== "copy") return out;   // nothing is sung to a song that isn't the sound
     const pos = posMap(), at = startsAt(), lines = lyricLines().filter((l) => (l.text || "").trim());
     for (const r of blockList()) {
       if (!blockLen(r) || pos.get(r) < pos.get(M.u.a) || pos.get(r) > pos.get(M.u.b)) continue;
@@ -5025,7 +5096,7 @@ void main() {
     lanes.append(el("div", { class: "lane song" }, el("div", { class: "ln" }), row));
     const setup = el("button", { class: "hb", text: M ? "Auto timeline" : "Set up", title: M ? "Fill the film, or the shots selected, with shots in time with the song" : "Choose the song, who is in it and where, and have the shots made", onclick: (e) => { e.stopPropagation(); if (M) autoDialog(); else songWizard(); } });
     head.append(el("div", { class: "lane song" }, el("div", { class: "ln" }, el("span", { class: "nm", text: "Song", title: "The film's song: its waveform, its beats and its lyrics where they are sung" }), setup),
-      el("div", { class: "rowl songrow" }, el("span", { class: "nm", text: M ? cardName(M.c) : "", title: M ? "Click to see the song's card" : null, onclick: () => M && select("use", M.u.id) }))));
+      el("div", { class: "rowl songrow" }, el("span", { class: "nm", text: M ? cardName(M.c) + (M.u.use === "copy" ? "" : useNote(M.u)) : "", title: M ? "Click to see the song's card" : null, onclick: () => M && select("use", M.u.id) }))));
     if (!M) { row.append(el("button", { class: "songadd", text: "Choose the song", onclick: () => songWizard() })); return; }
     const an = anNow(M.c), items = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"), lastIt = items[items.length - 1];
     const filmEnd = lastIt ? lastIt.rat + blockLen(lastIt.ref) : 0, songEnd = M.t1 ? M.F(M.t1) : filmEnd, xEnd = frameX(L, filmEnd), xSong = Math.max(xEnd, frameX(L, songEnd));
@@ -5081,6 +5152,7 @@ void main() {
       el("button", { text: "Paste", title: "Paste lyrics: an .lrc with times, or plain lines to put new words on the lines there are", onclick: () => pasteDialog() }), el("span", { class: "grow" }),
       S.lines.length ? ibtn("✕", "Remove all the lyrics", async () => { if (await ask("Remove all the lyrics?", { yes: "Remove" })) edit(() => { S.lines = []; S.version = null; }); }) : null));
     if (S.lines.length && M) bin.append(timingRow(true));
+    if (M && M.u.use !== "copy") bin.append(el("div", { class: "note warn bnote", text: songHow() }));
     const list = el("div", { class: "lyr" }); bin.append(list);
     S.lines.forEach((l, k) => {
       const words = el("input", { type: "text", class: "lw", placeholder: "(no words: nothing is sung)" }); words.value = l.text || "";
@@ -5264,7 +5336,7 @@ void main() {
   let wizAt = -1;   // the step it is open at; -1: closed
   const WIZ = ["The song", "Who is in it", "Where, and the look", "The shots"];
   const songCardAny = () => songCard() || (P.song && P.song.card && cardOf(P.song.card)) || null;
-  const whoSings = () => { const u = songUse(); return u ? (u.who = u.who || []) : (theSong().who = theSong().who || []); };
+  const whoSings = () => { const u = songBar(); return u ? (u.who = u.who || []) : (theSong().who = theSong().who || []); };
   function setSongFile(file, info) {   // the film's song: its card made, or its file changed
     const S = theSong(); let c = songCardAny();
     const base = refFile(file).split("/").pop().replace(/\.[^.]*$/, ""), m = /^(.+?)\s+-\s+(.+)$/.exec(base.replace(/_/g, " "));
@@ -5310,7 +5382,7 @@ void main() {
     const rows = ppl.map((c) => { const t = tk("sings", who.includes(c.id), (v) => edit(() => { const w = whoSings(), i = w.indexOf(c.id); if (v && i < 0) w.push(c.id); else if (!v && i >= 0) w.splice(i, 1); })); t.classList.add("wside");
       return wizCard(c, [t, lineBox(c, "is", "Describe them: a woman in a red coat")], "Pictures of them, or a video they are in"); });
     const fromLib = Object.values(lib || {}).filter((e) => e.kind === "person");
-    return [...rows, el("div", { class: "row cbtns" }, el("button", { text: "+ A character", onclick: () => { const c = newCard("person", ppl.length ? "person" + (ppl.length + 1) : "singer"); if (!whoSings().length) edit(() => { whoSings().push(c.id); }); } }),
+    return [...rows, songBar() && songBar().use !== "copy" ? el("div", { class: "note warn", text: songHow() }) : null, el("div", { class: "row cbtns" }, el("button", { text: "+ A character", onclick: () => { const c = newCard("person", ppl.length ? "person" + (ppl.length + 1) : "singer"); if (!whoSings().length) edit(() => { whoSings().push(c.id); }); } }),
       fromLib.length ? el("button", { text: "From the library", onclick: (e) => popMenu(e.currentTarget, fromLib.map((x) => [x.name, () => loadFromLib(x)])) }) : null),
       !ppl.length ? el("div", { class: "note", text: "No one: the song plays over the pictures and nobody is seen singing it." }) : null];
   }
@@ -5362,7 +5434,7 @@ void main() {
     const body = el("div", { class: "wizbody" }, ...[wizSong, wizCast, wizPlaces, () => [paceRows()]][step]().filter(Boolean));
     if (basic()) for (const r of body.querySelectorAll('.pr[data-tier="2"], .pr[data-tier="3"]')) r.style.display = "none";   // basic: what every film needs; anything set still shows (its tier is taken off)
     const steps = el("div", { class: "wizsteps" }, ...WIZ.map((t, k) => el("button", { class: k === step ? "on" : k < step ? "done" : "", onclick: () => songWizard(k) }, el("i", { text: String(k + 1) }), t)));
-    const end = () => { wizAt = -1; closeDialog(); if (!songUse() && songCardAny() && songCardAny().file && P.shots.length) putSong(); draw(); };
+    const end = () => { wizAt = -1; closeDialog(); if (!songBar() && songCardAny() && songCardAny().file && P.shots.length) putSong(); draw(); };
     const last = step === WIZ.length - 1;
     dialog(el("div", { class: "wiz" }, dlgHead("Music video", end), steps, body,
       dlgFoot([step ? el("button", { text: "Back", onclick: () => songWizard(step - 1) }) : null, el("button", { text: "Skip to the timeline", title: "What is made so far stays", onclick: end })],
@@ -5370,10 +5442,11 @@ void main() {
     if (was) $("#dlg .wizbody").scrollTop = was;
   }
   // the song onto the film: from the first shot to the last, the recording itself, sung by who the wizard was told
-  function putSong() {
+  function putSong(was = songBar()) {   // was: its bar before, whose use (and level, and singers) it keeps
     const c = songCardAny(), S = theSong(); if (!c || !P.shots.length) return;
+    const { id, card, a, b, who, ...kept } = was && was.card === c.id ? was : { use: "copy" };
     P.uses = P.uses.filter((u) => u.card !== c.id);
-    P.uses.push({ id: uid(), card: c.id, a: sref(P.shots[0]), b: sref(P.shots[P.shots.length - 1]), use: "copy", who: (S.who || []).filter((id) => cardOf(id)) });
+    P.uses.push({ id: uid(), card: c.id, a: sref(P.shots[0]), b: sref(P.shots[P.shots.length - 1]), ...kept, who: (who || S.who || []).filter((x) => cardOf(x)) });
     delete S.who;
   }
   async function makeFilm() {
@@ -5390,10 +5463,11 @@ void main() {
       const beatAt = ((songAn.get(c.file) || {}).beats || []).map((t) => (t - t0) * FPS).filter((f) => f >= 0);
       const { shots } = shotsFor(Math.round((t1 - t0) * FPS), lineAt, o, false, beatAt); if (!shots.length) return;
       if (!P.loop) shots[shots.length - 1].join.kind = "cut";
+      const was = songBar();
       P.shots = shots; derive();
       const a = sref(shots[0]), b = sref(shots[shots.length - 1]), whole = (card) => { P.uses = P.uses.filter((u) => u.card !== card.id); P.uses.push({ id: uid(), card: card.id, a, b }); };
       P.uses = P.uses.filter((u) => posMap().has(u.a) && posMap().has(u.b));
-      putSong();
+      putSong(was);
       for (const p of P.cards.filter((x) => x.kind === "person" && !x.of)) whole(p);
       const look = P.cards.find((x) => x.kind === "look" && oneLine(x.is)); if (look) whole(look);
       // the places take turns, a few shots each
@@ -5422,7 +5496,8 @@ void main() {
       const dur = c.dur || (songAn.get(c.file) || {}).dur || 0;
       kids.push(dropBox(el("div", { class: "row wizfile" }, el("span", { class: "grow", text: c.file.split("/").pop() + (dur ? ` · ${mmss(dur)}` : ""), title: "Click to see the song's card", onclick: () => select("card", c.id) }), addBtn("Replace", pick, comfy)), into),
         lyricFind(() => draw()), S.lines.length ? timingRow() : null);
-      if (!songUse() && P.shots.length) kids.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: "The song isn't on the shots yet." }), el("button", { text: "Put it on the film", onclick: () => guarded(putSong) })));
+      if (songHow()) kids.push(el("div", { class: "note songhow", text: songHow() }));
+      if (!songBar() && P.shots.length) kids.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: "The song isn't on the shots yet." }), el("button", { text: "Put it on the film", onclick: () => guarded(putSong) })));
     }
     const lang = el("input", { type: "text", list: "langs2" }); lang.value = P.language || ""; lang.onfocus = () => snap(); lang.oninput = () => { P.language = lang.value; changed(); };
     kids.push(prow("Sung in", [lang, el("datalist", { id: "langs2" }, ...SONG.LANGS.map((l) => el("option", { value: l })))], { tip: "The language of the lyrics, and of any spoken line." }),
@@ -5745,6 +5820,7 @@ void main() {
         for (const name of on) { const c = byName.get(name); if (!c) continue; if (runs.has(name) && !!runs.get(name).voice === only.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here, ...(only.has(name) ? { voice: true } : {}) }; uses.push(u); runs.set(name, u); } }
       }
       shots.forEach((s) => delete s.flowed);
+      for (const u of uses) { const c = cards.find((x) => x.id === u.card); if (c && c.kind === "person") { const base = cards.find((x) => x.id === c.of) || c; if (base.narrator) { if (u.voice) delete u.voice; else u.voice = false; } } }
       for (const c of cards) if ("_follows" in c) { const t = c._follows && byName.get(c._follows); c.follows = t ? t.id : null; delete c._follows; }   // goes with
       for (const u of uses) {   // a place used for its exact framing: the text has that as its picture on each shot's first frame
         const c = cards.find((x) => x.id === u.card), base = (c && cards.find((x) => x.id === c.of)) || {};
