@@ -553,6 +553,7 @@
     return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|").replace(/\./g, "\\.")})(?![\\w}>])`, "gi") : null;
   }
   // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
+  const QUOTED = /("[^"\n]+"|“[^”\n]+”)/;
   const nameIn = (c, flags) => new RegExp(`(?<![{\\w.<])${c.name}(?![\\w}>])`, flags);
   const unquoted = (b, here) => quotes(b, here).reduceRight((t, q) => t.slice(0, q.a) + " " + t.slice(q.z), b.text || "");
   function namedAway(b, here) {
@@ -979,7 +980,10 @@
     for (const [k, , , , , d] of COLOUR) if (t[k] !== d) w.push(`${k} ${t[k]}`); return w.join(", "); };
   // H3's own six sections, written by the page unless the film has a layout of its own (the Whole film window).
   // The slots are filled per block by the node: the kind of job, the looks, soundscape and music that are on.
-  const layoutText = () => ["subject_definitions:", "", "summary:", ["{task}", oneLine(P.about) + (oneLine(P.about) && P.cards.some((c) => c.kind === "summary") && /[^.!?]$/.test(oneLine(P.about)) ? "." : ""), P.cards.some((c) => c.kind === "summary") ? "{summary}" : ""].filter(Boolean).join(" "), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
+  // what the film is, as it goes to every block: its cards' names are the cards, as in a shot's words; quotes are only talk
+  const aboutSent = () => { const rx = nameRx(P.cards), art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");
+    return oneLine(P.about).split(QUOTED).map((t, k) => (k % 2 || !rx ? t : t.replace(art, "").replace(rx, (n) => `{${n.toLowerCase()}}`))).join(""); };
+  const layoutText = () => ["subject_definitions:", "", "summary:", ["{task}", aboutSent() + (oneLine(P.about) && P.cards.some((c) => c.kind === "summary") && /[^.!?]$/.test(oneLine(P.about)) ? "." : ""), P.cards.some((c) => c.kind === "summary") ? "{summary}" : ""].filter(Boolean).join(" "), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
                             "", "overall_soundscape:", "{soundscape}", "", "non_diegetic_music:", "{music}"].join("\n");
   // a block's own settings, in place of the film's: steps, sampler, scheduler, shifts, LoRA strengths
   const OWN_SET = [["steps", "steps"], ["sampler", "sampler"], ["scheduler", "scheduler"], ["shift", "shift"], ["audio_shift", "audio shift"],
@@ -1575,14 +1579,18 @@
   }
   const namedAt = new Map();   // block -> { text, names }: the names in its words outside its quotes, kept for while a quote is open
   function namesAt(b, ref) { const t = b.text || "", k = namedAt.get(ref), n = namesIn(t); return { text: t, names: n.open && k && k.text === t ? k.names : n.out }; }
-  function typedIn(b, ref, was, caret) {   // -> { names, put: the cards it put on, moved: whether any bar changed, wait }
-    const t = b.text || "", o = was.text; let i = 0, j = 0;
+  function namesNow(t, was, caret) {   // the names in a text just typed in. was: its text and names before
+    const o = was.text; let i = 0, j = 0;
     while (i < t.length && i < o.length && t[i] === o[i]) i++;
     while (j < t.length - i && j < o.length - i && t[t.length - 1 - j] === o[o.length - 1 - j]) j++;
-    const n = namesIn(t, caret, [i, t.length - j]), names = new Set([...n.out, ...[...was.names].filter((x) => n.maybe.has(x))]);
+    const n = namesIn(t, caret, [i, t.length - j]);
+    return { names: new Set([...n.out, ...[...was.names].filter((x) => n.maybe.has(x))]), wait: n.wait };
+  }
+  function typedIn(b, ref, was, caret) {   // -> { names, put: the cards it put on, moved: whether any bar changed, wait }
+    const t = b.text || "", n = namesNow(t, was, caret), names = n.names, told = filmNames();
     const exact = (cs, x) => { const c = meantBy(cs, x); return c && x.includes(".") && cardName(c) !== x ? null : c; };
     const on = barred(ref), still = new Set([...names].map((x) => exact(on, x))), put = []; let moved = false;
-    if (pref["sb.nameoff"] !== false) for (const x of was.names) if (!names.has(x)) { const c = exact(on, x); if (c && !still.has(c)) { takeOff(c, ref); moved = true; } }
+    if (pref["sb.nameoff"] !== false) for (const x of was.names) if (!names.has(x)) { const c = exact(on, x); if (c && !still.has(c) && !told.has(baseOf(c))) { takeOff(c, ref); moved = true; } }
     for (const x of names) if (!was.names.has(x) && !exact(barred(ref), x)) {
       const base = P.cards.find((c) => !c.of && c.name === x.split(".")[0] && (isSubject(c) || c.kind === "picture")); if (!base) continue;
       const [c, says] = x.includes(".") ? [P.cards.find((v) => v.of === base.id && cardName(v) === x)] : lookFor(base, ref);
@@ -1590,6 +1598,34 @@
     }
     namedAt.set(ref, { text: t, names });
     return { names, put, moved, wait: n.wait };
+  }
+  // What the film is goes to every block, so a name typed there puts its card on all of them, and on shots added with no
+  // cards. Deleted, what it put on comes off again (film: true on the bar), but for blocks whose own words name it; bars
+  // put on by hand stay. It isn't sent where the prompt's layout is written by hand, and moves nothing then
+  const nameBase = (x) => P.cards.find((c) => !c.of && c.name === x.split(".")[0] && (isSubject(c) || c.kind === "picture"));
+  const filmNames = () => new Map([...((P.scene || "").trim() ? [] : namesIn(oneLine(P.about)).out)].map((x) => [nameBase(x), x]).filter(([c]) => c));   // card -> as it is named there
+  const lookOn = (base, ref) => barred(ref).some((c) => baseOf(c) === base);   // the card, in any of its looks
+  const cutAt = (r) => r[0] === "j" && blockOf(r).kind === "cut";
+  function filmOn(base, name, refs) {   // onto those of refs it isn't on: a bar for each run of them, or on from its last one
+    const order = blockList(), here = new Set(refs || order), runs = []; let run = null;
+    for (const r of order) {
+      if (cutAt(r)) continue;
+      if (!here.has(r) || lookOn(base, r)) run = null; else if (run) run.b = r; else runs.push(run = { a: r, b: r });
+    }
+    for (const { a, b } of runs) {
+      const c = (name.includes(".") && P.cards.find((v) => v.of === base.id && cardName(v) === name)) || lookFor(base, a)[0];
+      let k = order.indexOf(a) - 1; while (k >= 0 && cutAt(order[k])) k--;
+      const u = k >= 0 && P.uses.find((x) => x.film && x.card === c.id && x.b === order[k]);
+      if (u) u.b = b; else P.uses.push({ ...freshUse(c), id: uid(), card: c.id, a, b, film: true });
+    }
+    return runs.length > 0;
+  }
+  function filmOff(base) {
+    const was = barsBefore(); let moved = false;
+    for (const w of was) if (w.u.film && baseOf(cardOf(w.u.card)) === base)
+      for (const r of [...w.cover]) if (![...namesIn(blockOf(r).text || "").out].some((x) => nameBase(x) === base)) { w.cover.delete(r); moved = true; }
+    if (moved) barsAfter(was);
+    return moved;
   }
   // ---- animations: one bucket, on or off in Settings (Animations). What the styles move stops with html.still; what is
   // moved from here asks motion() first. Until someone says, it goes by what their system is set to
@@ -1612,9 +1648,9 @@
     while ((n = w.nextNode())) { if (at <= n.length) { r.setStart(n, Math.max(0, at - 1)); r.setEnd(n, at); const q = [...r.getClientRects()].pop(); if (q) return { x: q.right, y: q.top - 10 }; break; } at -= n.length; }
     const q = back.getBoundingClientRect(); return { x: q.left + 8, y: q.top };
   }
-  function flyCards(ref, was) {   // was: barsAt before what was just done
-    if (!motion() || !sel.ids.includes(ref)) return;
-    const back = $("#insp .words .hl .back"), ta = $("#insp .words .hl textarea"); if (!back || !ta) return;
+  function flyCards(ref, was, film) {   // was: barsAt before what was just done; film: out of what the film is
+    if (!motion() || !(film || sel.ids.includes(ref))) return;
+    const at_ = film ? "#insp .about" : "#insp .words", back = $(at_ + " .hl .back"), ta = $(at_ + " .hl textarea"); if (!back || !ta) return;
     const now = barsAt(ref), pen = penAt(ta, back), had = new Set([...was.values()].map((w) => w.use)); let n = 0;
     for (const [id, to] of now) if (!was.has(id)) {
       const names = [baseOf(to.c).name, cardName(to.c)], far = (q) => Math.hypot(q.left - pen.x, q.top - pen.y);
@@ -1795,7 +1831,7 @@
     drawRuler(L, ruler);
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", title: "With the cards and length of the selected shot", onclick: () => addShot() }),
-      el("button", { id: "addbare", style: `left:${L.width + 76}px`, text: "+ empty", title: "With no cards", onclick: () => addShot(true) }));
+      el("button", { id: "addbare", style: `left:${L.width + 76}px`, text: "+ empty", title: filmNames().size ? "With only the cards named in “What this film is”" : "With no cards", onclick: () => addShot(true) }));
     if (P.shots.length && !P.loop) {
       const last = P.shots[P.shots.length - 1], ok = fits(() => { P.loop = true; last.join.kind = "flow"; });
       P.loop = false; derive();   // fits puts the shots back, not the film's own switch: their lengths again without the loop
@@ -2642,6 +2678,7 @@
       if (cut || !room) last.join.kind = "cut";
       for (const u of on) u.b = u.b === loopEnd ? jref(sh) : sref(sh);
       for (const u of over) P.uses.push(Object.assign(JSON.parse(JSON.stringify(u)), { id: uid(), a: sref(sh), b: sref(sh) }));
+      if (!src) for (const [c, name] of filmNames()) filmOn(c, name, [...(last ? [jref(last)] : []), sref(sh)]);   // the first shot, or one with no cards: those the film's sentence names
       sel = { type: "shot", ids: [sref(sh)] };
     });
     toMarker();
@@ -3094,6 +3131,7 @@
       list.textContent = ""; chips.textContent = "";
       const ppl = people(cards), info = {};
       sendable(b, cards, info);
+      const told = filmNames(); info.unnamed = info.unnamed.filter((c) => info.set.includes(c) || !told.has(baseOf(c)));   // named in what the film is
       const lost = info.unnamed.filter((c) => !info.set.includes(c));   // a place the page says the scene is set in isn't
       for (const q of quotes(b, cards)) {
         const quote = (cls, pre) => el("span", { class: "sq " + cls, text: `${pre}“${q.inner}”`, title: q.inner });
@@ -3165,6 +3203,47 @@
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
     return [el("div", { class: "hl" }, back, ta), list, chips];
+  }
+  // what the film is: its cards' names coloured in, and typed or deleted they move the cards on every shot (filmOn)
+  function aboutBox(placeholder) {
+    const back = el("div", { class: "back" }), ta = lineBox(P, "about", placeholder), list = el("div", { class: "said" }), film = P;
+    const paint = () => {
+      const rx = nameRx(P.cards), esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
+      const mark = (x) => { const c = meantBy(P.cards, x) || nameBase(x.toLowerCase()), hue = colOf(c); return `<mark class="${c.kind}"${hue ? ` style="background:${hue}55"` : ""}>${esc(x)}</mark>`; };
+      back.innerHTML = (P.about || "").split(QUOTED).map((t, k) => (k % 2 || !rx ? esc(t) : t.split(rx).map((x, i) => (i % 2 ? mark(x) : esc(x))).join(""))).join("") + "\n ";
+      list.textContent = "";
+      for (const [c, name] of filmNames()) {
+        const off = P.shots.filter((s) => !lookOn(c, sref(s))); if (!off.length) continue;
+        list.append(el("div", { class: "row sm away" }, el("span", { class: "note", text: `${c.name} isn't on ${off.length === P.shots.length ? "any shot" : off.length === 1 ? `shot ${P.shots.indexOf(off[0]) + 1}` : `${off.length} shots`}` }),
+          el("button", { text: "Add", title: `Put ${c.name} on every shot`, onclick: () => guarded(() => { filmOn(c, name); }) })));
+      }
+    };
+    let was = namesAt({ text: P.about }, "film"), later = 0;
+    const inView = () => { const sc = $("#tlscroll").getBoundingClientRect(), hd = $("#tlhead").getBoundingClientRect(); return blockList().find((r) => { const n = $(`#track .blk[data-ref="${r}"]`), k = n && n.getBoundingClientRect(); return k && k.right > hd.right + 20 && k.left < sc.right - 20; }); };
+    const show = () => { drawBin(); drawTimeline(); drawViewer(); if (ta.isConnected) paint(); else if (!$("#insp").contains(document.activeElement)) drawInspector(); };
+    const look = (caret) => {
+      const t = P.about || "", n = namesNow(t, was, caret), bases = (xs) => new Set([...xs].map(nameBase).filter(Boolean)), had = bases(was.names), now = bases(n.names);
+      const seen = inView(), on = seen ? barsAt(seen) : null, err = plan.error, uses = JSON.stringify(P.uses); let put = false, moved = false;
+      if (!(P.scene || "").trim()) {
+        if (pref["sb.nameoff"] !== false) for (const c of had) if (!now.has(c)) moved = filmOff(c) || moved;
+        for (const x of n.names) { const c = nameBase(x); if (c && !had.has(c)) put = filmOn(c, x) || put; }
+      }
+      was = { text: t, names: n.names }; namedAt.set("film", was);
+      if (put || moved) { tidy(); changed(); show(); if (seen) flyCards(seen, on, true); }
+      if (put && !err) tooMany(uses, JSON.stringify(P.uses));
+      clearTimeout(later); if (n.wait) later = setTimeout(rested, 500);
+    };
+    const rested = () => { if (P !== film) return; if (pressed) { later = setTimeout(rested, 200); return; } look(null); };
+    const tooMany = async (before, after) => {   // more than H3 takes on some shot: they don't go on, as with a card dropped on it
+      const n = planSeq + 1; await replanNow();
+      if (P !== film || JSON.stringify(P.uses) !== after) return;
+      if (planSeq !== n) { setTimeout(() => tooMany(before, after), 400); return; }
+      if (!plan.error) return;
+      const why = plan.error; P.uses = JSON.parse(before); tidy(); changed(); show(); planSaid = false; say("Not done: " + why, true);
+    };
+    const typed = ta.oninput; ta.oninput = () => { typed(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
+    paint();
+    return [el("div", { class: "hl" }, back, ta), list];
   }
   // a card with variants, on a block: the list that swaps it there for another of them
   function looksMenu(c, ref, bars) {
@@ -5787,7 +5866,8 @@ void main() {
       { force: written, tier: 3, tip: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." });
     own.classList.add("ownlayout", "fs");
     if (want === 2) { own.dataset.tier = 2; box.append(own); return; }   // basic: in the Advanced fold, as its sections are
-    box.append(fld("What this film is", lineBox(P, "about", "Optional. Say it in a sentence: A woman waits on a pier at night."), { tip: "It opens every shot's prompt.", tier: 1 }));
+    const [ab, abList] = aboutBox("Optional. Say it in a sentence: A woman waits on a pier at night."); abList.dataset.tier = 1;
+    box.append(fld("What this film is", ab, { tip: "It opens every shot's prompt. A card's name here puts it on every shot.", tier: 1, cls: "draww about" }), abList);
     if (!isMV()) box.append(prow("Language", one("language", {}), { tip: "The language spoken lines are in.", tier: 1 }));
     const fp = Object.entries(P.parts || {});
     if (fp.length) box.append(part("Changed in the whole film", fp.map(([pid, v]) => el("div", { class: "fs-line" },
