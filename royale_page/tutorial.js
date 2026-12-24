@@ -107,7 +107,7 @@ window.H3Tutorial = (page) => {
     const chosen = sel.type === "shot" && P.shots.find((s) => "s:" + s.id === sel.ids[0]), sh = P.shots.find((s) => on(s, "person")) || chosen || P.shots[0];
     const who = on(sh, "person"), where = on(sh, "place"), she = who ? who.c : star, typed = !!(sh.text || "").trim();
     const speaks = page.quotes(sh, page.onAtRef("s:" + sh.id)).some((q) => q.speech), quiet = Date.now() - lastKey > 2500;   // speaks: something in it the page takes as said aloud
-    const eg = `${cap(she.name)} walks in and says "First tip! Make sure you give characters enough to say or do, or they'll babble."`;
+    const eg = `${cap(she.name)} walks in and says "First tip - make sure you give characters enough to say or do, or they'll babble."`;
     const words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea"), bar = (x) => () => $(`#lanes .bar[data-use="${x.u.id}"]`);
     if (!read.includes("words") || !speaks) {
       if (chosen !== sh) return { n: 4, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot to open it."], act: block(sh), show: () => click(block(sh)) };
