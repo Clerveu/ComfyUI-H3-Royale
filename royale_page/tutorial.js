@@ -151,7 +151,7 @@ window.H3Tutorial = (page) => {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Click ", nameOf(place), "'s card to open it."] };
       return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
-        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". Every shot here then starts from exactly this picture, so the background holds still. It matters: if two shots show different views, there's no way to move from one to the other, and you get a cut."] };
+        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That makes H3, the model that draws your film, hold the background exactly as it's framed in your picture. Otherwise it only takes the place as a setting and picks its own angle for each shot, and if the background shifts between them you risk a cut."] };
     }
     // words typed into a shot or the bridge, with something said in them: their own or the owner's
     const write = (n, b_, ref, key, eg, say) => {
@@ -172,7 +172,7 @@ window.H3Tutorial = (page) => {
     if (a) return a;
     if (!two) return { n: 5, in: ["tl"], id: "second", act: plus, show: () => click(plus), say: ["Press ", b("+ shot"), " again. The same cards come along, and a grey block appears between your two shots. We'll do that one last."] };
     const z = shot(5, two, "two", `${N} stands to the left in ${at}, looks at the camera and says "As long as H-3 can draw from shot 1 to 2, it should be smooth."`,
-      ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts. (H3 is the model that draws your film.) Try this:"]);
+      ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts. Try this:"]);
     if (z) return z;
     const open = sel.type === "join" && sel.ids[0] === "j:" + br.id;
     if (br.kind !== "flow") {
@@ -194,7 +194,7 @@ window.H3Tutorial = (page) => {
     if (refs.some((r) => page.stateOf(r) !== "ok")) return { n: 7, id: "render" + bad, act: go_, show: () => click(go_), live: bad ? () => $("#status").textContent : null,
       say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render"), " to try again."] : ["That's everything. Press ", b("Render"), " to make it. Both shots are made first, then the bridge from the finished ends of them."] };
     if (!played) return { n: 7, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's one take, ${secs(all)} seconds long, with no cut in it. Press play to watch it.`] };
-    return { n: 7, id: "seen", done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it: there has to be a way from the end of one to the start of the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
+    return { n: 7, id: "seen", done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it. The more they differ, the more the bridge's prompt has to say about how to get from one to the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
   }
   // what a step needs is behind the library: back from there first
   function now() {
