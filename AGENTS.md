@@ -303,7 +303,8 @@ These are keys in `settings`. Each can also be an arm line, to compare two ways 
 bridge_hold     "5 frames" | "22 frames"   how many frames of each neighbour a bridge overlaps; 22 also redraws
                                            the shot before's 17-frame tail handle          arm: overlap = 5 | 22
 lead_in         true                       every shot after the first renders a 17-frame head handle at its start,
-                                           never shown; the bridge lands after it          arm: head handle = on | off
+                                           silent and never shown; the bridge lands after it   arm: head handle = on | off
+                                           (a shot with `pin image N start` always has it)
 bridge_method   "mask" | "keyframe"        mask: the shots' own frames are held, plain cuts; keyframe: the shots
                                            are guides, 5-frame crossfades                  arm: bridge method = …
 bridge_color    true                       a bridge's colours are eased onto its two shots  arm: colour match = on | off
