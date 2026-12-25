@@ -4114,16 +4114,21 @@
     });
     return wrap;
   }
-  // a place used for its exact framing whose picture isn't the film's shape: what of it isn't seen. The engine locks each shot
+  // the shapes a film can be, by the name its Shape setting has them under
+  const FILM_SHAPES = ["1:1 (Square)", "2:3 (Portrait Photo)", "3:2 (Photo)", "3:4 (Portrait Standard)", "4:3 (Standard)", "9:16 (Portrait Widescreen)", "16:9 (Widescreen)", "21:9 (Ultrawide)"].map((k) => { const [, w, h] = /^(\d+):(\d+)/.exec(k); return [k, w / h, `${w}:${h}`]; });
+  // a place used for its exact framing whose picture isn't the film's shape: what of it isn't seen, and a way to have the film
+  // take the nearest shape. The engine locks each shot
   // onto its middle at the film's shape, and calls within 4% the same shape
   function cutNote(v, c) {
     const out = el("div", { class: "note cutnote" }), file = v === "frame" && placePic(c), film = filmShape(), im = new Image();
     out.style.display = "none"; if (!file || !film) return out;
-    const same = (a, b) => Math.abs(a / b - 1) <= 0.04, name = (r) => ([["1:1", 1], ["16:9", 16 / 9], ["9:16", 9 / 16], ["4:3", 4 / 3], ["3:4", 3 / 4], ["3:2", 1.5], ["2:3", 2 / 3], ["21:9", 21 / 9]].find(([, x]) => same(r, x)) || [])[0];
+    const same = (a, b) => Math.abs(a / b - 1) <= 0.04, name = (r) => (FILM_SHAPES.find(([, x]) => same(r, x)) || [])[2];
     im.onload = () => {
       const r = im.naturalWidth / im.naturalHeight; if (!r || same(r, film)) return;
       const a = name(r), b = name(film), off = r > film ? "its sides are" : "its top and bottom are";
       out.textContent = `This picture is ${a && b ? `${a} and the film is ${b}` : `${r > film ? "wider" : "taller"} than the film`}. It's cropped to fit, so ${off} cut off. Matching shapes work best.`; out.style.display = "";
+      const far = (x) => Math.abs(Math.log(x / r)), [key, x, is] = FILM_SHAPES.reduce((m, n) => (far(n[1]) < far(m[1]) ? n : m));
+      if (far(x) < far(film) - 0.01) out.append(el("button", { text: `Make the film ${is}`, style: "display:block;margin-top:6px", onclick: () => edit(() => { P.settings.aspect_ratio = key; }) }));
     };
     im.src = picURL(file, 240);
     return out;

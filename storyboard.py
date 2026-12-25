@@ -1696,6 +1696,12 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             else:
                 cards_on = [o for o in cards_on if o != name and not o.startswith(name + ".")]
         mine_cards = [dict(c, offscreen=True) if c["name"] in voice_on else c for c in active_cards(cards, cards_on, beside)]
+        # a place held as one of its pictures (pin ... start) is that picture alone, here and on the bridges at that shot's
+        # ends: another view of it beside the one it is held to is another framing asked for
+        near = [p] if p["kind"] == "shot" else [raw[i - 1], raw[i + 1] if i + 1 < len(raw) else raw[0]]
+        held = {g["what"] for q in near for g in q.get("pins") or () if g.get("where") == "start"}
+        mine_cards = [dict(c, images=[n for n in c["images"] if n in held][:1]) if c["kind"] == "place" and len(c["images"]) > 1 and held & set(c["images"]) else c
+                      for c in mine_cards]
         meant = {}   # whom {zara} is: herself, or the first of her looks that is on
         for c in mine_cards:
             b = c["name"].split(".")[0]

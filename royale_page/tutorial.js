@@ -151,8 +151,11 @@ window.H3Tutorial = (page) => {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Click ", nameOf(place), "'s card to open it."] };
       return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
-        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That makes H3, the model that draws your film, hold the background exactly as it's framed in your picture. Otherwise it only takes the place as a setting and picks its own angle for each shot, and if the background shifts between them you risk a cut."] };
+        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That holds the background exactly as it's framed in your picture. Otherwise the picture is only a setting, each shot is seen from an angle of its own, and if the background shifts between them you risk a cut."] };
     }
+    const match = () => { const x = $("#insp .cutnote button"); return x && x.offsetParent ? x : null; };
+    if (match() && !one && !read.includes("shape")) return { n: 3, in: ["insp"], id: "shape", act: match, show: () => click(match), next: "shape",
+      say: ["Your picture and your film are different shapes, so part of the picture is cropped off. Press ", b(match().textContent), " to match them, or leave it cropped."] };
     // words typed into a shot or the bridge, with something said in them: their own or the owner's
     const write = (n, b_, ref, key, eg, say) => {
       const talks = spoken(b_, ref), typed = !!(b_.text || "").trim(), done = Date.now() - lastKey > 1200;
@@ -167,11 +170,11 @@ window.H3Tutorial = (page) => {
       return off ? { n, in: ["bin", "tl"], id: key + "off" + off.id, act: card(off), goal: block(s), show: () => pull(card(off), block(s)), say: [nameOf(off), " isn't in this shot yet. Drag the card onto it, or type the name in the prompt."] } : null;
     };
     if (!one) return { n: 4, in: ["tl"], id: "shot", act: plus, show: () => click(plus), say: ["Now your first shot. Press ", b("+ shot"), "."] };
-    const a = shot(4, one, "one", `${N} walks onscreen in ${at} and stops to the right of the screen. ${says} "Bridges automatically start on the last frame from their lead in shot."`,
+    const a = shot(4, one, "one", `${N} walks onscreen in ${at} and stops right of center. ${says} "Bridges automatically start on the last frame from their lead in shot."`,
       ["This is where the take starts. Wherever they are when this shot ends is where the next part picks them up. Try this:"]);
     if (a) return a;
     if (!two) return { n: 5, in: ["tl"], id: "second", act: plus, show: () => click(plus), say: ["Press ", b("+ shot"), " again. The same cards come along, and a grey block appears between your two shots. We'll do that one last."] };
-    const z = shot(5, two, "two", `${N} stands to the left in ${at}, looks at the camera and says "As long as H-3 can draw from shot 1 to 2, it should be smooth."`,
+    const z = shot(5, two, "two", `${N} stands left of center in ${at}, looks at the camera and says "As long as H-3 can draw from shot 1 to 2, it should be smooth."`,
       ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts. Try this:"]);
     if (z) return z;
     const open = sel.type === "join" && sel.ids[0] === "j:" + br.id;
