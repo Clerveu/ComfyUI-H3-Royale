@@ -598,7 +598,7 @@ def rows_ahead(p, w, h, ref_image_size, pics, refs, ref_video, sounds, stack_pic
     for g in p.get("fpins") or ():
         if "aud" in g or "laud" in g:
             fixed += _sound_rows(g.get("snd"))
-        else:
+        elif not g.get("start"):   # that one is in the latent itself
             at_size += video_latent_t(int(g["clip"][1])) if g.get("clip") else 1
     if p["kind"] == "bridge" and (p.get("pin") or pin_mode) != "mask":
         at_size += video_latent_t(PIN) * (bool(p.get("hin")) + bool(p.get("hout")))
@@ -1157,8 +1157,8 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
             where = ("the first frame" if f == 0 else f"the last frame ({f})" if f == span - 1 else f"frame {f}") if n == 1 else (
                 f"frames {f}-{f + n - 1}" + (" (from its first frame)" if f == 0 else " (to its last frame)" if f + n == span else ""))
             p["fpins"].append({"slot": slot, "frame": base + f, "ref": g["ref"], "words": f"{who} at {where}"})
-            if w == "start" and not bridge:   # on the first frame it renders, out of sight; the keystone's place, so it goes instead of it
-                p["fpins"][-1].update(start=True, words=f"{who} at its start, not shown")
+            if w == "start" and slot is not None and not bridge:   # locked onto the first frame it renders, out of sight: the keystone's place, so it goes instead of it
+                p["fpins"][-1].update(start=True, words=f"{who} locked at its start, not shown")
                 p["key"] = False
             if clip:
                 p["fpins"][-1]["clip"] = clip
@@ -1235,7 +1235,9 @@ def set_kind(pieces, kind, runup, loaded=(), has_video=False, roles=(None, None)
             if g["slot"] is None:
                 continue
             pinned.add(g["slot"])
-            f = 0 if g.get("start") else lead + g["frame"]
+            if g.get("start"):   # written into the latent, as the keystone is
+                continue
+            f = lead + g["frame"]
             if f == 0 and "first" not in [g2.get("i2v") for g2 in p["fpins"]]:
                 g["i2v"] = "first"
                 ways.append(f"picture {g['slot']} is Image to Video's first frame (stretched to the size)")
@@ -3245,7 +3247,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if p["fpins"]:  # which frame of the render, and the picture itself; the size is in `common`
             lo += ["pins", [[p["lead"] + g["frame"], "sound", aud_ids[g["aud"]]] if "aud" in g else
                             [p["lead"] + g["frame"], "sound", snd_key(ref_sound(g["laud"], p["name"]))] if "laud" in g else
-                            [p["lead"] + g["frame"], pic_ids[g["pic"]]] + ([g["i2v"]] if g.get("i2v") else []) if not g.get("clip") else
+                            [p["lead"] + g["frame"], pic_ids[g["pic"]]] + ([g["i2v"]] if g.get("i2v") else []) + (["locked"] if g.get("start") else []) if not g.get("clip") else
                             [p["lead"] + g["frame"], "clip", g["cid"], [aud_ids[clip_k], g["clip"][0]] if g["snd"] is not None else None]
                             for g in p["fpins"]]]
         if lk is not None and not p.get("guide"):  # a model patch: the model's own fingerprint is taken before it goes on
@@ -3435,7 +3437,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 kfs[n] = dict(kfs[n], latent=vae.encode(img))
             cond = node_helpers.conditioning_set_values(cond, {"minimax_keyframes": kfs})
         for g in p["fpins"]:
-            if g.get("i2v"):  # already in the conditioning: Image to Video put it there
+            if g.get("i2v") or g.get("start"):  # already in the conditioning: Image to Video put it there; or locked into the latent (opened)
                 continue
             if "aud" in g or "laud" in g:  # a sound alone
                 kw = {"audio": g["snd"], "audio_vae": audio_vae}
@@ -3631,6 +3633,22 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         mv[:, :, :1] = 0
         return NT((v, a)), NT((mv, ma))
 
+    rooms = {}
+
+    def opened(i, samples, mask=None):
+        """A picture at the shot's start (pin ... start): the picture itself, cut to the film's shape, written into this
+        latent's frame 0 and masked 0 the way the keystone is, so every shot that has it starts from the same frame and
+        H3 can't draw its own copy of it."""
+        g = next((g for g in pieces[i]["fpins"] if g.get("start")), None)
+        if g is None:
+            return samples, mask
+        v, a = samples.unbind()[:2]
+        key = (g["pic"], tuple(v.shape[-2:]))
+        if key not in rooms:
+            rooms[key] = vae.encode(comfy.utils.common_upscale(pics[g["pic"]][:1, ..., :3].movedim(-1, 1), v.shape[4] * 16, v.shape[3] * 16,
+                                                               "lanczos", "center").movedim(1, -1))
+        return keyed(samples, NT((rooms[key], a)), mask)
+
     first = {}
 
     def pins(cond, a_lat, a_len, b_lat, bl, bridge_audio_t, lead=0, ends=(True, True)):
@@ -3684,6 +3702,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             start, mask = based(i, latent["samples"])
             if pieces[i]["key"]:
                 start, mask = keyed(start, first["lo"], mask)
+            start, mask = opened(i, start, mask)
             start, mask = sounded(i, start, mask)
             lo = sample(cond, start, R(i)["sigmas"], s_lo, mask)
             keep(f_lo, lo)
@@ -3705,6 +3724,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 big, mask = based(i, big, True)
                 if pieces[i]["key"]:
                     big, mask = keyed(big, first["hi"], mask)
+                big, mask = opened(i, big, mask)
                 big, mask = sounded(i, big, mask)
                 hi = polish(cond, big, s_hi, mask)
                 keep(f_hi, hi)
