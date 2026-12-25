@@ -180,7 +180,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      part shot 2: keep:zara = "..."          in shot 2 only (bridge 1, bridge 2 ... for bridges)
      part shot 2: prompt = "..."             shot 2 is sent these words, as written
    The words are a JSON string. {names} and <Picture N> in them are put in as everywhere else; "" leaves the part
-   out. A part is: def / keep / voice / voicedef / voicekeep / heard / move / media / mediakeep / sum / bed and a
+   out. A part is: def / keep / open / openkeep / voice / voicedef / voicekeep / heard / move / media / mediakeep / sum / bed and a
    card's name, task, nomusic. say:stop, say:lips, say:scene, say:frame, say:quiet are the storyboard page's own sentences,
    changed where it writes them; here they are only kept with the text.
 
@@ -1088,7 +1088,7 @@ def _level(kept, unsaid, shown):
     return f"{level} - {kept}" + (f" from {shown}" if shown else "")
 
 
-def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None, mod_files=()):
+def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None, mod_files=(), opens=None):
     """The words one piece is sent. have = the picture slots this piece is handed, in order. refs: the media
     loader's videos and sounds this piece is handed, {"video": [n], "audio": [n], "all": (videos, sounds),
     "videos": described, "audios": described}; their tags stay as the loader numbers them, and the engine rewrites
@@ -1099,7 +1099,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}.
     A card's RefMod: "mod_look" / "mod_voice" on the card is its tag in this piece (MOD_TAG), written where a
     picture's or a voice sample's would be. mod_files: the sound and video cards that are a RefMod alone and are on,
-    [("audio" | "video", the card, its tag)]."""
+    [("audio" | "video", the card, its tag)]. opens: the picture slot this shot's start is locked onto (pin ... start)."""
     W = mk if marks else (lambda pid, t: t)
     B = strip_marks if marks else (lambda t: t)
     endp = lambda t: B(t)[-1:] in (".", "!", "?")
@@ -1200,6 +1200,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         jobs |= {j.strip().lower() for c in cards if c["kind"] == "picture" for j in c["job"].split("+") if j.strip()}
         jobs |= {"reference generation"} if have or any(c.get("clips") or c.get("mod_look") for c in cards if c["name"] in subjects) else set()
         jobs |= {"audio reference"} if spoken else set()
+        jobs |= {"keyframe completion"} if opens in pos else set()
         task = [j for j in JOBS if j in jobs] + sorted(jobs - set(JOBS))
         # the label alone says nothing (the owner, 12-14: a dead heading): it is written only ahead of other words
         alone = re.search(r"(?m)^[ \t]*\{task\}[ \t]*$", text)
@@ -1387,6 +1388,12 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         own_lines(d, tag, fill, d["_name"])
         if n in sung and kind == "audio":
             keeps.append(W("mediakeep:" + d["_name"], f"{tag}: {sung[n]}"))
+    if opens in pos:   # H3's own two lines for a picture that is a shot's first frame. Without them the place is only somewhere to stage the
+        # shot in, and it leaves the frame it is locked onto; what is kept is in the owner's words for a swap
+        tag, c = f"<Picture {pos[opens]}>", next((c for c in cards if c["kind"] == "place" and c["name"] in subjects and opens in c["images"]), None)
+        nm = c["name"] if c else "picture"
+        defs.append(W("open:" + nm, f"{tag} is the first frame of [Shot 1]" + (f", showing <Subject {subjects[nm]}>." if c else ".")))
+        keeps.append(W("openkeep:" + nm, f"{tag} ([Shot 1] first frame): fully_preserved - the camera framing and environment are kept unchanged."))
     if defs:
         text = _insert_under(text, "subject_definitions:", defs)
     if keeps:
@@ -1855,7 +1862,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                    "videos": sb["videos"], "audios": sb["audios"],
                    "tracks": {v: f"<Audio {a}>" for v, a in track_no.items() if a in my_audio}} if refs else None)
         c_args = (still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine, images, where)
-        c_kw = dict(refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
+        opens = next((pin_slot(g) for g in my_pins if g["on"] and g["where"] == "start" and pin_slot(g)), None) if p["kind"] == "shot" else None
+        c_kw = dict(opens=opens, refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used

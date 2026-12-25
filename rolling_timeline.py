@@ -3649,8 +3649,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         v, a = samples.unbind()[:2]
         key = (g["pic"], tuple(v.shape[-2:]))
         if key not in rooms:
-            rooms[key] = vae.encode(comfy.utils.common_upscale(pics[g["pic"]][:1, ..., :3].movedim(-1, 1), v.shape[4] * 16, v.shape[3] * 16,
-                                                               "lanczos", "center").movedim(1, -1))
+            x = pics[g["pic"]][:1, ..., :3]   # cut about its centre to the film's shape, then fitted: the upscale pass is a hair off that shape
+            ph, pw = int(x.shape[1]), int(x.shape[2])
+            cw, ch = (max(1, round(ph * w / h)), ph) if pw * h > ph * w else (pw, max(1, round(pw * h / w)))
+            x = x[:, (ph - ch) // 2:(ph - ch) // 2 + ch, (pw - cw) // 2:(pw - cw) // 2 + cw]
+            rooms[key] = vae.encode(comfy.utils.common_upscale(x.movedim(-1, 1), v.shape[4] * 16, v.shape[3] * 16, "lanczos", "disabled").movedim(1, -1))
         return keyed(samples, NT((rooms[key], a)), mask)
 
     first = {}
