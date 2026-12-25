@@ -3469,10 +3469,12 @@
       dlgFoot(null, el("button", { class: "go", text: "Save", onclick: () => { const v = toFilmTerms(ta.value.trim(), ref); closeDialog(); edit(() => { b.prompt = v; }); } })));
     ta.focus();
   }
+  // asked for every time a render says how far it is: what is in it is only put there again when it is something else, and it
+  // is left scrolled where it was. sentAt: that, from a panel drawn anew: { ref, top, panel }
+  let sentAt = null;
   function fillSent() {
-    const pre = $("#sentpre"); if (!pre || sel.ids.length !== 1) return;
-    const ref = sel.ids[0], k = plan.refs.indexOf(ref), p = plan.pieces[k];
-    pre.textContent = "";
+    const box = $("#sentpre"); if (!box || sel.ids.length !== 1) return;
+    const ref = sel.ids[0], k = plan.refs.indexOf(ref), p = plan.pieces[k], pre = el("div");
     if (plan.error) pre.append(el("div", { class: "note warn", text: plan.error }));
     else if (!p) pre.append(el("div", { class: "note", text: sel.type === "join" ? "A cut sends nothing: the next shot simply starts." : "…" }));
     else {
@@ -3488,10 +3490,13 @@
       pre.append(el("div", { class: "svkey" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
         el("div", { class: "sv" }, p.marked ? markedDOM(p.marked, ref) : p.prompt || "(no words)"),
         el("div", { class: "note svmedia", text: (pics.length ? pics.join("\n") : "No pictures.") + (snds.length ? "\n" + snds.join("\n") : "") }));
-      hoverParts($("#sentpre .sv"));
+      hoverParts($(".sv", pre));
       const b = blockOf(ref);
       if (!basic() && b && b.prompt == null) pre.append(el("div", { class: "svfoot" }, el("button", { text: "Send it as written", onclick: () => asWritten(ref) })));
     }
+    if (box.innerHTML !== pre.innerHTML) { const top = box.scrollTop; box.replaceChildren(...pre.childNodes); box.scrollTop = top; }
+    if (sentAt && sentAt.ref === ref) { box.scrollTop = sentAt.top; $("#insp").scrollTop = sentAt.panel; }
+    sentAt = null;
   }
   // basic: a panel's advanced and expert controls (marked data-tier 2 or 3) moved, in order, into one Advanced fold at
   // its bottom; key: which kind of panel, so the fold stays as it was left when the panel is drawn again
@@ -3513,6 +3518,7 @@
     const box = $("#insp");
     const fold = (key) => advFold(box, key);
     if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
+    { const s = $("#sentpre"); if (s && sel.ids.length === 1 && sel.type + ":" + sel.ids[0] === shownFor) sentAt = { ref: sel.ids[0], top: s.scrollTop, panel: box.scrollTop }; }
     box.textContent = "";
     {   // what is selected changed: the panel comes in; drawn again for the same thing, it just changes
       const now = sel.type + ":" + sel.ids.join(",");
