@@ -29,7 +29,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      pin image 3 last        ... its last frame
      pin image 3 frame 48    ... its frame 48 (the shot's first frame is 0; -1 is the last)
      pin image 3 start       ... the start of its head handle, which is never shown: the shot is framed like the picture
-                             without the picture being seen (shot 1 has no head handle: its second frame is shown twice)
+                             without the picture being seen (such a shot always has that handle, shot 1 too)
      pin source first        the source video, as a clip, starting on this shot's first frame (last: ending on its
                              last frame; frame 48: starting there). A stretch of it is a pin given as JSON
      pin audio 4 frame 48    the media loader's sound 4 (<Audio 4>), from its start, pinned from this shot's frame 48 on

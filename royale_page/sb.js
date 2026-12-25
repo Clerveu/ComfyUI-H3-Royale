@@ -236,6 +236,9 @@
   const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= pinTop(b) ? "last" : Math.round(f));
   // a place's exact framing is on the first frame the shot renders, which isn't shown: a picture of an empty room would be seen
   const pinWords = (p, b) => { const f = pinFrame(p, b); if (p.from || p.where === "start") return "start"; return isFlow(b) ? `frame ${f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
+  // the frames a shot renders ahead of the ones shown, which its cuts' times count from: every shot after the first, and one
+  // that starts locked onto a place's picture
+  const headOf = (later, wheres) => ((later && P.settings.lead_in !== false) || wheres.includes("start") ? 17 : 0);
   const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the bridge` : f === 0 ? "first frame" : f === pinTop(b) ? "last frame" : `frame ${f} · ${secs(f)}`);
   function tidyPins(b) {   // one picture a frame, whatever moved under them (a hold, a length): later ones step to the nearest free frame
     const ps = b.pins || [], taken = new Set(), lo = pinBottom(b), top = pinTop(b);
@@ -937,7 +940,7 @@
       if (opt.drafts && opt.drafts.has(sref(sh))) tok.push("draft");
       for (const p of sh.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, sh)}`);
       if (opt.solo === sref(sh)) tok.push("solo");
-      lines.push(`> ${tok.join(" ")}${names}\n${asWords(sendable(sh, cards, null, opt.marks, refs.length && P.settings.lead_in !== false ? 17 : 0))}`.trim());
+      lines.push(`> ${tok.join(" ")}${names}\n${asWords(sendable(sh, cards, null, opt.marks, headOf(refs.length, (sh.pins || []).map((p) => pinWords(p, sh)))))}`.trim());
       refs.push(sref(sh));
       prev = i;
       const lj = i === P.shots.length - 1 && flowAfter(sh);   // the flow back into shot 1: the film loops
@@ -1100,7 +1103,7 @@
         // what the words and media don't show either: its pinned pictures, and how each video on it is handed over
         // (its size, what a guide steers by and how hard, who an edit makes again)
         const looks = (k) => { const ref = C.refs[k], b = blockOf(ref) || {};
-          const pins = (b.pins || []).filter((p) => p.file).map((p) => [p.file, pinWords(p, b), ...(pinWords(p, b) === "start" ? ["locked"] : [])]);
+          const pins = (b.pins || []).filter((p) => p.file).map((p) => [p.file, pinWords(p, b), ...(pinWords(p, b) === "start" ? [k ? "locked" : "locked, with a head handle"] : [])]);
           const vids = onAtRef(ref).uses.filter((u) => (cardOf(u.card) || {}).kind === "video" && cardOf(u.card).file).map((u) => [fileKey(cardOf(u.card)), howOf(u), vidSize(u),
             howOf(u) === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, masked(u) ? [oneLine(u.of), maskWords(u)] : 0]);
           return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };
@@ -6100,11 +6103,11 @@ void main() {
         } else {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
           if (off) moved++;
-          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(unnoted(p.text), byName), shots.length && P.settings.lead_in !== false ? 17 : 0), seed: p.seed || newSeed(),
+          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(unnoted(p.text), byName), headOf(shots.length, (p.pins || []).map((g) => g.where))), seed: p.seed || newSeed(),
                                                 keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
                                                 trim: p.trim || null, speed: p.speed || null, rev: !!p.reverse, frz: p.freeze || null, fade: p.fade || null, dis: p.dissolve || null, vol: p.volume || null, mute: !!p.mute });
           shots.push(sh);
-          made.push([sh, sh, unnoted(p.text), p, shots.length > 1 && P.settings.lead_in !== false ? 17 : 0]);
+          made.push([sh, sh, unnoted(p.text), p, headOf(shots.length > 1, (p.pins || []).map((g) => g.where))]);
         }
         const here = p.kind === "bridge" ? jref(shots[shots.length - 1]) : sref(shots[shots.length - 1]);
         {   // the parts of what it is sent changed by hand, as the text has them for it (its section 5)

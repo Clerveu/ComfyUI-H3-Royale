@@ -1547,7 +1547,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 {kk: sum(1 for m, _ in bundle if m.kind == kk) for kk in ("image", "video")}, False)[0]
         except ValueError as e:
             raise ValueError(f"arm {a['n']} ({a['label']}): {e}")
-        a["frames_list"] = [p["frames"] + (runup if (p["kind"] == "shot" and i > 0) else 0) for i, p in enumerate(pieces)]
+        a["frames_list"] = [p["frames"] + rolling_timeline.head_handle(p, i == 0, runup) for i, p in enumerate(pieces)]
         a["est"] = plan_seconds(S, pieces, a["frames_list"], roles, sounds_wired=wired, image=image)
         takes_total += S["seeds"]
         est_total += a["est"] * S["seeds"]
