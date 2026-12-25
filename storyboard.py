@@ -181,7 +181,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      part shot 2: prompt = "..."             shot 2 is sent these words, as written
    The words are a JSON string. {names} and <Picture N> in them are put in as everywhere else; "" leaves the part
    out. A part is: def / keep / voice / voicedef / voicekeep / heard / move / media / mediakeep / sum / bed and a
-   card's name, task, nomusic. say:stop, say:lips, say:scene, say:quiet are the storyboard page's own sentences,
+   card's name, task, nomusic. say:stop, say:lips, say:scene, say:frame, say:quiet are the storyboard page's own sentences,
    changed where it writes them; here they are only kept with the text.
 
 <Picture N> typed by hand always means picture_N; it is rewritten to the number H3 will know that picture by

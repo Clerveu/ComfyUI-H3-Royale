@@ -415,6 +415,15 @@
   // a place is somewhere to stage shots in, or that exact framing: its picture at the start of each shot under the bar, not shown
   const placePic = (c) => (c.pics || [])[0] || (c.of && (cardOf(c.of) || {}).pics || [])[0] || null;
   const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
+  // the place a block keeps still: used for its exact framing, on a flow by the shots at both its ends too (else the view has
+  // to move), and no camera of their own there, on a card or in the words
+  function heldStill(b, cards) {
+    const uses = cards.uses || [], at = (r) => { const pos = posMap(), k = pos.get(r); return P.uses.filter((u) => pos.get(u.a) <= k && k <= pos.get(u.b)); };
+    const framed = (us, c) => us.some((u) => u.card === c.id && framingOf(u) === "frame") && !!placePic(c), c = cards.find((x) => x.kind === "place" && framed(uses, x));
+    if (!c || cards.some((x) => x.kind === "camera" && oneLine(x.move)) || /\b(?:camera|zoom\w*|pan(?:s|ning)|tracking shot)\b/i.test((b.text || "").split(QUOTED).filter((t, k) => k % 2 === 0).join(" "))) return null;
+    if (isFlow(b)) { const i = P.shots.findIndex((s) => s.join === b); if (![P.shots[i], P.shots[i + 1] || P.shots[0]].every((s) => s && framed(at(sref(s)), c))) return null; }
+    return c;
+  }
   // ---- RefMods: saved, already encoded references of the Fantastic H3 Prompt Builder pack, picked from its library by
   // name. A card's look (c.mod: {name, w}) or voice (c.vmod) can be one, beside or in place of pictures or a sample; a
   // sound or video card can be one in place of its file. A RefMod is not a file: nothing that needs the file's own
@@ -699,10 +708,12 @@
     // "The garden is dark"; not "walks to the garden"); the rest are flagged under the box
     const unnamed = cards.filter((c) => isSubject(c) && !heardOnly(cards, c) && !seen.has(c));
     const away = unquoted(b, cards), there = rx && [...away.matchAll(rx)].some((m) => meantBy(cards, m[0]).kind === "place" && /(?:^|[.!?\n]\s*|\b(?:in|inside|at|on|within|around|across|outside)\s+)(?:(?:the|an?)\s+)?$/i.test(away.slice(0, m.index)));
-    const places = there ? [] : unnamed.filter((c) => c.kind === "place");
+    const still = heldStill(b, cards), places = (there ? [] : unnamed.filter((c) => c.kind === "place")).filter((c) => c !== still);
+    const view = still ? said("say:frame", `A static, locked-off view of {${tagOf(nameHere(cards, still))}}.`) : "";   // the words the owner's chalkboard scene was held still with
     const scene = places.length ? said("say:scene", `The scene is set in ${listed(places.map((c) => `{${tagOf(nameHere(cards, c))}}`))}.`) : "";
     if (scene) out = scene + (out ? " " + out : "");
-    if (info) { info.unnamed = unnamed; info.set = places; }
+    if (view) out = view + (out ? " " + out : "");
+    if (info) { info.unnamed = unnamed; info.set = view ? [...places, still] : places; }
     // a copied recording is on and no one sings or speaks a line of it here: mouths stay closed (the owner's wording)
     if (cards.song && cards.song.quiet && !qs.some((q) => q.speech)) {
       const seenHere = people(cards).filter((p) => !heardOnly(cards, p));
@@ -3357,7 +3368,7 @@
   // the block can be sent as written. Hovering a part lights up where it came from; a click goes there
   const PART_NAMES = { def: "definition line", keep: "keep line", voice: "voice sentence", voicedef: "voice definition", voicekeep: "voice keep line",
                        heard: "name where they are only heard", media: "lines", mediakeep: "keep line", sum: "summary line", bed: "soundscape line" };
-  const SAY_NAMES = { "say:stop": "“stops talking”", "say:lips": "“lips remain completely closed”", "say:scene": "“The scene is set in”", "say:quiet": "“mouths stay closed”",
+  const SAY_NAMES = { "say:stop": "“stops talking”", "say:lips": "“lips remain completely closed”", "say:scene": "“The scene is set in”", "say:frame": "“A static, locked-off view of”", "say:quiet": "“mouths stay closed”",
                       task: "the task label", nomusic: "“N/A” for no music" };
   const cardFromName = (n) => (plan.names && plan.names.get(n)) || P.cards.find((c) => cardName(c) === n) || null;
   function partName(pid) {
