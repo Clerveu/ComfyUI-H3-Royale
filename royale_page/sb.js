@@ -4114,7 +4114,7 @@
     im.onload = () => {
       const r = im.naturalWidth / im.naturalHeight; if (!r || same(r, film)) return;
       const a = name(r), b = name(film), off = r > film ? "its sides are" : "its top and bottom are";
-      out.textContent = `This picture is ${a && b ? `${a} and the film is ${b}` : `${r > film ? "wider" : "taller"} than the film`}, so ${off} cut off.`; out.style.display = "";
+      out.textContent = `This picture is ${a && b ? `${a} and the film is ${b}` : `${r > film ? "wider" : "taller"} than the film`}. It's cropped to fit, so ${off} cut off. Matching shapes work best.`; out.style.display = "";
     };
     im.src = picURL(file, 240);
     return out;
