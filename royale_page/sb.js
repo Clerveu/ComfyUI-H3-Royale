@@ -1103,7 +1103,7 @@
         // what the words and media don't show either: its pinned pictures, and how each video on it is handed over
         // (its size, what a guide steers by and how hard, who an edit makes again)
         const looks = (k) => { const ref = C.refs[k], b = blockOf(ref) || {};
-          const pins = (b.pins || []).filter((p) => p.file).map((p) => [p.file, pinWords(p, b), ...(pinWords(p, b) === "start" ? [k ? "locked" : "locked, with a head handle"] : [])]);
+          const pins = (b.pins || []).filter((p) => p.file).map((p) => [p.file, pinWords(p, b), ...(pinWords(p, b) === "start" ? [k ? "locked" : "locked, with a quiet head handle"] : [])]);
           const vids = onAtRef(ref).uses.filter((u) => (cardOf(u.card) || {}).kind === "video" && cardOf(u.card).file).map((u) => [fileKey(cardOf(u.card)), howOf(u), vidSize(u),
             howOf(u) === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, masked(u) ? [oneLine(u.of), maskWords(u)] : 0]);
           return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };

@@ -3229,6 +3229,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     fps = {}
 
+    def hushed(p):
+        """Shot 1 with a hidden start, and no recording held as its sound: that start is locked silent (hush)."""
+        return p["kind"] == "shot" and p["no"] == 1 and p["lead"] > 0 and p["snd"] is None
+
     def fingerprint(i, still_from=None):
         """(lo, hi) fingerprints of piece i. still_from = the fingerprint of the render the still was cut from."""
         pieces[i]["sent_text"] = resolved(pieces[i], still_from is not None)[0]   # for the report: the words as handed over
@@ -3294,6 +3298,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 lo += ["hold", p["hold"], p["drop"]] + (["out", ho] if ho != p["hold"] else [])
         elif p["key"]:
             lo += ["keystone", fps[0][0]]
+        if hushed(p):
+            lo += ["quiet start"]
         lo = _fp(*lo)
         hi = None
         if upscaler:
@@ -3671,6 +3677,21 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             rooms[key] = vae.encode(comfy.utils.common_upscale(x.movedim(-1, 1), v.shape[4] * 16, v.shape[3] * 16, "lanczos", "disabled").movedim(1, -1))
         return keyed(samples, NT((rooms[key], a)), mask)
 
+    def hush(i, samples, mask=None):
+        """Shot 1's hidden start held silent, picture untouched. H3 often has someone talking from its first frame, and what
+        was said before the shot is seen was cut off with those frames: held silent there, the line starts after."""
+        if not hushed(pieces[i]):
+            return samples, mask
+        v, a = [t.clone() for t in samples.unbind()[:2]]
+        mv, ma = (torch.ones_like(v), torch.ones_like(a)) if mask is None else [t.clone() for t in mask.unbind()[:2]]
+        k = math.floor(pieces[i]["lead"] * FRAME_RESCALE + 1e-6)   # the whole sound latents inside it
+        if "silence" not in rooms:
+            rate, hop = int(getattr(audio_vae, "audio_sample_rate", 32000)), int(getattr(audio_vae, "downscale_ratio", 800))
+            rooms["silence"] = VAEEncodeAudio.execute(vae=audio_vae, audio={"waveform": torch.zeros(1, 2, hop * (k + 12)), "sample_rate": rate}).args[0]["samples"]
+        a[..., :k] = rooms["silence"][..., :k].to(a)
+        ma[..., :k] = 0
+        return NT((v, a)), NT((mv, ma))
+
     first = {}
 
     def pins(cond, a_lat, a_len, b_lat, bl, bridge_audio_t, lead=0, ends=(True, True)):
@@ -3724,7 +3745,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             start, mask = based(i, latent["samples"])
             if pieces[i]["key"]:
                 start, mask = keyed(start, first["lo"], mask)
-            start, mask = opened(i, start, mask)
+            start, mask = hush(i, *opened(i, start, mask))
             start, mask = sounded(i, start, mask)
             lo = sample(cond, start, R(i)["sigmas"], s_lo, mask)
             keep(f_lo, lo)
@@ -3746,7 +3767,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 big, mask = based(i, big, True)
                 if pieces[i]["key"]:
                     big, mask = keyed(big, first["hi"], mask)
-                big, mask = opened(i, big, mask)
+                big, mask = hush(i, *opened(i, big, mask))
                 big, mask = sounded(i, big, mask)
                 hi = polish(cond, big, s_hi, mask)
                 keep(f_hi, hi)
