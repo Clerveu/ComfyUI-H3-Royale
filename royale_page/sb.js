@@ -417,10 +417,12 @@
   const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
   // the place a block keeps still: used for its exact framing, on a flow by the shots at both its ends too (else the view has
   // to move), and no camera of their own there, on a card or in the words
+  // words that move the camera. "looks back at the camera" doesn't: there it is only what someone looks at or walks to
+  const MOVES_CAMERA = /(?<!\b(?:at|to|into|towards?|from|past|for|facing|behind|off|of|near|by)\s+(?:the\s+)?)\bcamera\s+(?:(?:is|starts|begins|keeps|to|\w+ly)\s+)*(?:push|pull|pan|tilt|truck|zoom|follow|track|mov|arc|circl|orbit|ris|lower|pedestal|roll|shak|doll|glid|swing|turn|cran|drift|swoop|fly|flies|descend|climb|creep|whip|spin|rotat|slid)\w*|\bzoom(?:s|ing)?\s+(?:in|out)\b|\bpan(?:s|ning)?\s+(?:left|right|across)\b|\b(?:tracking|arc|crane|dolly|drone|handheld|pov)\s+shot\b/i;
   function heldStill(b, cards) {
     const uses = cards.uses || [], at = (r) => { const pos = posMap(), k = pos.get(r); return P.uses.filter((u) => pos.get(u.a) <= k && k <= pos.get(u.b)); };
     const framed = (us, c) => us.some((u) => u.card === c.id && framingOf(u) === "frame") && !!placePic(c), c = cards.find((x) => x.kind === "place" && framed(uses, x));
-    if (!c || cards.some((x) => x.kind === "camera" && oneLine(x.move)) || /\b(?:camera|zoom\w*|pan(?:s|ning)|tracking shot)\b/i.test((b.text || "").split(QUOTED).filter((t, k) => k % 2 === 0).join(" "))) return null;
+    if (!c || cards.some((x) => x.kind === "camera" && oneLine(x.move) && !/\bstatic\b|\blocked[- ]off\b/i.test(x.move)) || MOVES_CAMERA.test((b.text || "").split(QUOTED).filter((t, k) => k % 2 === 0).join(" "))) return null;
     if (isFlow(b)) { const i = P.shots.findIndex((s) => s.join === b); if (![P.shots[i], P.shots[i + 1] || P.shots[0]].every((s) => s && framed(at(sref(s)), c))) return null; }
     return c;
   }
