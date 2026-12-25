@@ -3494,7 +3494,8 @@
       const b = blockOf(ref);
       if (!basic() && b && b.prompt == null) pre.append(el("div", { class: "svfoot" }, el("button", { text: "Send it as written", onclick: () => asWritten(ref) })));
     }
-    if (box.innerHTML !== pre.innerHTML) { const top = box.scrollTop; box.replaceChildren(...pre.childNodes); box.scrollTop = top; }
+    const html = pre.innerHTML;   // against what was put there, not what is there now: a part under the mouse is lit
+    if (box._put !== html) { const top = box.scrollTop, panel = $("#insp").scrollTop; box.replaceChildren(...pre.childNodes); box._put = html; box.scrollTop = top; $("#insp").scrollTop = panel; }
     if (sentAt && sentAt.ref === ref) { box.scrollTop = sentAt.top; $("#insp").scrollTop = sentAt.panel; }
     sentAt = null;
   }
