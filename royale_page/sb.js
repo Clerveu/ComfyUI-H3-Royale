@@ -234,7 +234,8 @@
   const pinBottom = (b) => (isFlow(b) ? 0 : Math.max(Math.min(carryTail(b), pinTop(b)), keyed(b) && P.settings.lead_in === false ? 1 : 0));
   const pinFrame = (p, b) => { const top = pinTop(b), lo = pinBottom(b); return Math.max(lo, p.where === "first" ? 0 : p.where === "last" ? top : Math.min(Math.round(+p.where || 0), top)); };
   const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= pinTop(b) ? "last" : Math.round(f));
-  const pinWords = (p, b) => { const f = pinFrame(p, b); return isFlow(b) ? `frame ${f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
+  // a place's exact framing is on the first frame the shot renders, which isn't shown: a picture of an empty room would be seen
+  const pinWords = (p, b) => { const f = pinFrame(p, b); if (p.from || p.where === "start") return "start"; return isFlow(b) ? `frame ${f}` : f === 0 ? "first" : f === b.frames - 1 ? "last" : `frame ${f}`; };
   const pinLabel = (f, b) => (isFlow(b) ? `${secs(f)} into the bridge` : f === 0 ? "first frame" : f === pinTop(b) ? "last frame" : `frame ${f} · ${secs(f)}`);
   function tidyPins(b) {   // one picture a frame, whatever moved under them (a hold, a length): later ones step to the nearest free frame
     const ps = b.pins || [], taken = new Set(), lo = pinBottom(b), top = pinTop(b);
@@ -411,7 +412,7 @@
     : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll", "guide"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
-  // a place is somewhere to stage shots in, or that exact framing: its picture on the first frame of each shot under the bar
+  // a place is somewhere to stage shots in, or that exact framing: its picture at the start of each shot under the bar, not shown
   const placePic = (c) => (c.pics || [])[0] || (c.of && (cardOf(c.of) || {}).pics || [])[0] || null;
   const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
   // ---- RefMods: saved, already encoded references of the Fantastic H3 Prompt Builder pack, picked from its library by
@@ -1288,7 +1289,7 @@
       if (cut) barsAfter(was);
       P.v = 3;
     }
-    const want = new Map();   // a place used for its exact framing: its picture opens each shot under the bar
+    const want = new Map();   // a place used for its exact framing: its picture is at the start of each shot under the bar
     for (const u of P.uses) {
       const c = cardOf(u.card), file = c && c.kind === "place" && framingOf(u) === "frame" && placePic(c);
       if (file) for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b)) want.set(sh, [u.id, file]);
@@ -2334,7 +2335,7 @@
   function pinMark(p, it, el_) {   // a picture on a frame, drawn where it lands on its block and dragged along it
     const b = it.kind === "shot" ? it.sh : it.sh.join, span = Math.max(1, it.w - 36), n = onScreen(b);
     const at = (f) => { const j = rawToShown(b, f); return 1 + Math.round((j == null ? (f < cutA(b) ? 0 : n - 1) : j) / Math.max(1, n - 1) * span); };
-    const m = el("div", { class: "pin" + (rawToShown(b, pinFrame(p, b)) == null ? " off" : ""), style: `left:${at(pinFrame(p, b))}px`, title: `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "bridge" : "shot"} to move it` }, el("img", { src: picURL(p.file, 240), draggable: "false" }));
+    const m = el("div", { class: "pin" + (rawToShown(b, pinFrame(p, b)) == null ? " off" : ""), style: `left:${at(pinFrame(p, b))}px`, title: p.from ? "The place's exact framing" : `${isFlow(b) ? "" : "On the "}${pinLabel(pinFrame(p, b), b)}. Drag along the ${isFlow(b) ? "bridge" : "shot"} to move it` }, el("img", { src: picURL(p.file, 240), draggable: "false" }));
     m.onpointerdown = (e) => {
       if (e.button) return;
       if (p.from) { e.stopPropagation(); select(it.kind, it.ref); return; }   // a place's framing: it opens the shot
@@ -2366,7 +2367,7 @@
     const out = el("div", {}), flow = isFlow(b);
     for (const p of b.pins || []) {
       if (p.from) { const u = P.uses.find((x) => x.id === p.from), c = u && cardOf(u.card);
-        out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: picURL(p.file, 240) }), el("span", { class: "grow", text: `first frame: ${c ? cardName(c) : "the place"}, its exact framing` }),
+        out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: picURL(p.file, 240) }), el("span", { class: "grow", text: `${c ? cardName(c) : "the place"}, its exact framing` }),
           el("button", { text: "Stage shots in it", title: "Use the place as somewhere to stage shots in, on every shot of its bar", onclick: () => edit(() => { if (u) u.framing = "stage"; }) })));
         continue; }
       const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === pinTop(b) ? "last" : "frame";
@@ -4093,7 +4094,7 @@
   // what a bar is for: the choices on a character's, a sound's or a video's stretch
   function framingPick(v, c, on) {
     const has = !!placePic(c), x = el("select", {}, el("option", { value: "stage", text: "somewhere to stage shots in" }),
-      el("option", { value: "frame", text: has ? "that exact framing: each shot opens on its picture" : "that exact framing (give it a picture first)", disabled: !has }));
+      el("option", { value: "frame", text: has ? "that exact framing: each shot is framed like its picture" : "that exact framing (give it a picture first)", disabled: !has }));
     x.value = has ? v : "stage"; x.onchange = () => edit(() => on(x.value));
     return x;
   }
@@ -5954,7 +5955,7 @@ void main() {
   const cutsBack = (t, lead) => (t || "").replace(/\n?\[Shot \d+\] At (\d+):(\d+(?:\.\d+)?), the shot cuts to/g, (m0, mm, ss, at, str) => ` ${/(^|[.!?"”>])\s*$/.test(str.slice(0, at)) ? "At" : "at"} ${+Math.max(0, 60 * +mm + +ss - lead / FPS).toFixed(2)}s cut to`).trim();
   // a picture pinned in the text, as the page keeps it: the film's picture of that number, on the frame it names
   const pinsFrom = (p, pics, flow) => (p.pins || []).filter((g) => typeof g.what === "number" && pics[g.what - 1]).map((g) => {
-    const f = /frame (-?\d+)/.exec(g.where || ""), w = g.where === "first" ? (flow ? 0 : "first") : g.where === "last" ? (flow ? null : "last") : f ? +f[1] : null;
+    const f = /frame (-?\d+)/.exec(g.where || ""), w = g.where === "start" && !flow ? "start" : g.where === "first" || g.where === "start" ? (flow ? 0 : "first") : g.where === "last" ? (flow ? null : "last") : f ? +f[1] : null;
     return w == null ? null : { id: uid(), file: pics[g.what - 1], where: w };
   }).filter(Boolean);
   // a card's refmod: line as the page keeps it, by the library's own spelling of the name
@@ -6126,11 +6127,11 @@ void main() {
       shots.forEach((s) => delete s.flowed);
       for (const u of uses) { const c = cards.find((x) => x.id === u.card); if (c && c.kind === "person") { const base = cards.find((x) => x.id === c.of) || c; if (base.narrator) { if (u.voice) delete u.voice; else u.voice = false; } } }
       for (const c of cards) if ("_follows" in c) { const t = c._follows && byName.get(c._follows); c.follows = t ? t.id : null; delete c._follows; }   // goes with
-      for (const u of uses) {   // a place used for its exact framing: the text has that as its picture on each shot's first frame
+      for (const u of uses) {   // a place used for its exact framing: the text has that as its picture at each shot's start
         const c = cards.find((x) => x.id === u.card), base = (c && cards.find((x) => x.id === c.of)) || {};
         if (!c || c.kind !== "place" || (c.framing || base.framing) !== "frame") continue;
         const file = (c.pics || [])[0] || (base.pics || [])[0], at = (r) => shots.findIndex((s) => sref(s) === r || jref(s) === r);
-        const pin = (s) => s.pins.find((x) => x.where === "first" && x.file === file), under = shots.slice(at(u.a) + (u.a === jref(shots[at(u.a)]) ? 1 : 0), at(u.b) + 1);
+        const pin = (s) => s.pins.find((x) => x.where === "start" && x.file === file), under = shots.slice(at(u.a) + (u.a === jref(shots[at(u.a)]) ? 1 : 0), at(u.b) + 1);
         if (under.every(pin)) for (const s of under) s.pins.splice(s.pins.indexOf(pin(s)), 1);   // its bar puts it there again
         else u.framing = "stage";
       }

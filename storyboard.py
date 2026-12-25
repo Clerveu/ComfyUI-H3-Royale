@@ -28,6 +28,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
      pin image 3 first       lock picture_3 onto this shot's first frame
      pin image 3 last        ... its last frame
      pin image 3 frame 48    ... its frame 48 (the shot's first frame is 0; -1 is the last)
+     pin image 3 start       ... the start of its head handle, which is never shown: the shot is framed like the picture
+                             without the picture being seen (shot 1 has no head handle: its second frame is shown twice)
      pin source first        the source video, as a clip, starting on this shot's first frame (last: ending on its
                              last frame; frame 48: starting there). A stretch of it is a pin given as JSON
      pin audio 4 frame 48    the media loader's sound 4 (<Audio 4>), from its start, pinned from this shot's frame 48 on
@@ -206,7 +208,7 @@ TAKE_STEP = 7919
 
 MARK = re.compile(r"(?m)(?:^[ \t]*|(?<=[ \t]))([>~])(?=[ \t\r\n]|$)|^[ \t]*([>~])")
 SETTINGS = [
-    ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|frame\s+-?\d+)\]?(?=[\s,]|$)")),
+    ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|start|frame\s+-?\d+)\]?(?=[\s,]|$)")),
     ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
     ("roll", re.compile(r"\[?roll\s+(audio|video)\s+(\d+)\]?(?=[\s,]|$)")),
     ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
@@ -934,6 +936,8 @@ def read_where(where, who="the pin"):
         return "first"
     if w in ("last", "last frame"):
         return "last"
+    if w == "start":   # the first frame the shot renders: its head handle's, never shown
+        return "start"
     m = re.fullmatch(r"(?:frame )?(-?\d+)", w)
     if not m:
         raise ValueError(f"{who}: \"where\" is first, last or a frame number, got {where!r}")
@@ -955,7 +959,7 @@ def pin_words(pin):
         what = "the source video" + (f" from its frame {s}" if s else "") + (f", {n} frame{'s' if n != 1 else ''}" if n else "")
     if what.startswith("audio"):
         return ("audio 1" if what == "audio" else what) + " from " + (f"the {w} frame" if isinstance(w, str) else f"frame {w}")
-    return f"{what} at " + (f"{w} frame" if isinstance(w, str) else f"frame {w}")
+    return f"{what} at " + ("the start" if w == "start" else f"{w} frame" if isinstance(w, str) else f"frame {w}")
 
 
 def pins_by_shot(pins, n_shots):

@@ -1751,7 +1751,7 @@ function piecesHTML(x) {
       if ((s.loader_sounds || []).length) got.push((s.loader_videos || []).length ? s.loader_sounds.map((n) => `audio ${n}`).join(", ") : "from the loader: " + s.loader_sounds.map((n) => `audio ${n}`).join(", "));
       got.push(`rendered as ${s.rendered} frames${s.runup ? ` (${s.runup} of them a head handle that isn't shown)` : ""}`);
     }
-    for (const g of p.pins || []) locked.push(`frame ${g.frame + 1}: ${g.picture != null ? `<Picture ${g.picture + 1}>` : g.source ? `${g.source[1]} frames of the source video from its frame ${g.source[0] + 1}` : `the sound ${g.sound}`}`);
+    for (const g of p.pins || []) locked.push(`${g.start ? "its start, not shown" : `frame ${g.frame + 1}`}: ${g.picture != null ? `<Picture ${g.picture + 1}>` : g.source ? `${g.source[1]} frames of the source video from its frame ${g.source[0] + 1}` : `the sound ${g.sound}`}`);
     if (p.kind === "bridge" && p.hold) { const a = p.hin == null ? p.hold : p.hin, b = p.hout == null ? p.hold : p.hout; locked.push(a && b ? `overlaps ${p.hold} frames of the shot before and of the shot after` : a ? `overlaps ${a} frames of the shot before; a hard cut to the shot after` : `a hard cut in from the shot before; overlaps ${b} frames of the shot after`); }
     return `<details data-pi="${i}"${openPiece === i ? " open" : ""}><summary>${esc(p.name)} &middot; ${p.frames} frames</summary>
       ${s ? `<pre>${esc(s.words)}</pre>` + (figs.length ? `<div class="ln">handed:</div><div class="pics">${figs.join("")}</div><div class="ln">${esc(got.join("; "))}</div>` : `<div class="ln">handed: ${esc(got.join("; "))}</div>`) : `<div class="ln same">${man.words ? "What this piece was sent wasn't written down for this run." : "words not kept"}</div>`}

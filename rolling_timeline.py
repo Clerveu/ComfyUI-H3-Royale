@@ -1101,7 +1101,7 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
                     if k > 1 or not wired[k]:
                         raise ValueError(f"{nm}: {storyboard.pin_words(g)}: there is no such sound. Put it in the media "
                                          "loader; audio 1 is the loader's first sound")
-                f = 0 if w == "first" else ln - 1 if w == "last" else w if w >= 0 else ln + w
+                f = 0 if w in ("first", "start") else ln - 1 if w == "last" else w if w >= 0 else ln + w
                 if not 0 <= f < ln:
                     raise ValueError(f"{nm}: {storyboard.pin_words(g)}: the shot is {ln} frames, 0 to {ln - 1}")
                 if f in heard:
@@ -1140,7 +1140,7 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
                     raise ValueError(f"{nm}: {storyboard.pin_words(g)}: there is no picture {slot} in the media loader")
             # a bridge's frames are counted from the first one it draws itself (its held frames are its shots' own)
             base, span = free[0], free[1] - free[0]
-            f = 0 if w == "first" else span - n if w == "last" else w if w >= 0 else span + w
+            f = 0 if w in ("first", "start") else span - n if w == "last" else w if w >= 0 else span + w
             if not 0 <= f < span or f + n > span:
                 raise ValueError(f"{nm}: {storyboard.pin_words(g)}: " + (f"the bridge draws {span} frames of its own, 0 to {span - 1}" if bridge else
                                  f"the shot is {ln} frames, 0 to {ln - 1}") + (f", and the clip is {n}" if n > 1 else ""))
@@ -1157,6 +1157,9 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
             where = ("the first frame" if f == 0 else f"the last frame ({f})" if f == span - 1 else f"frame {f}") if n == 1 else (
                 f"frames {f}-{f + n - 1}" + (" (from its first frame)" if f == 0 else " (to its last frame)" if f + n == span else ""))
             p["fpins"].append({"slot": slot, "frame": base + f, "ref": g["ref"], "words": f"{who} at {where}"})
+            if w == "start" and not bridge:   # on the first frame it renders, out of sight; the keystone's place, so it goes instead of it
+                p["fpins"][-1].update(start=True, words=f"{who} at its start, not shown")
+                p["key"] = False
             if clip:
                 p["fpins"][-1]["clip"] = clip
                 if g["what"].startswith("video"):
@@ -1232,7 +1235,7 @@ def set_kind(pieces, kind, runup, loaded=(), has_video=False, roles=(None, None)
             if g["slot"] is None:
                 continue
             pinned.add(g["slot"])
-            f = lead + g["frame"]
+            f = 0 if g.get("start") else lead + g["frame"]
             if f == 0 and "first" not in [g2.get("i2v") for g2 in p["fpins"]]:
                 g["i2v"] = "first"
                 ways.append(f"picture {g['slot']} is Image to Video's first frame (stretched to the size)")
@@ -2550,6 +2553,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     for i, p in enumerate(pieces):
         p["lead"] = runup if (p["kind"] == "shot" and i > 0) else 0  # its name, number and seed place: see number()
         p["render"] = p["frames"] + p["lead"]
+        for g in p["fpins"]:
+            if g.get("start"):   # counted from the first frame shown, as every pin is
+                g["frame"] = -p["lead"]
         # The reference video is read as a source as long as the whole timeline, looping if it is shorter:
         # each piece gets the frames that fall where it sits (its run-up included). A looping motion
         # reference (a run cycle) then drives every piece at one pace and in step with its neighbours.
@@ -3251,7 +3257,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if bridge:  # the shots it holds; a side that is a hard cut has no say in what the bridge renders
             nx = after(pieces, i)
             fa, fb = fps[i - 1] if p["hin"] else ("cut", "cut"), fps[nx] if p["hout"] else ("cut", "cut")
-            lo += [pin_of(i), fa[0], fb[0]] + ([pieces[nx]["lead"]] if p["hout"] and pieces[nx]["lead"] else []) + (["loop"] if p.get("loop") else [])
+            lo += [pin_of(i), fa[0], fb[0]] + ([pieces[nx]["lead"]] if p["hout"] and pieces[nx]["lead"] else []) + (["loop"] if p.get("loop") else []) + (["own first"] if p["hout"] and bare(nx) else [])
             ho = p.get("hold_out", p["hold"])
             if (p["hold"], p["drop"]) != (PIN, 0) or ho != p["hold"]:
                 lo += ["hold", p["hold"], p["drop"]] + (["out", ho] if ho != p["hold"] else [])
@@ -3562,11 +3568,17 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         timing["secs"] = None
         return out.args[0]["samples"].to(comfy.model_management.intermediate_device())
 
-    def held(samples, a_lat, a_len, b_lat, bl, lead=0, hd=(PIN, 0), mask=None, ends=(True, True)):
+    def bare(i):
+        """A shot with no head handle that starts on a pinned picture (pin ... start): its frame 0 is that picture, so it
+        is not shown (decode puts its second frame there) and a bridge that arrives on it draws that frame itself."""
+        return not pieces[i].get("lead") and any(g.get("start") for g in pieces[i].get("fpins") or ())
+
+    def held(samples, a_lat, a_len, b_lat, bl, lead=0, hd=(PIN, 0), mask=None, ends=(True, True), own0=False):
         """mask pins: the left shot's last 5 frames and the right shot's first 5 written straight into the
         bridge's own starting latent and masked 0, so the sampler keeps them and they decode as the shots'
         own frames (roycho87's Geiru Context / Anchoring method, here into a piece nothing is rendered from).
-        ends: (hold the left shot, hold the right shot); a side that isn't held is left free, picture and sound."""
+        ends: (hold the left shot, hold the right shot); a side that isn't held is left free, picture and sound.
+        own0: the right shot's frame 0 (a latent of its own) is not held: the bridge draws it (see bare)."""
         v, a = [t.clone() for t in samples.unbind()[:2]]
         av, aa = a_lat.unbind()[:2]
         bv, ba = b_lat.unbind()[:2]
@@ -3593,8 +3605,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             ma[..., :k0] = 0
         if ends[1]:
             o = lead // 17 * 5  # latents in the right shot's run-up
-            v[:, :, t - n2:] = bv[:, :, o:o + n2].to(v)
-            mv[:, :, t - n2:] = 0
+            f0 = 1 if own0 else 0
+            v[:, :, t - n2 + f0:] = bv[:, :, o + f0:o + n2].to(v)
+            mv[:, :, t - n2 + f0:] = 0
             # the bridge's frame bl - hold_out is the right shot's frame `lead`; the held sound starts at the first
             # whole latent from there, cut from the right shot's sound at that same moment
             b0 = math.ceil(FRAME_RESCALE * (bl - hold_out) - 1e-6)
@@ -3717,7 +3730,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             cond = guided(i, cond, latent["samples"])   # its own pins, on the frames it draws itself
             if masked:
                 start, mask = based(i, latent["samples"])
-                start, mask = sounded(i, *held(start, a["lo"], a["rlen"], b["lo"], bl, b["lead"], hd, mask, ends))
+                start, mask = sounded(i, *held(start, a["lo"], a["rlen"], b["lo"], bl, b["lead"], hd, mask, ends, bare(b["i"])))
                 lo = sample(cond, start, R(i)["sigmas"], s_lo, mask)
             else:
                 at = latent["samples"].unbind()[1].shape[-1]
@@ -3740,7 +3753,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 big = upscale(lo)
                 cond = guided(i, cond, big)
                 if masked:
-                    big, mask = sounded(i, *held(big, a["hi"], a["rlen"], b["hi"], bl, b["lead"], hd, based(i, big, True)[1], ends))
+                    big, mask = sounded(i, *held(big, a["hi"], a["rlen"], b["hi"], bl, b["lead"], hd, based(i, big, True)[1], ends, bare(b["i"])))
                     hi = sample(cond, big, R(i)["up"], s_hi, mask)
                 else:
                     at = latent["samples"].unbind()[1].shape[-1]
@@ -3784,6 +3797,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         lead = r.get("lead", 0)
         if lead:
             imgs, wf = imgs[lead:], wf[..., round(lead / FPS * sr):]
+        elif r.get("i") is not None and pieces[r["i"]]["kind"] == "shot" and imgs.shape[0] > 1 and bare(r["i"]):
+            imgs[0] = imgs[1]
         if r.get("i") is not None and pieces[r["i"]].get("draft") and r["hi"] is None and upscaler:
             imgs = to_film_size(imgs, r["lo"])
         if r.get("i") is not None:
@@ -4086,7 +4101,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                             "keystone": bool(p.get("key"))},
                                    "pins": [{"frame": g["frame"], "sound": ("ref_audio", "ref_audio_2")[g["aud"]]} if "aud" in g else
                                             {"frame": g["frame"], "sound": f"audio {g['laud']}"} if "laud" in g else
-                                            {"frame": g["frame"], "picture": g["slot"]} if not g.get("clip") else
+                                            {"frame": g["frame"], "picture": g["slot"], **({"start": True} if g.get("start") else {})} if not g.get("clip") else
                                             {"frame": g["frame"], "source": list(g["clip"])} for g in p["fpins"]]}
                                   for i, p in enumerate(pieces)]})
     return frames_out, final_audio, plan
