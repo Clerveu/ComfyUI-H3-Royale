@@ -108,7 +108,7 @@ For finding your way (no engine meaning)
 ## 6. Engine facts that shape the page (confirmed by the audit, 12-14)
 - **Two ways in.** The storyboard box is read as text (`>` and `~` lines, `storyboard.build`) or, when it starts with `[` or `{`, as a list of pieces (`rolling_timeline.parse_timeline`). Both end as the same list of pieces; they do not offer the same things (7.9).
 - **Where a piece sits decides what it is.** A piece's seed goes by how many shots come before it. Its stretch of the long reference video, of a copied or rolled sound, of the control video and of an edit goes by its start frame. So a clip that is inserted, removed or moved changes every piece after it unless each piece carries its own seed (7.11, finding 1).
-- **Shot 1 is special.** It has no head handle, the still is cut from it, the keystone is its first frame, and "continue" pins onto it. A change to shot 1 re-renders every piece that uses the still or the keystone.
+- **Shot 1 is special.** It has no head handle unless it is locked onto a place's picture, the still is cut from it, the keystone is its first frame, and "continue" pins onto it. A change to shot 1 re-renders every piece that uses the still or the keystone.
 - **Nothing is made from a bridge.** A bridge is drawn after its two shots, from their latents. A change to one shot re-renders that shot and the bridges touching it.
 - **A model per piece** is already built when a structure lock is on (a patched copy with that piece's stretch of the control video). Sampling (steps, sampler, shifts) and the cache's shared part are worked out once per take.
 - **Free after the render:** sound on or off, volume, a mixed sound and its levels, bridge colour match, frame labels, an edit's paste. None of them is in a piece's cache name, so changing one re-renders nothing.
@@ -132,7 +132,7 @@ Each item: what it is; **scope** (moment, piece, stretch = carried from piece to
 - **No pieces typed.** `shots` on the node: that many shots with a bridge between each pair. `shots = 0` with a long reference video (or an edit's source): as many as fill it, the last cut to fit. Scope: take. Set: node. Gap: text route only. `sb.fill_shots`, `tl.fill_of`
 - **Seed.** Shot N: seed + N-1; bridge N: seed + 50000 + shots before it - 1; the upscale stage +100000; an arm's take k: +1000 x k. `seed 5001` on a line is that exact seed. `take 2` is the piece's seed + 7919. `same_seed`: every piece on the take's seed. Scope: piece (`seed`, `take`), take (`same_seed`). Set: text, data `seed` (no `take`), node, arm. `tl.seeds`, `sb.TAKE_STEP`
 - **Solo.** Render only this piece (a bridge brings its two shots); it keeps its place in the whole take. Scope: one piece per take. Set: text only. Gap: finding 3. `tl.run_timeline`
-- **Head handle.** Every shot after the first renders 17 hidden frames first. Scope: take. Set: node, arm. The engine takes any multiple of 17. `runup`
+- **Head handle.** Every shot after the first renders 17 hidden frames first, and shot 1 too when it is locked onto a place's picture. Their sound is held silent (12-25), or a line gets started in them and cut off. Scope: take. Set: node, arm. The engine takes any multiple of 17. `runup`
 
 ### 7.3 Joins
 - **Hold.** How many frames a bridge shares with each neighbour: 5, or 22 (which also re-makes the last 17 of the shot before). `overlap 5 22` differs per side. Scope: bridge; default per take (`bridge_hold`). Set: text, data `hold` [in, re-made, out], node, arm. The engine takes 5, 22, 39 ... and any multiple of 17 re-made; text and node offer 5 and 22. With: a pin on frames a bridge re-makes is refused. `tl.set_holds`, `tl.layout`
@@ -388,7 +388,7 @@ She walks to the end of the pier.
 She climbs out of the water.
 ```
 1. **Names, not numbers.** Plain numbers still work for anything without a card.
-2. **A card bundles.** A person: pictures, description, what to keep, optionally a voice. A song: its sound and who sings it. **A place has two sources and two ways of being used** (the owner): a picture the user provides or one H3 draws; and either that exact framing, or an environment H3 composes shots inside, depending on how the shot is described. The way of using it has a default on the card and can be said on a shot. Which mechanics and wording each of the four gets is settled with the owner at the screen step (section 9's parked question).
+2. **A card bundles.** A person: pictures, description, what to keep, optionally a voice. A song: its sound and who sings it. **A place has two sources and two ways of being used** (the owner): a picture the user provides or one H3 draws; and either that exact framing, or an environment H3 composes shots inside, depending on how the shot is described. The way of using it has a default on the card and can be said on a shot. Exact framing was settled with the owner on 12-25: its first picture alone, cut about its middle to the film's shape, locked into the hidden start of every shot under its bar (shot 1 gets a hidden start for it); H3's first-frame lines on those shots and its composition-anchor lines on the bridges between them; "A static, locked-off view of" opening the words. The words themselves are never read to decide any of it.
 3. **Variants.** `zara.soaked` takes zara's place while it is on.
 4. **Looks.** Named words, on over a stretch and off again.
 5. **Carrying.** What is on stays on until a line takes it off.
@@ -515,8 +515,8 @@ Things the page will need that are not being worked on now. Added to as they com
                             12-18 (below, "Stage 4, the engine half, as built"); next: 4's page-only items
 3  what adds words          an offscreen voice (done 12-17: someone with no bar who speaks a line is heard as a narrator);
                             places H3 draws (done 12-18: Draw four on a place card, one clicked becomes its picture;
-                            a place's bar is somewhere to stage shots in, or that exact framing: its picture on each shot's
-                            first frame, the card saying which by default); pins as markers on a shot (done 12-17: marks dragged along the shot, set from
+                            a place's bar is somewhere to stage shots in, or that exact framing: its picture locked at each shot's
+                            hidden start, the card saying which by default; how it is held, and what it is for: TUTORIAL.md section 7); pins as markers on a shot (done 12-17: marks dragged along the shot, set from
                             its panel, a file dropped on it, or a frame of another take; on a bridge too, anywhere on it)
 4  everything else          engine work that changes the picture, not the words: a LoRA on a card, one shot's own settings,
                             a structure guide on some shots, a swap with a drawn mask, carrying on from a video past shot 1,
