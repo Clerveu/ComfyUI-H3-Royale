@@ -2544,6 +2544,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     _T[0] = 0.0
     _mark("start")
 
+    def bare(i):
+        """A shot with no head handle that starts on a pinned picture (pin ... start): its frame 0 is that picture, so it
+        is not shown (decode puts its second frame there) and a bridge that arrives on it draws that frame itself."""
+        return not pieces[i].get("lead") and any(g.get("start") for g in pieces[i].get("fpins") or ())
+
     # Run-up. H3 doesn't always start a clip in motion: the first few frames of a shot can hesitate (a held
     # frame at 0->1, sometimes again at 5->6), which nobody sees at the head of a standalone clip but which
     # is exactly what a bridge is asked to arrive on. With a run-up, each shot after the first renders that
@@ -3567,11 +3572,6 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                 spatial_split_param=s_par.execute(512, 512, 0.25, 0.50, 256, 1.0).args[0])
         timing["secs"] = None
         return out.args[0]["samples"].to(comfy.model_management.intermediate_device())
-
-    def bare(i):
-        """A shot with no head handle that starts on a pinned picture (pin ... start): its frame 0 is that picture, so it
-        is not shown (decode puts its second frame there) and a bridge that arrives on it draws that frame itself."""
-        return not pieces[i].get("lead") and any(g.get("start") for g in pieces[i].get("fpins") or ())
 
     def held(samples, a_lat, a_len, b_lat, bl, lead=0, hd=(PIN, 0), mask=None, ends=(True, True), own0=False):
         """mask pins: the left shot's last 5 frames and the right shot's first 5 written straight into the
