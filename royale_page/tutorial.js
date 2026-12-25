@@ -1,4 +1,4 @@
-// The storyboard page's tutorial: someone who has never seen the page makes a small film with their own hands, a line at
+// The storyboard page's tutorials: someone who has never seen the page makes a small film with their own hands, a line at
 // a time. Who it is for, why, and its steps: spec/TUTORIAL.md.
 // It points, shows and waits. It never changes the film: whatever is in it, the person put there, the way the page always has it
 // done: + New, the computer's own file window, typing. Nothing here is a way of doing things that is gone afterwards. Where they are is worked out from the film each time the screen is drawn, so any way of doing a step counts,
@@ -6,7 +6,16 @@
 // with the person's settings beside the film's scroll and marker (sb.js viewOf), never in the film.
 window.H3Tutorial = (page) => {
   "use strict";
-  const { $, el, lay } = page, STEPS = 6;
+  const { $, el, lay } = page;
+  // each stands on its own (the owner): what it is offered as, its window, how many parts it has
+  const TUTS = {
+    first: { offer: "Make your first shot", what: "Someone, somewhere, saying something", title: "Your first shot", steps: 6,
+      learn: ["What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"],
+      end: ["You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", ["good"], " further down the line."] },
+    take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 7,
+      learn: ["How to keep the background still from one shot to the next", "What a bridge is, and how it gets from one shot into another", "What to write in a bridge, and how long to make it"],
+      end: ["You'll finish with two shots and a bridge that play as one take, longer than any single shot can be."] },
+  };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
   // ---- two pictures for someone with none to hand: saved to their computer, to be picked there like any other
@@ -51,12 +60,13 @@ window.H3Tutorial = (page) => {
   const mark = () => { const P = page.P(); return (P && page.viewOf(P.id).tutorial) || null; };
   const keep = (patch) => page.keepView(page.P().id, { tutorial: Object.assign({}, mark(), patch) }, true);
   const on = () => { const m = mark(); return !!m && !m.over; };
-  async function start() {   // an empty film: the one that is open, if nothing is in it yet
+  const which = () => { const m = mark(); return (m && TUTS[m.which] && m.which) || "first"; };
+  async function start(id) {   // an empty film: the one that is open, if nothing is in it yet
     const P = page.P();
     if (!P || P.cards.length || P.shots.length || P.about || P.scene || P.name !== "Untitled film") await page.newProject("last");
     delete page.P().flowHold;   // their setting for how bridges join isn't for this film
     if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
-    keep({ read: [], over: false });
+    keep({ which: TUTS[id] ? id : "first", read: [], over: false });
     page.save();
   }
 
@@ -70,7 +80,7 @@ window.H3Tutorial = (page) => {
   const nameOf = (c) => b(c.kind === "person" ? cap(c.name) : c.name, c.kind);
   const typing = (at) => { const n = at(); return !!n && (n === document.activeElement || n.contains(document.activeElement)); };
   function here() {
-    const P = page.P(), read = mark().read || [], sel = page.sel(), menu = $("#newmenu"), of = (kind) => P.cards.filter((c) => c.kind === kind && !c.of);
+    const take = which() === "take", P = page.P(), read = mark().read || [], sel = page.sel(), menu = $("#newmenu"), of = (kind) => P.cards.filter((c) => c.kind === kind && !c.of);
     const barsOn = (sh) => page.onAtRef("s:" + sh.id).uses.map((u) => ({ u, c: P.cards.find((c) => c.id === u.card) })).filter((x) => x.c);
     const on = (sh, kind) => barsOn(sh).find((x) => x.c.kind === kind), used = (c) => P.uses.some((u) => u.card === c.id);
     const best = (kind) => of(kind).find(used) || of(kind).find((c) => (c.pics || []).length) || of(kind)[0];
@@ -83,7 +93,7 @@ window.H3Tutorial = (page) => {
       const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
       if (!c && menu) return { n, id: kind + "kind", act: item, say: one ? ["These are all the kinds of card you can make. For a person or an animal, press ", b("Character"), "."] : ["This time, press ", b("Place"), "."] };
       if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, b("+ New"), "."] };
-      const name = () => $("#insp input[data-k=name]"), its = sel.type === "card" && sel.ids[0] === c.id, unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || typing(() => $("#insp textarea[data-k=is]")));
+      const name = () => $("#insp input[data-k=name]"), its = sel.type === "card" && sel.ids[0] === c.id, unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || take || typing(() => $("#insp textarea[data-k=is]")));
       const unsaid = one && !c.pron && !c.narrator && !read.includes("pron");   // "she" until they say: always asked, or "She stops talking." is written about a man
       if (!unnamed && !unseen && !unsaid && !(its && typing(name))) return null;
       if (!its) return { n, in: ["bin"], id: kind + "open", act: card(c), show: () => click(card(c)), say: ["Click ", nameOf(c), "'s card to open it."] };
@@ -97,10 +107,11 @@ window.H3Tutorial = (page) => {
       const row = () => { const p = $("#insp select[data-k=pron]"); return p && p.closest(".pr"); };
       return { n, in: ["insp"], id: "pron", act: row, next: "pron", show: () => click(() => $("#insp select[data-k=pron]")), say: ["Set ", b("Referred to as"), " to she, he or they. If it's wrong, their dialogue can come out strange."] };
     };
-    const a = make(1, "person", star, P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
+    const a = make(1, "person", star, take ? ["First, someone to be in it. Press "] : P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
     if (a) return a;
-    const z = make(2, "place", place, ["Places get a card too, so your shots can be set there. Press "]);
+    const z = make(2, "place", place, take ? ["Now the place they're in. Press "] : ["Places get a card too, so your shots can be set there. Press "]);
     if (z) return z;
+    if (take) return long(P, read, sel, star, place, on);
 
     if (!P.shots.length) { const at = () => $("#add"); return { n: 3, in: ["tl"], id: "shot", say: ["To add your first shot, press the ", b("+ shot"), " button to start your storyboard."], act: at, show: () => click(at) }; }
 
@@ -128,6 +139,62 @@ window.H3Tutorial = (page) => {
       say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render"), " to try again."] : ["Your shot has everything it needs. Press ", b("Render"), " to make it."] };
     if (!played) return { n: 6, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: ["That's your first shot! Press play to watch it."] };
     return { n: 6, id: "seen", done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
+  }
+  // One long take: shot, bridge, shot. The background is held by the place's exact framing, and the bridge is met where + shot
+  // puts it. The three prompts are the owner's to the letter, with their names in them
+  const secs = (f) => (f / 24).toFixed(1);
+  function long(P, read, sel, star, place, on) {
+    const N = cap(star.name), at = place.name, says = { he: "He says", they: "They say" }[star.pron] || "She says", [one, two] = P.shots, br = one && one.join, brAt = () => $(`#track .blk[data-ref="j:${br.id}"]`), plus = () => $("#add");
+    const words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea"), quiet = Date.now() - lastKey > 2500;
+    const spoken = (b_, ref) => page.quotes(b_, page.onAtRef(ref)).some((q) => q.speech);
+    if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
+      const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
+      if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Click ", nameOf(place), "'s card to open it."] };
+      return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
+        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". Every shot here then starts from exactly this picture, so the background holds still. It matters: if two shots show different views, there's no way to move from one to the other, and you get a cut."] };
+    }
+    // words typed into a shot or the bridge, with something said in them: their own or the owner's
+    const write = (n, b_, ref, key, eg, say) => {
+      const talks = spoken(b_, ref), typed = !!(b_.text || "").trim(), done = Date.now() - lastKey > 1200;
+      if (read.includes(key) && talks) return null;
+      return { n, in: ["insp", "tl"], id: key + talks, eg, say: typed && !talks && quiet ? ["Now give them something to say, in quotes after \"says\". Try this:"] : say,
+        act: talks && done ? () => $("#tut .next") : words, next: talks ? key : null, show: talks || (typed && !quiet) ? null : () => type(box, eg) };
+    };
+    const shot = (n, s, key, eg, say) => {
+      const ref = "s:" + s.id, w = write(n, s, ref, key, eg, say);
+      if (w) return sel.type === "shot" && sel.ids[0] === ref ? w : { n, in: ["tl"], id: "open:" + s.id, say: ["Click the shot to open it."], act: block(s), show: () => click(block(s)) };
+      const off = [star, place].find((c) => !on(s, c.kind));
+      return off ? { n, in: ["bin", "tl"], id: key + "off" + off.id, act: card(off), goal: block(s), show: () => pull(card(off), block(s)), say: [nameOf(off), " isn't in this shot yet. Drag the card onto it, or type the name in the prompt."] } : null;
+    };
+    if (!one) return { n: 4, in: ["tl"], id: "shot", act: plus, show: () => click(plus), say: ["Now your first shot. Press ", b("+ shot"), "."] };
+    const a = shot(4, one, "one", `${N} walks onscreen in ${at} and stops to the right of the screen. ${says} "Bridges automatically start on the last frame from their lead in shot."`,
+      ["This is where the take starts. Wherever they are when this shot ends is where the next part picks them up. Try this:"]);
+    if (a) return a;
+    if (!two) return { n: 5, in: ["tl"], id: "second", act: plus, show: () => click(plus), say: ["Press ", b("+ shot"), " again. The same cards come along, and a grey block appears between your two shots. We'll do that one last."] };
+    const z = shot(5, two, "two", `${N} stands to the left in ${at}, looks at the camera and says "As long as H-3 can draw from shot 1 to 2, it should be smooth."`,
+      ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts. (H3 is the model that draws your film.) Try this:"]);
+    if (z) return z;
+    const open = sel.type === "join" && sel.ids[0] === "j:" + br.id;
+    if (br.kind !== "flow") {
+      const back = () => (open ? [...document.querySelectorAll("#insp .jseg button")].find((x) => x.textContent === "Bridge") : brAt());
+      return { n: 6, in: ["insp", "tl"], id: "uncut" + open, act: back, show: () => click(back), say: open ? ["This is a cut now. Press ", b("Bridge"), "."] : ["There's a cut between your shots now. Click it."] };
+    }
+    if (!(read.includes("bridge") && spoken(br, "j:" + br.id) && read.includes("across")) && !open) return { n: 6, in: ["insp", "tl"], id: "openbridge", act: brAt, show: () => click(brAt), say: ["The grey block between your shots is a ", b("bridge"), ". Click it."] };
+    if (!read.includes("bridge")) return { n: 6, in: ["insp", "tl"], id: "bridge", look: brAt, call: "This is a bridge", next: "bridge",
+      say: ["A bridge is a piece of film of its own, made after both shots. The end of shot 1 and the start of shot 2 are forced into its two ends, so all that's left to draw is the movement from one to the other. It fills itself in."] };
+    const sides = /\bright\b/i.test(one.text) && /\bleft\b/i.test(two.text);
+    const x = write(6, br, "j:" + br.id, "across", `${N} stands in ${at} and says "Their last frame is forced to the start of your next shot, blending between them."`,
+      [sides ? "Say what happens on the way. Shot 1 ends with them on the right and shot 2 starts with them on the left, so you don't have to describe the walk between: there's only one way to get there. Try this:" : "Say what happens on the way from the end of shot 1 to the start of shot 2. Try this:"]);
+    if (x) return x;
+    const all = one.len + br.len + two.len, edge = () => { const n = brAt(); return n && n.querySelector(".edge"); };
+    if (all <= 362) return { n: 6, in: ["tl"], id: "longer", act: edge, show: () => stretch(edge, brAt, (131 - br.len) / 24 * (P.zoom || 40)), live: () => `The take is ${secs(page.P().shots.slice(0, 2).reduce((f, s, k) => f + s.len + (k ? 0 : s.join.len), 0))} seconds so far.`,
+      say: ["A bridge needs time for what happens in it, or it gets rushed. Drag its right edge out to about 5.5 seconds. That also takes you past 15 seconds, the longest a single shot can be."] };
+    const refs = ["s:" + one.id, "j:" + br.id, "s:" + two.id], go_ = () => $("#bAll"), bad = tried && $("#status").classList.contains("bad");
+    if (page.busy()) return { n: 7, id: "busy", say: ["Your take is rendering: both shots first, then the bridge between them."], live: () => $("#status").textContent };
+    if (refs.some((r) => page.stateOf(r) !== "ok")) return { n: 7, id: "render" + bad, act: go_, show: () => click(go_), live: bad ? () => $("#status").textContent : null,
+      say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render"), " to try again."] : ["That's everything. Press ", b("Render"), " to make it. Both shots are made first, then the bridge from the finished ends of them."] };
+    if (!played) return { n: 7, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's one take, ${secs(all)} seconds long, with no cut in it. Press play to watch it.`] };
+    return { n: 7, id: "seen", done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it: there has to be a way from the end of one to the start of the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
   }
   // what a step needs is behind the library: back from there first
   function now() {
@@ -161,12 +228,12 @@ window.H3Tutorial = (page) => {
   function close() { stop(); const h = $("#tuthello"); if (h) h.remove(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut"); }
   // what it is for, in a window before the first line (the owner's words)
   function hello() {
-    const go_ = el("button", { class: "go", text: "Let's make one", onclick: () => keep({ read: [...(mark().read || []), "hello"] }) });
+    const T = TUTS[which()], go_ = el("button", { class: "go", text: "Let's make one", onclick: () => keep({ read: [...(mark().read || []), "hello"] }) });
     document.body.append(el("div", { id: "tuthello" }, el("div", { class: "dlg" },
-      el("div", { class: "dhead" }, el("h2", { text: "Your first shot" }), el("button", { class: "x", text: "✕", title: "End the tutorial", onclick: () => keep({ over: true }) })),
+      el("div", { class: "dhead" }, el("h2", { text: T.title }), el("button", { class: "x", text: "✕", title: "End the tutorial", onclick: () => keep({ over: true }) })),
       el("p", { text: "In this tutorial you'll learn:" }),
-      el("ul", {}, ...["What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"].map((t) => el("li", { text: t }))),
-      el("p", {}, "You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", el("i", { text: "good" }), " further down the line."),
+      el("ul", {}, ...T.learn.map((t) => el("li", { text: t }))),
+      el("p", {}, ...T.end.map((t) => (typeof t === "string" ? t : el("i", { text: t[0] })))),
       el("div", { class: "dfoot" }, el("span", { class: "grow" }), go_))));
     go_.focus();
   }
@@ -180,7 +247,7 @@ window.H3Tutorial = (page) => {
       s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else keep({ read: [...(mark().read || []), s.next] }); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
       s.done ? el("button", { class: "go", text: "Done", onclick: () => keep({ over: true }) }) : null,
-      el("span", { class: "grow" }), el("span", { class: "dots" }, ...Array.from({ length: STEPS }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
+      el("span", { class: "grow" }), el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
       el("button", { class: "x", text: "✕", title: "End the tutorial", onclick: () => keep({ over: true }) })].filter(Boolean));
   }
   function rings(s) {   // on what they are on now: everything moves as the film grows
@@ -250,6 +317,13 @@ window.H3Tutorial = (page) => {
     await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160);
     await move(g, [{ opacity: 0.95 }, { opacity: 0 }], 450);
   }
+  async function stretch(find, whole, px) {   // an edge pulled out, on an outline of what it belongs to
+    const n = find(), w = whole(); if (!n || !w) return;
+    const q = w.getBoundingClientRect(); await go(mid(n), 750); await move(running.hand, [{ scale: 1 }, { scale: 0.72 }], 160);
+    const g = put(el("i", { class: "hit", style: `left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px` })); fx.append(running.hand);
+    await Promise.all([go({ x: running.x + px, y: running.y }, 1300), move(g, [{ width: q.width + "px" }, { width: q.width + px + "px" }], 1300)]);
+    await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160); await move(g, [{ opacity: 1 }, { opacity: 0 }], 450);
+  }
   async function type(find, text) {
     const n = find(); if (!n) return;
     const q = n.getBoundingClientRect(); await go({ x: q.left + 40, y: q.top + 24 }, 750); await tap();
@@ -260,5 +334,5 @@ window.H3Tutorial = (page) => {
   for (const t of ["pointerdown", "keydown"]) window.addEventListener(t, (e) => { if (running && !(e.target.closest && e.target.closest("#tut .how"))) stop(); }, true);
 
   tick();
-  return { on, start };
+  return { on, start, list: Object.entries(TUTS).map(([id, t]) => ({ id, offer: t.offer, what: t.what })) };
 };

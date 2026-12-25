@@ -147,7 +147,7 @@
   // after (armOut): those are the shots' own frames, made from their words, and they are on the shots' blocks. What the
   // flow draws itself is its block: the end of the shot before drawn again (redraw), then its own frames. So a shot before
   // a flow renders its length and the redraw; a flow renders its length and both holds.
-  const newJoin = () => { const h = (P && P.flowHold) || 5, d = h === 22 ? 17 : 0, j = { id: uid(), kind: "flow", text: "", seed: newSeed(), hin: h, hout: h, drop: d, ends: "both", len: 63 + d }; j.frames = nearestLen(h + j.len + h); return j; };   // P.flowHold: the film's own 5 or 22
+  const newJoin = () => { const j = { id: uid(), kind: "flow", text: "", seed: newSeed(), ends: "both", ...holdPatch((P && P.flowHold) || 0) }; j.len = 63 + j.drop; j.frames = nearestLen(j.hin + j.len + j.hout); return j; };   // P.flowHold: the film's own way, 5 or 22 (HOLDS)
   const KEYF = () => !!P && P.settings.bridge_method === "keyframe";   // keyframe flows hold 5 of each shot and redraw nothing
   const armIn = (j) => (j.ends === "end" ? 0 : KEYF() ? 5 : +j.hin);
   const redraw = (j) => (j.ends === "end" || KEYF() ? 0 : +j.drop || 0);
@@ -176,7 +176,15 @@
   const edited = (b) => !isFlow(b) && (cutA(b) || cutB(b) || spd(b) !== 1 || !!b.rev || frz(b)[0] || frz(b)[1]);   // needs a cut on both sides
   const gainOf = (b) => (b.mute ? 0 : Math.pow(10, (+b.vol || 0) / 20));
   const blockLen = (ref) => { const b = blockOf(ref); return !b ? 0 : !isFlow(b) ? rawOn(b) : b.kind === "flow" ? rawOn(b) : 0; };   // as rendered
+  // a smooth join (auto) overlaps 22 frames of each shot: 5 of one too short to give 22 to every flow on it, and 5 of both
+  // where 22 would make the flow longer than H3 goes. Worked out again with every change, until amounts are set by hand
+  function autoHolds() {
+    const roomy = (s) => { const nx = P.shots[P.shots.indexOf(s) + 1], n = (flowBefore(s) ? 1 : 0) + (flowAfter(s) ? 1 : 0); return s.len - disOf(s) - (nx && !flowAfter(s) ? disOf(nx) : 0) >= 22 * n; };
+    P.shots.forEach((s, i) => { const j = s.join; if (!j || j.kind !== "flow" || !j.auto) return;
+      j.hin = roomy(s) ? 22 : 5; j.hout = roomy(P.shots[i + 1] || P.shots[0]) ? 22 : 5; if (j.hin + j.len + j.hout > GRID[GRID.length - 1]) j.hin = j.hout = 5; });
+  }
   function derive() {   // what H3 renders, from what is on screen
+    autoHolds();
     for (const s of P.shots) { s.frames = nearestLen(s.len + lead(s)); const j = s.join; if (j && j.kind === "flow") j.frames = nearestLen(armIn(j) + j.len + armOut(j)); }
   }
   const keyed = (sh) => P.shots.indexOf(sh) > 0 && (sh.keystone === "on" || (sh.keystone === "film" && !!P.settings.keystone));
@@ -224,8 +232,9 @@
   }
   const flows = () => P.shots.slice(0, -1).filter((s) => s.join.kind === "flow");
   const ENDS = [["both", "both shots"], ["start", "only the shot before (then a cut)"], ["end", "only the shot after (a cut in)"]];
-  const HOLDS = [[5, "Quick join (overlaps 5)"], [22, "Carry a movement through (overlaps 22, tail handle 17)"]];
-  const holdPatch = (h) => ({ hin: h, hout: h, drop: h === 22 ? 17 : 0 });
+  const HOLDS = [[0, "Smooth join (overlaps 22)"], [5, "Quick join (overlaps 5)"], [22, "Carry a movement through (overlaps 22, tail handle 17)"]];
+  const holdPatch = (h) => ({ hin: h || 22, hout: h || 22, drop: h === 22 ? 17 : 0, auto: h ? null : true });
+  const holdIs = (j, h) => { const x = holdPatch(h); return j.auto ? !h : (j.hin ?? 5) === x.hin && (j.hout ?? 5) === x.hout && (+j.drop || 0) === x.drop; };
   // ---- pictures locked on frames (pins): {id, file, where}. On a shot: "first" | "last" | a frame of it on screen. On a
   // flow: a frame it draws, from its first (the text counts the same way)
   const pinCount = (b) => rawOn(b);   // on its rendered frames: what is done to them after rendering doesn't move a picture
@@ -2303,10 +2312,10 @@
           g.onpointermove = (m) => {
             const steps = Math.round((toLeft ? x0 - m.clientX : m.clientX - x0) / Math.max(0.5, sc.per) / 17);
             let c = Math.max(lo, v0 + 17 * steps);
-            while (c !== v0 && !fits(() => { j[key] = c; })) c += c > v0 ? -17 : 17;
+            while (c !== v0 && !fits(() => { j[key] = c; j.auto = null; })) c += c > v0 ? -17 : 17;
             v = c; if (key === "drop") put(c); else { j[key] = c; put(); j[key] = v0; } say(words[key](c));
           };
-          g.onpointerup = () => { g.onpointermove = g.onpointerup = null; lit(false); say(""); if (v !== v0) edit(() => { j[key] = v; }); else put(); };
+          g.onpointerup = () => { g.onpointermove = g.onpointerup = null; lit(false); say(""); if (v !== v0) edit(() => { j[key] = v; j.auto = null; }); else put(); };
         };
       };
       if (tabs.hin) drag(tabs.hin, "hin", sa, true);
@@ -2494,10 +2503,10 @@
     for (const [pid, v] of Object.entries(b.parts || {})) { put(`${partName(pid)}: ${v ? "changed" : "left out"} here`, () => { delete b.parts[pid]; }); out[out.length - 1].words = true; }
     if (b.prompt != null) { put("its own prompt, sent as written", () => { b.prompt = null; }); out[out.length - 1].words = true; }
     if (b.kind === "flow" && !KEYF() && !basic()) {   // holds and carry-through: full only
-      const h = holdPatch(P.flowHold || 5), n = P.shots.findIndex((x) => x.join === b) + 1, next = n === P.shots.length ? 1 : n + 1;
+      const h = holdPatch(P.flowHold || 0), n = P.shots.findIndex((x) => x.join === b) + 1, next = n === P.shots.length ? 1 : n + 1;
       if ((b.ends || "both") !== "both") put(b.ends === "start" ? "overlaps only the shot before" : "overlaps only the shot after", () => { b.ends = "both"; });
       const hin = b.hin ?? 5, hout = b.hout ?? 5, drop = +b.drop || 0;
-      if (hin !== h.hin || hout !== h.hout || drop !== h.drop)
+      if (!holdIs(b, P.flowHold || 0))
         put([hin !== h.hin ? `overlaps ${hin} of shot ${n}` : "", hout !== h.hout ? `overlaps ${hout} of shot ${next}` : "", drop !== h.drop ? `tail handle ${drop}` : ""].filter(Boolean).join(", "), () => { Object.assign(b, h); });
     }
     return out;
@@ -3340,7 +3349,7 @@
       onclick: () => edit(() => {
         P.picks[ref] = t.id; const b = blockOf(ref); if (!t.snap) return;
         const { on, skip, v, trim, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit (what is done after rendering stays)
-        const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
+        const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, auto: null, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
         if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
       }) })));
@@ -3589,8 +3598,8 @@
         if (isShot) after.push(...editsRow(b));
         box.append(sec("blk:after", "After rendering", after, { open: true, tip: "Done to the take once it is rendered: none of it renders again. Fades: drag a shot's top corners on the timeline. Holding a frame: its bottom corners. A dissolve: drag a cut sideways." }));
       }
-      if (!isShot && !KEYF() && !basic()) {   // the two ways a flow joins its shots; another mix of amounts is set in its own settings (full only)
-        const cur = HOLDS.find(([h]) => { const x = holdPatch(h); return (b.hin ?? 5) === x.hin && (b.hout ?? 5) === x.hout && (+b.drop || 0) === x.drop; });
+      if (!isShot && !KEYF() && !basic()) {   // the ways a flow joins its shots; another mix of amounts is set in its own settings (full only)
+        const cur = HOLDS.find(([h]) => holdIs(b, h));
         const cut = (t) => { const i = t.indexOf(" ("); return i < 0 ? [t, null] : [t.slice(0, i), t.slice(i + 2).replace(/\)$/, "")]; };
         box.append(prow("Joins as", [el("div", { class: "seg" }, ...HOLDS.map(([h, t]) => el("button", { class: cur && cur[0] === h ? "on" : "", text: cut(t)[0], title: cut(t)[1],
           disabled: !fits(() => { Object.assign(b, holdPatch(h)); }), onclick: () => edit(() => { Object.assign(b, holdPatch(h)); }) }))),
@@ -3615,9 +3624,9 @@
       if (!isShot && !basic()) {
         // the same three amounts the flow's grips set, in H3's steps of 17 frames
         const amount = (key, label, tip) => {
-          const v = +b[key] || 0, lo = key === "drop" ? 0 : 5, can = (d) => v + 17 * d >= lo && fits(() => { b[key] = v + 17 * d; });
-          return prow(label, el("div", { class: "len" }, el("button", { text: "−", disabled: !can(-1), onclick: () => edit(() => { b[key] = v - 17; }) }),
-            el("span", { text: `${v} frames` }), el("button", { text: "+", disabled: !can(1), onclick: () => edit(() => { b[key] = v + 17; }) })), { tip });
+          const v = +b[key] || 0, lo = key === "drop" ? 0 : 5, can = (d) => v + 17 * d >= lo && fits(() => { b[key] = v + 17 * d; b.auto = null; });
+          return prow(label, el("div", { class: "len" }, el("button", { text: "−", disabled: !can(-1), onclick: () => edit(() => { b[key] = v - 17; b.auto = null; }) }),
+            el("span", { text: `${v} frames` }), el("button", { text: "+", disabled: !can(1), onclick: () => edit(() => { b[key] = v + 17; b.auto = null; }) })), { tip });
         };
         const ends = el("select", {}, ...ENDS.map(([v, t]) => el("option", { value: v, text: t, disabled: v !== b.ends && !fits(() => { b.ends = v; }) })));
         ends.value = b.ends; ends.onchange = () => edit(() => { b.ends = ends.value; });
@@ -3848,7 +3857,7 @@
   }
   // Compare: the block rendered once per combination of the values of one or more of its settings, as one run of the
   // block alone. Each setting is written as a slot of the run, an arm per combination; the first one is the baseline's
-  const snapOf = (b) => ({ v: 2, seed: b.seed, frames: b.frames, len: b.len, on: rawOn(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends } : { keystone: b.keystone }),
+  const snapOf = (b) => ({ v: 2, seed: b.seed, frames: b.frames, len: b.len, on: rawOn(b), skip: b.kind ? armIn(b) : 0, text: b.text, ...(b.kind ? { hin: b.hin, hout: b.hout, drop: b.drop, ends: b.ends, ...(b.auto ? { auto: true } : {}) } : { keystone: b.keystone }),
                             own: b.own ? JSON.parse(JSON.stringify(b.own)) : null, pins: (b.pins || []).map((p) => ({ ...p })) });
   const MARK = "\u0001";   // where the compared words sit while the block is written out
   const BAD_VAL = /[;|{}\n]/;
@@ -3881,8 +3890,8 @@
       apply: (bb, v) => { bb.keystone = v; }, slot: (c, t) => { c.keystone = t; }, set: (st, v) => { st.keystone = v; } });
     if (!isShot && !KEYF()) {
       const holdOf = (key, label) => {
-        const opts = [5, 22, 39, 56, 73].filter((v) => v === +b[key] || fits(() => { b[key] = v; }));
-        return opts.length > 1 ? { id: key, label, type: "pick", opts: opts.map(String), cur: String(b[key]), frames: true, apply: (bb, v) => { bb[key] = +v; }, slot: (c, t) => { c[key] = t; }, set: () => {} } : null;
+        const opts = [5, 22, 39, 56, 73].filter((v) => v === +b[key] || fits(() => { b[key] = v; b.auto = null; }));
+        return opts.length > 1 ? { id: key, label, type: "pick", opts: opts.map(String), cur: String(b[key]), frames: true, apply: (bb, v) => { bb[key] = +v; bb.auto = null; }, slot: (c, t) => { c[key] = t; }, set: () => {} } : null;
       };
       if (b.ends !== "end") out.push(holdOf("hin", `how much of shot ${k + 1} it overlaps`));
       if (b.ends !== "start") out.push(holdOf("hout", `how much of shot ${k === P.shots.length - 1 ? 1 : k + 2} it overlaps`));
@@ -5616,7 +5625,7 @@ void main() {
   function shotsFor(frames, lineAt, o, exact, beatAt) {
     const r = SONG.fill({ frames, lines: lineAt, beats: beatAt || [], max: o.max, bridges: o.bridges, exact }), every = (o.every || "").trim();
     const shots = r.pieces.map((p) => { const s = Object.assign(newShot(), { len: p.shot, frames: p.shot, text: every });
-      Object.assign(s.join, holdPatch(5)); if (p.bridge) Object.assign(s.join, { kind: "flow", len: p.bridge - 10, frames: p.bridge, text: every }); else s.join.kind = "cut"; return s; });
+      Object.assign(s.join, holdPatch(P.flowHold || 0)); if (p.bridge) Object.assign(s.join, { kind: "flow", len: p.bridge - 10, frames: p.bridge, text: every }); else s.join.kind = "cut"; return s; });
     return { shots, used: r.used };
   }
   function autoFill(k0, k1, o) {   // P.shots[k0 .. k1] made again; at the film's end, on to the end of the song
@@ -6232,7 +6241,7 @@ void main() {
     const S = tn ? (await templates())[tn] || null : null;
     const from = S ? S.settings : start === "defaults" ? {} : await lastSettings();
     P = blank(Object.assign({}, def, JSON.parse(JSON.stringify(from || {}))));
-    if (+pref["sb.hold"] === 22) P.flowHold = 22;
+    if (+pref["sb.hold"]) P.flowHold = +pref["sb.hold"];
     P.language = String(pref["sb.language"] || "").trim() || "English";
     if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
     undo = []; redo = []; sel = { type: null, ids: [] }; job = null; roll = null;
@@ -6295,7 +6304,7 @@ void main() {
     }
     paint();
     dialog(dlgHead("Films"), rows,
-      dlgFoot([tutorial ? startTutorial("") : null, ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
+      dlgFoot([tutorial ? el("button", { text: "Tutorials", onclick: () => dialog(dlgHead("Tutorials"), ...tutorials()) }) : null, ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
         el("button", { text: "New music video", title: "A film with a song: pick the song and be taken through the rest", onclick: async () => { await newProject(); P.mv = true; P.name = "Untitled music video"; theSong(); save(); closeDialog(); draw(); songWizard(0); } }),
         el("button", { class: "go", text: "New film", onclick: async () => { await newProject(); closeDialog(); } })));
     rows.scrollTop = scroll || 0; rows.focus({ preventScroll: true });
@@ -6400,9 +6409,9 @@ void main() {
       return fld(lab, jsonBox(f), o);
     };
     const bridgesJoin = () => {   // the film's own: what a new flow holds, and a way to give it to the ones there are
-      const h = P.flowHold || 5, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
+      const h = P.flowHold || 0, x = el("select", {}, ...HOLDS.map(([v, t]) => el("option", { value: v, text: t }))); x.value = h;
       x.onchange = () => { snap(); P.flowHold = +x.value; changed(); redrawSettings(); };
-      const n = flows().length, off = flows().filter((s) => s.join.hin !== h || s.join.hout !== h || (+s.join.drop || 0) !== holdPatch(h).drop).length;
+      const n = flows().length, off = flows().filter((s) => !holdIs(s.join, h)).length;
       return prow("Bridges join", [x, el("button", { text: n && !off ? `All ${n} bridges have it` : `Set all ${n} bridges to it`, disabled: !off, onclick: () => { holdAll(flows().map((s) => s.join), holdPatch(h)); redrawSettings(); } })],
         { tier: 3, tip: "How a new bridge joins its shots. Every new bridge starts with this; each bridge can still have its own.", cls: "fs-wrap" });
     };
@@ -6568,11 +6577,11 @@ void main() {
     $("#bText").style.display = basic() ? "none" : ""; $("#aResults").style.display = basic() ? "none" : "";
   }
   function setTools(v) { lay.tools = v; keepLay(); H3P.keep("sb.tools", v); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
-  const startTutorial = (cls) => el("button", { class: "go " + cls, text: "Start the tutorial", onclick: () => { closeDialog(); tutorial.start(); } });
+  const tutorials = () => tutorial.list.map((t) => el("button", { class: "newhere", onclick: () => { closeDialog(); tutorial.start(t.id); } }, el("b", { text: t.offer }), el("span", { class: "dim", text: t.what })));
   function askTools() {
     const pick = (v) => { closeDialog(); setTools(v); };
     const opt = (v, name, what) => el("button", { onclick: () => pick(v) }, el("b", { text: name }), el("span", { class: "dim", text: what }));
-    dialog(...(tutorial ? [el("div", { class: "dhead" }, el("h2", { text: "New here?" })), startTutorial("newhere")] : []),
+    dialog(...(tutorial ? [el("div", { class: "dhead" }, el("h2", { text: "New here?" })), el("div", { class: "dim", style: "margin-bottom:10px", text: "Pick something to make, and be shown how as you make it." }), ...tutorials()] : []),
       el("div", { class: "dhead" }, el("h2", { text: tutorial ? "Or pick a toolset" : "Pick a toolset" })),
       el("div", { class: "toolpick" }, opt("basic", "Basic", "What every film needs"), opt("full", "Full", "Every control")));
   }
