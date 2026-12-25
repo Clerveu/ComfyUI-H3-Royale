@@ -27,7 +27,7 @@
   const RESERVED = new Set(["beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
                             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
                             "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise",
-                            "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour"]);
+                            "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour", "anchor"]);
   const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
   // not on the settings page: the page's own, and what every block says for itself (length, hold, seed)
   const HIDE = new Set([...OWN, "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed", "upscale_pass"]);
@@ -428,14 +428,14 @@
   const placePic = (c) => (c.pics || [])[0] || (c.of && (cardOf(c.of) || {}).pics || [])[0] || null;
   const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
   // the place a block keeps still: used for its exact framing, on a flow by the shots at both its ends too (else it is on its
-  // way somewhere else). What someone writes beside it is theirs: the words are never read to decide this (the owner, 12-24)
+  // way somewhere else), or because that was picked on the flow itself (own). What someone writes beside it is theirs: the words are never read to decide this (the owner, 12-24)
   function heldStill(b, cards) {
     const uses = cards.uses || [], at = (r) => { const pos = posMap(), k = pos.get(r); return P.uses.filter((u) => pos.get(u.a) <= k && k <= pos.get(u.b)); };
-    const framed = (us, c) => us.some((u) => u.card === c.id && framingOf(u) === "frame") && !!placePic(c), c = cards.find((x) => x.kind === "place" && framed(uses, x));
-    if (!c) return null;
-    if (isFlow(b)) { const i = P.shots.findIndex((s) => s.join === b); if (![P.shots[i], P.shots[i + 1] || P.shots[0]].every((s) => s && framed(at(sref(s)), c))) return null; }
-    return c;
+    const framed = (us, c) => us.some((u) => u.card === c.id && framingOf(u) === "frame") && !!placePic(c), i = isFlow(b) ? P.shots.findIndex((s) => s.join === b) : -1, ends = [P.shots[i], P.shots[i + 1] || P.shots[0]];
+    return cards.find((c) => c.kind === "place" && (isFlow(b) && !uses.some((u) => u.card === c.id && u.own) ? ends.every((s) => s && framed(at(sref(s)), c)) : framed(uses, c))) || null;
   }
+  // what a flow says for itself about the place on it, in the storyboard's words
+  const anchorTok = (ref, num) => onAtRef(ref).uses.filter((u) => u.own && (cardOf(u.card) || {}).kind === "place").map((u) => { const f = placePic(cardOf(u.card)); return framingOf(u) !== "frame" ? "anchor off" : f && num.has(f) ? `anchor image ${num.get(f)}` : null; }).filter(Boolean).slice(0, 1);
   // ---- RefMods: saved, already encoded references of the Fantastic H3 Prompt Builder pack, picked from its library by
   // name. A card's look (c.mod: {name, w}) or voice (c.vmod) can be one, beside or in place of pictures or a sample; a
   // sound or video card can be one in place of its file. A RefMod is not a file: nothing that needs the file's own
@@ -930,7 +930,7 @@
           const tok = [`${cs.frames || j.frames}f`, `seed ${cs.seed || j.seed}`, KEYF() ? "overlap 5" : `overlap ${cs.hin || j.hin} ${cs.hout || j.hout}`];
           if (redraw(j)) tok.push(`redraw ${redraw(j)}`);
           if (j.ends !== "both") tok.push(`overlap ${j.ends}`);
-          tok.push(...ownTokens(j));
+          tok.push(...ownTokens(j), ...anchorTok(jref(before), num));
           for (const p of j.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, j)}`);
           if (opt.solo === jref(before)) tok.push("solo");
           if (!opt.raw) tok.push(...postTokens(j));
@@ -958,7 +958,7 @@
         if (redraw(lj)) tok.push(`redraw ${redraw(lj)}`);
         if (lj.ends !== "both") tok.push(`overlap ${lj.ends}`);
         for (const p of lj.pins || []) if (num.has(p.file)) tok.push(`pin image ${num.get(p.file)} ${pinWords(p, lj)}`);
-        tok.push(...ownTokens(lj), "loop");
+        tok.push(...ownTokens(lj), ...anchorTok(jref(sh), num), "loop");
         if (!opt.raw) tok.push(...postTokens(lj));
         if (opt.drafts && opt.drafts.has(jref(sh))) tok.push("draft");
         const [jcards, jnames] = step(jref(sh));
@@ -1566,6 +1566,22 @@
   function rebarHere(c, ref, to) {
     const us = usesOn(ref, c.id); if (!us.length) return;
     rebar(ref, us, { card: to.id, says: saysOf(us[0]) });
+  }
+  // how a place is used on one block alone, whatever its bar says beside it: "frame", "stage", or on a flow null, as the shots
+  // at its ends have it. A flow that says it for itself has a bar of its own (own)
+  function setFramingHere(c, ref, v) {
+    const us = usesOn(ref, c.id); if (!us.length) return;
+    const says = saysOf(us[0]), dflt = c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; delete says.own;
+    if (v == null) { const sh = P.shots.find((s) => jref(s) === ref), n = sh && usesOn(sref(sh), c.id)[0]; v = n ? framingOf(n) : dflt; } else if (ref[0] === "j") says.own = true;
+    if (v === dflt && !says.own) delete says.framing; else says.framing = v;
+    guarded(() => { rebar(ref, us, { card: c.id, says }); joinBars(c.id); });
+  }
+  function joinBars(id) {   // bars of a card that touch and say the same are one bar
+    // one on a flow alone that doesn't say it for itself is as the shot before it has it
+    for (const u of P.uses) if (u.card === id && u.a === u.b && u.a[0] === "j" && !u.own) { const n = usesOn(sref(shotOf(u.a)), id)[0]; if (n && n.framing) u.framing = n.framing; else if (n) delete u.framing; }
+    const order = blockList().filter((r) => !(r[0] === "j" && blockOf(r).kind === "cut")), same = (u, v) => JSON.stringify(Object.entries(saysOf(u)).sort()) === JSON.stringify(Object.entries(saysOf(v)).sort());
+    for (let k = 1; k < order.length; k++) { const u = P.uses.find((x) => x.card === id && x.b === order[k - 1]), v = P.uses.find((x) => x.card === id && x.a === order[k]);
+      if (u && v && u !== v && !u.own && !v.own && same(u, v)) { u.b = v.b; P.uses.splice(P.uses.indexOf(v), 1); } }
   }
   function swapLook(c, ref, to) {   // the words go on meaning whom they meant
     const b = blockOf(ref);
@@ -2391,7 +2407,7 @@
     for (const p of b.pins || []) {
       if (p.from) { const u = P.uses.find((x) => x.id === p.from), c = u && cardOf(u.card);
         out.append(el("div", { class: "row sm pinrow" }, el("img", { class: "pthumb", src: picURL(p.file, 240) }), el("span", { class: "grow", text: `${c ? cardName(c) : "the place"}, its exact framing` }),
-          el("button", { text: "Stage shots in it", title: "Use the place as somewhere to stage shots in, on every shot of its bar", onclick: () => edit(() => { if (u) u.framing = "stage"; }) })));
+          el("button", { text: "Stage shots in it", title: "Use the place as somewhere to stage shots in, on this shot", onclick: () => { if (c) setFramingHere(c, refOf(b), "stage"); } })));
         continue; }
       const f = pinFrame(p, b), kind = flow ? "frame" : f === 0 ? "first" : f === pinTop(b) ? "last" : "frame";
       const where = flow ? null : el("select", {}, ...[["first", "first frame"], ["last", "last frame"], ["frame", "frame"]].map(([v, t]) => el("option", { value: v, text: t })));
@@ -3017,8 +3033,8 @@
   // a card shown by its name and colour; a click goes to it. o.warn: something about it needs a look (the tip says what);
   // o.more(button): opens the list on its arrow
   function chip(c, o = {}) {
-    return el("span", { class: "chip" + (o.warn ? " warn" : ""), title: o.tip || null, onclick: o.onclick || (() => select("card", c.id)) }, el("i", { style: `background:${colOf(c) || kindHex(c.kind)}` }), cardName(c),
-      o.more ? el("button", { class: "more", text: "▾", title: "Choose a variant", onclick: (e) => { e.stopPropagation(); o.more(e.currentTarget); } }) : null);
+    return el("span", { class: "chip" + (o.warn ? " warn" : ""), title: o.tip || null, onclick: o.onclick || (() => select("card", c.id)) }, el("i", { style: `background:${colOf(c) || kindHex(c.kind)}` }), cardName(c), o.held ? el("span", { class: "dim", text: " · exact framing" }) : null,
+      o.more ? el("button", { class: "more", text: "▾", title: c.kind === "place" ? "Choose how it is used here" : "Choose a variant", onclick: (e) => { e.stopPropagation(); o.more(e.currentTarget); } }) : null);
   }
   // a tick with what it does beside it. on(checked); o.tip, o.tier, o.disabled
   function tk(text, checked, on, o = {}) {
@@ -3200,8 +3216,8 @@
         el("button", { text: "Mean the video", title: `Writes it as {${c.name}}`, onclick: () => edit(() => { b.text = b.text.replace(nameIn(c, "gi"), `{${c.name}}`); }) })));
       for (const c of cutsOf(b)) if (!c.ok) list.append(el("div", { class: "note warn", text: `The cut at ${c.t} s isn't made: the shot is ${secs(onScreen(b))} long. Give it a time inside the shot.` }));
       for (const c of bars) {
-        const n = nameHere(bars, c), more = looksMenu(c, ref, bars);
-        chips.append(chip(c, !info.unnamed.includes(c) || !oneLine(b.text) ? { more } : info.set.includes(c) ? { more, tip: "Not named in your words, so H3 is told the scene is set there." }
+        const n = nameHere(bars, c), more = looksMenu(c, ref, bars), still = c.kind === "place" && heldStill(b, bars) === c;
+        chips.append(chip(c, still ? { more, held: true } : !info.unnamed.includes(c) || !oneLine(b.text) ? { more } : info.set.includes(c) ? { more, tip: "Not named in your words, so H3 is told the scene is set there." }
           : { more, warn: true, tip: `Your words don't say “${n}”, so H3 isn't told which part it plays. Write “${n}” where you mean it.` }));
       }
       if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left, or write its name." }));
@@ -3272,8 +3288,10 @@
   // a card with variants, on a block: the list that swaps it there for another of them
   function looksMenu(c, ref, bars) {
     const base = baseOf(c), all = isSubject(c) ? [base, ...P.cards.filter((v) => v.of === base.id)] : [];
-    if (all.length < 2) return null;
-    return (btn) => popMenu(btn, all.filter((v) => v === c || !bars.includes(v)).map((v) => [cardName(v) + (v === c ? " ✓" : ""), () => { if (v !== c) swapLook(c, ref, v); }, { dot: colOf(v) || kindHex(v.kind) }]));
+    const flow = ref[0] === "j", u = c.kind === "place" && placePic(c) ? usesOn(ref, c.id)[0] : null, now = u && (flow && !u.own ? null : framingOf(u));
+    const ways = !u ? [] : [["that exact framing", "frame"], ["somewhere to stage shots in", "stage"], ...(flow ? [["as the shots beside it", null]] : [])].map(([t, v]) => [t + (v === now ? " ✓" : ""), () => { if (v !== now) setFramingHere(c, ref, v); }]);
+    if (all.length < 2 && !ways.length) return null;
+    return (btn) => popMenu(btn, (all.length < 2 ? [] : all).filter((v) => v === c || !bars.includes(v)).map((v) => [cardName(v) + (v === c ? " ✓" : ""), () => { if (v !== c) swapLook(c, ref, v); }, { dot: colOf(v) || kindHex(v.kind) }]).concat(ways));
   }
   // who the words have humming, laughing and so on: someone named, or meant by "she", ahead of the sound
   const SOUNDS = /\b(?:hums?|humming|sings?|singing|laughs?|laughing|sighs?|sighing|cry|cries|crying|screams?|screaming)\b/i;
@@ -6132,7 +6150,7 @@ void main() {
         if (p.kind === "bridge") {
           const last = shots[shots.length - 1]; if (!last) continue;
           if (off) moved++;
-          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(unnoted(p.text), byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
+          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(unnoted(p.text), byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", anchor: p.anchor, own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
           last.flowed = true;
           made.push([last.join, last, unnoted(p.text), p]);
         } else {
@@ -6176,14 +6194,19 @@ void main() {
       shots.forEach((s) => delete s.flowed);
       for (const u of uses) { const c = cards.find((x) => x.id === u.card); if (c && c.kind === "person") { const base = cards.find((x) => x.id === c.of) || c; if (base.narrator) { if (u.voice) delete u.voice; else u.voice = false; } } }
       for (const c of cards) if ("_follows" in c) { const t = c._follows && byName.get(c._follows); c.follows = t ? t.id : null; delete c._follows; }   // goes with
-      for (const u of uses) {   // a place used for its exact framing: the text has that as its picture at each shot's start
-        const c = cards.find((x) => x.id === u.card), base = (c && cards.find((x) => x.id === c.of)) || {};
-        if (!c || c.kind !== "place" || (c.framing || base.framing) !== "frame") continue;
-        const file = (c.pics || [])[0] || (base.pics || [])[0], at = (r) => shots.findIndex((s) => sref(s) === r || jref(s) === r);
-        const pin = (s) => s.pins.find((x) => x.where === "start" && x.file === file), under = shots.slice(at(u.a) + (u.a === jref(shots[at(u.a)]) ? 1 : 0), at(u.b) + 1);
-        if (under.every(pin)) for (const s of under) s.pins.splice(s.pins.indexOf(pin(s)), 1);   // its bar puts it there again
-        else u.framing = "stage";
+      for (const u of [...uses]) {   // how a place is used, block by block: its picture at a shot's start is its exact framing there, and a flow may say its own
+        const c = cards.find((x) => x.id === u.card), base = (c && cards.find((x) => x.id === c.of)) || {}, file = c && c.kind === "place" && ((c.pics || [])[0] || (base.pics || [])[0]); if (!file) continue;
+        const order = shots.flatMap((s) => (s.join.kind === "flow" ? [sref(s), jref(s)] : [sref(s)])), dflt = c.framing || base.framing || "stage", runs = [];
+        for (const r of order.slice(order.indexOf(u.a), order.indexOf(u.b) + 1)) {
+          const s = shots.find((x) => sref(x) === r || jref(x) === r), own = r[0] === "j" && s.join.anchor != null, pin = r[0] === "s" && s.pins.find((x) => x.where === "start" && x.file === file), last = runs[runs.length - 1];
+          const v = own ? (s.join.anchor ? "frame" : "stage") : r[0] === "j" ? null : pin ? "frame" : "stage";
+          if (pin) s.pins.splice(s.pins.indexOf(pin), 1);   // its bar puts it there again
+          if (!last || own || last.own || (v && last.v && v !== last.v)) runs.push({ a: r, b: r, v, own }); else { last.b = r; last.v = last.v || v; }
+        }
+        runs.forEach((q, k) => { const w = k ? Object.assign(JSON.parse(JSON.stringify(u)), { id: uid() }) : u; delete w.own; delete w.framing;
+          Object.assign(w, { a: q.a, b: q.b }, q.own ? { own: true, framing: q.v } : q.v && q.v !== dflt ? { framing: q.v } : {}); if (k) uses.push(w); });
       }
+      for (const s of shots) delete s.join.anchor;
       for (const o of P.cards) if (!listed.has(cardName(o)) && !byName.has(cardName(o)) && !cards.includes(o)) cards.push(o);
       P.cards = cards; P.shots = shots; P.uses = uses; P.loop = !!(pieces[pieces.length - 1] || {}).loop; sel = { type: null, ids: [] };
       P.parts = Object.assign(Object.fromEntries(Object.entries(P.parts || {}).filter(([k]) => k.startsWith("say:"))), (r.parts || {})[""] || {});

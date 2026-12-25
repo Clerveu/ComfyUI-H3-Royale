@@ -77,6 +77,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    Without either a bridge overlaps both. Goes with overlap 5 / overlap 22 (overlap 22 overlap end).
      pin image 3 frame 30    a picture on a frame the bridge draws itself, counted from the first one it draws
                              (the frames it overlaps are its shots' own: a picture there goes on the shot)
+     anchor image 3  it is told to keep picture 3's framing all the way across; anchor off: it isn't. With neither, it is
+                     where both of its shots start on that picture (pin image 3 start)
    On a shot after the first only:
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
      keystone off    this shot doesn't
@@ -209,6 +211,7 @@ TAKE_STEP = 7919
 MARK = re.compile(r"(?m)(?:^[ \t]*|(?<=[ \t]))([>~])(?=[ \t\r\n]|$)|^[ \t]*([>~])")
 SETTINGS = [
     ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|start|frame\s+-?\d+)\]?(?=[\s,]|$)")),
+    ("anchor", re.compile(r"\[?anchor\s+(?:image\s+(\d+)|off)\]?(?=[\s,]|$)")),
     ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
     ("roll", re.compile(r"\[?roll\s+(audio|video)\s+(\d+)\]?(?=[\s,]|$)")),
     ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
@@ -490,7 +493,7 @@ COPIED = "<Audio copied>"    # a copied sound H3 isn't also handed: rolling_time
 RESERVED = {"beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
             "overlap", "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
             "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise",
-            "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour"}
+            "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour", "anchor"}
 START_LINE = re.compile(r"(?i)^\s*start\s*:\s*(.*)$")
 STILL_N = re.compile(r"\{still (\d+)\}")
 
@@ -778,13 +781,15 @@ def parse(text):
                 body = body[s.end():]
                 continue
             for key, rx in SETTINGS:
-                if key in ("reverse", "mute", "draft") and not first_line:   # bare words: on the piece's own line only, never in its words
+                if key in ("reverse", "mute", "draft", "anchor") and not first_line:   # bare words: on the piece's own line only, never in its words
                     continue
                 s = rx.match(body)
                 if not s:
                     continue
                 if key == "pin":
                     p.setdefault("pins", []).append({"what": int(s.group(1)) if s.group(1) else s.group(2), "where": s.group(3)})
+                elif key == "anchor":
+                    p["anchor"] = int(s.group(1) or 0)
                 elif key == "image":
                     p["remove" if s.group(1) == "-" else "add"].append(int(s.group(2)))
                 elif key in ("video", "audio"):   # the media loader's, by its numbers: (kind, number, hand over or stop)
@@ -1702,6 +1707,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         # ends: another view of it beside the one it is held to is another framing asked for
         near = [p] if p["kind"] == "shot" else [raw[i - 1], raw[i + 1] if i + 1 < len(raw) else raw[0]]
         held = {g["what"] for q in near for g in q.get("pins") or () if g.get("where") == "start"}
+        if "anchor" in p and p["kind"] != "shot":   # said on the bridge itself
+            held = {p["anchor"]} - {0}
         mine_cards = [dict(c, images=[n for n in c["images"] if n in held][:1]) if c["kind"] == "place" and len(c["images"]) > 1 and held & set(c["images"]) else c
                       for c in mine_cards]
         meant = {}   # whom {zara} is: herself, or the first of her looks that is on
@@ -1872,6 +1879,11 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         c_args = (still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine, images, where)
         opens = next((pin_slot(g) for g in my_pins if g["on"] and g["where"] == "start" and pin_slot(g)), None) if p["kind"] == "shot" else None
         both = set.intersection(*({g["what"] for g in q.get("pins") or () if g.get("where") == "start"} for q in near)) if p["kind"] != "shot" else ()
+        if "anchor" in p:
+            if p["kind"] == "shot":
+                notes.append(f"{where}: anchor goes on a bridge (~); a shot starts on a picture with pin image N start")
+            else:
+                both = held
         c_kw = dict(opens=opens, anchor=next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
