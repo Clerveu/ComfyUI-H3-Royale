@@ -1209,6 +1209,9 @@ def kind_roles(kind, roles):
     return list(roles) if kind != "image" else [r if r in ("copy", "clip") else None for r in roles]
 
 
+SHAPE_SLACK = 0.04   # a picture this near the film's shape is that shape: a film's sides are whole multiples of 32
+
+
 def head_handle(p, first, runup):
     """The frames a piece renders ahead of the ones that are shown: none on a bridge, `runup` on every shot after the
     first. A shot locked onto a place's picture (pin ... start) always has them, the first one too: whoever is in the shot
@@ -2929,6 +2932,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return (q["hout"], pin_of(i - 1)) if q and q["hout"] else None
 
     pics = [p for p in pictures if p is not None]
+
+    def middle(x):
+        """A picture cut about its centre to the film's shape: what a shot's start is locked onto (pin ... start)."""
+        ph, pw = int(x.shape[1]), int(x.shape[2])
+        cw, ch = (max(1, round(ph * w / h)), ph) if pw * h > ph * w else (pw, max(1, round(pw * h / w)))
+        return x[:, (ph - ch) // 2:(ph - ch) // 2 + ch, (pw - cw) // 2:(pw - cw) // 2 + cw]
+
     looks = {k: sum(1 for m, _ in mods or () if m.kind == k) for k in ("image", "video")}
     for i, p in enumerate(pieces):
         piece_media(p, name(i), len(pics), slot_at, had_video, [x is not None for x in sounds], roles, cp,
@@ -2946,6 +2956,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     # Solo: only one piece of the timeline is rendered (a bridge brings its two shots). The piece keeps its
     # place in the whole timeline (seed, run-up, slice of the reference video), so what it renders is exactly
     # what the full run would, and the full run then finds it in the piece cache.
+    # a picture that shots are locked onto and that isn't the film's shape: H3 is handed the same middle of it as its reference,
+    # on those shots and on the bridges at their ends. Handed all of it, it was told a picture is the first frame that isn't
+    for i, p in enumerate(pieces):
+        ends = [p] if p["kind"] == "shot" else [pieces[i - 1], pieces[after(pieces, i)]]
+        p["cut"] = sorted({g["pic"] for q in ends for g in q["fpins"] if g.get("start") and g["pic"] in p["pics"]
+                           and abs(pics[g["pic"]].shape[2] * h / (pics[g["pic"]].shape[1] * w) - 1) > SHAPE_SLACK})
     solo_line = ""
     mix_ev, mix_shift = mix_events(pieces, starts), 0   # from the whole timeline: a solo piece under a mixed sound gets its stretch
     if solo is not None and 0 <= solo < P and pieces[solo].get("loop"):
@@ -3225,6 +3241,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         lo = [p["kind"], common, text, p["render"], s_lo, [pic_ids[j] for j in p["pics"]],
               [vid_id, p["vstart"]] if p["video"] else None, [aud_ids[k] for k in p["auds"]] or None,
               still_from if p["still"] else None]
+        if p["cut"]:   # handed cut to the film's shape
+            lo += ["middle of", p["cut"], w, h]
         if p["mod_ids"] is not None:
             lo += ["refmods", p["mod_ids"]]
         if any(p["refs"]):   # the loader's videos (each with its paired sound or without) and sounds this piece is handed
@@ -3351,7 +3369,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             ends = {g["i2v"]: pics[g["pic"]][:1] for g in p["fpins"] if g.get("i2v")}
             return MiniMaxH3ImageToVideo.execute(clip=clip, vae=vae, prompt=p["text"], width=w, height=h, length=p["render"],
                                                  first_frame=ends.get("first"), last_frame=ends.get("last")).args
-        images = [pics[j] for j in p["pics"]]
+        images = [middle(pics[j]) if j in p["cut"] else pics[j] for j in p["pics"]]
         if p["still"] and still is not None:
             images = images + [still]
         words = resolved(p, still is not None)[0]
@@ -3649,10 +3667,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         v, a = samples.unbind()[:2]
         key = (g["pic"], tuple(v.shape[-2:]))
         if key not in rooms:
-            x = pics[g["pic"]][:1, ..., :3]   # cut about its centre to the film's shape, then fitted: the upscale pass is a hair off that shape
-            ph, pw = int(x.shape[1]), int(x.shape[2])
-            cw, ch = (max(1, round(ph * w / h)), ph) if pw * h > ph * w else (pw, max(1, round(pw * h / w)))
-            x = x[:, (ph - ch) // 2:(ph - ch) // 2 + ch, (pw - cw) // 2:(pw - cw) // 2 + cw]
+            x = middle(pics[g["pic"]][:1, ..., :3])   # then fitted: the upscale pass is a hair off the film's shape
             rooms[key] = vae.encode(comfy.utils.common_upscale(x.movedim(-1, 1), v.shape[4] * 16, v.shape[3] * 16, "lanczos", "disabled").movedim(1, -1))
         return keyed(samples, NT((rooms[key], a)), mask)
 
@@ -4021,7 +4036,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             continue
         key = (p["text"], p["render"], tuple(p["pics"]), p["vstart"] if p["video"] else None, tuple(p["auds"]),
                p["astart"] if cp is not None and cp in p["auds"] else None,
-               tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")),
+               tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")), tuple(p["cut"]),
                tuple(sorted(p.get("vrolled", {}).items())), tuple((j, off) for j, (_, off, _) in sorted((p.get("rolled") or {}).items())),
                # which of the loader's videos and sounds, at what size, which cards' RefMods, its own edit: two shots
                # can read the same after the tags are renumbered (<Video 1> in both) and still be handed different ones

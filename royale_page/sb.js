@@ -3671,7 +3671,7 @@
       const u = P.uses.find((x) => x.id === one);
       const kids = c.kind === "person" || isFile(c) ? useFields(u, c) : c.kind === "place" ? [prow("Used as", framingPick(framingOf(u), c, (v) => {
         u.framing = v; const pos = posMap();   // the picture is what each shot opens on now, not shot 1's first frame
-        if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; }))] : [];
+        if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; })), cutNote(framingOf(u), c)] : [];
       box.append(part("On these shots", kids, { act: el("button", { text: "Take it off", onclick: removeSelected }) }), part("The card", []));
     }
     const textBox = (key, ph, o = {}) => (o.tag === "input" ? lineBox(c, key, ph) : field(c, key, "textarea", { placeholder: ph }));
@@ -3747,7 +3747,7 @@
         box.append(cf("Keep", textBox("keep", c.kind === "person" ? "Say what to keep from the pictures: her appearance and clothing" : "Say what to keep from the pictures. Empty: as shown", { tag: "input" })),
           prow("H3 keeps", [lv, lvSet ? backBtn(() => { delete c.level; }) : null], { tier: lvSet || c.kind === "person" ? null : 3 }));
       }
-      if (c.kind === "place") box.append(prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }));
+      if (c.kind === "place") box.append(prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }), ...(sel.type === "use" ? [] : [cutNote(c.framing || (parent && parent.framing) || "stage", c)]));
       if (c.kind === "person" && !c.of) {
         const they = el("select", {}, el("option", { value: "", text: "on screen" }), el("option", { value: "voice", text: "a narrator: heard, not seen" }));
         they.value = c.narrator ? "voice" : "";
@@ -4104,6 +4104,20 @@
       if (oneLine(c.blocks)) for (const [, i] of sides) i.title = "A LoRA cut by blocks goes on with all of it on every side";
     });
     return wrap;
+  }
+  // a place used for its exact framing whose picture isn't the film's shape: what of it isn't seen. The engine locks each shot
+  // onto its middle at the film's shape, and calls within 4% the same shape
+  function cutNote(v, c) {
+    const out = el("div", { class: "note cutnote" }), file = v === "frame" && placePic(c), film = filmShape(), im = new Image();
+    out.style.display = "none"; if (!file || !film) return out;
+    const same = (a, b) => Math.abs(a / b - 1) <= 0.04, name = (r) => ([["1:1", 1], ["16:9", 16 / 9], ["9:16", 9 / 16], ["4:3", 4 / 3], ["3:4", 3 / 4], ["3:2", 1.5], ["2:3", 2 / 3], ["21:9", 21 / 9]].find(([, x]) => same(r, x)) || [])[0];
+    im.onload = () => {
+      const r = im.naturalWidth / im.naturalHeight; if (!r || same(r, film)) return;
+      const a = name(r), b = name(film), off = r > film ? "its sides are" : "its top and bottom are";
+      out.textContent = `This picture is ${a && b ? `${a} and the film is ${b}` : `${r > film ? "wider" : "taller"} than the film`}, so ${off} cut off.`; out.style.display = "";
+    };
+    im.src = picURL(file, 240);
+    return out;
   }
   // what a bar is for: the choices on a character's, a sound's or a video's stretch
   function framingPick(v, c, on) {
