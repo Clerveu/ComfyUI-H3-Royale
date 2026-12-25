@@ -1117,7 +1117,7 @@
           ...(p.refmods && p.refmods.length ? [p.refmods.map(([n, ch, w]) => [n, ch, w, stamp.get(n) || 0])] : [])]; };
         C.refs.forEach((ref, k) => { if (ref[0] === "s") {
           const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
-          out.set(ref, hash([own(k), k === 0, (key || still) && k > 0 ? out.get(first) : 0, ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
+          out.set(ref, hash([own(k), k === 0, ...(k && headOf(k, (sh.pins || []).map((p) => pinWords(p, sh))) ? ["a quiet head handle"] : []), (key || still) && k > 0 ? out.get(first) : 0, ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
         } });
         C.refs.forEach((ref, k) => { if (ref[0] === "j") out.set(ref, hash([own(k), out.get(C.refs[k - 1]), out.get(C.refs[k + 1] || C.refs[0])])); });
         return out;

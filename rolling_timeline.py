@@ -3230,8 +3230,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     fps = {}
 
     def hushed(p):
-        """Shot 1 with a hidden start, and no recording held as its sound: that start is locked silent (hush)."""
-        return p["kind"] == "shot" and p["no"] == 1 and p["lead"] > 0 and p["snd"] is None
+        """A shot with a hidden start, and no recording held as its sound: that start is locked silent (hush)."""
+        return p["kind"] == "shot" and p["lead"] > 0 and p["snd"] is None
 
     def fingerprint(i, still_from=None):
         """(lo, hi) fingerprints of piece i. still_from = the fingerprint of the render the still was cut from."""
@@ -3678,7 +3678,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return keyed(samples, NT((rooms[key], a)), mask)
 
     def hush(i, samples, mask=None):
-        """Shot 1's hidden start held silent, picture untouched. H3 often has someone talking from its first frame, and what
+        """A shot's hidden start held silent, picture untouched. H3 often has someone talking from its first frame, and what
         was said before the shot is seen was cut off with those frames: held silent there, the line starts after."""
         if not hushed(pieces[i]):
             return samples, mask
