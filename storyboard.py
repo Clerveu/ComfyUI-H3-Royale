@@ -1088,7 +1088,7 @@ def _level(kept, unsaid, shown):
     return f"{level} - {kept}" + (f" from {shown}" if shown else "")
 
 
-def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None, mod_files=(), opens=None):
+def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None, mod_files=(), opens=None, anchor=None):
     """The words one piece is sent. have = the picture slots this piece is handed, in order. refs: the media
     loader's videos and sounds this piece is handed, {"video": [n], "audio": [n], "all": (videos, sounds),
     "videos": described, "audios": described}; their tags stay as the loader numbers them, and the engine rewrites
@@ -1099,7 +1099,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}.
     A card's RefMod: "mod_look" / "mod_voice" on the card is its tag in this piece (MOD_TAG), written where a
     picture's or a voice sample's would be. mod_files: the sound and video cards that are a RefMod alone and are on,
-    [("audio" | "video", the card, its tag)]. opens: the picture slot this shot's start is locked onto (pin ... start)."""
+    [("audio" | "video", the card, its tag)]. opens: the picture slot this shot's start is locked onto (pin ... start).
+    anchor: the one both shots of this bridge are locked onto: it starts on neither, and stays in that framing."""
     W = mk if marks else (lambda pid, t: t)
     B = strip_marks if marks else (lambda t: t)
     endp = lambda t: B(t)[-1:] in (".", "!", "?")
@@ -1388,12 +1389,13 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         own_lines(d, tag, fill, d["_name"])
         if n in sung and kind == "audio":
             keeps.append(W("mediakeep:" + d["_name"], f"{tag}: {sung[n]}"))
-    if opens in pos:   # H3's own two lines for a picture that is a shot's first frame. Without them the place is only somewhere to stage the
+    slot, role = (opens, "first frame") if opens in pos else (anchor, "composition anchor")
+    if slot in pos:   # H3's own two lines for a picture that is a shot's first frame, or the composition of a bridge that stays in it. Without them the place is only somewhere to stage the
         # shot in, and it leaves the frame it is locked onto; what is kept is in the owner's words for a swap
-        tag, c = f"<Picture {pos[opens]}>", next((c for c in cards if c["kind"] == "place" and c["name"] in subjects and opens in c["images"]), None)
+        tag, c = f"<Picture {pos[slot]}>", next((c for c in cards if c["kind"] == "place" and c["name"] in subjects and slot in c["images"]), None)
         nm = c["name"] if c else "picture"
-        defs.append(W("open:" + nm, f"{tag} is the first frame of [Shot 1]" + (f", showing <Subject {subjects[nm]}>." if c else ".")))
-        keeps.append(W("openkeep:" + nm, f"{tag} ([Shot 1] first frame): fully_preserved - the camera framing and environment are kept unchanged."))
+        defs.append(W("open:" + nm, f"{tag} is the {role} of [Shot 1]" + (f", showing <Subject {subjects[nm]}>." if c else ".")))
+        keeps.append(W("openkeep:" + nm, f"{tag} ([Shot 1] {role}): fully_preserved - the camera framing and environment are kept unchanged."))
     if defs:
         text = _insert_under(text, "subject_definitions:", defs)
     if keeps:
@@ -1869,7 +1871,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                    "tracks": {v: f"<Audio {a}>" for v, a in track_no.items() if a in my_audio}} if refs else None)
         c_args = (still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine, images, where)
         opens = next((pin_slot(g) for g in my_pins if g["on"] and g["where"] == "start" and pin_slot(g)), None) if p["kind"] == "shot" else None
-        c_kw = dict(opens=opens, refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
+        both = set.intersection(*({g["what"] for g in q.get("pins") or () if g.get("where") == "start"} for q in near)) if p["kind"] != "shot" else ()
+        c_kw = dict(opens=opens, anchor=next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used

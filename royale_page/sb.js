@@ -3378,7 +3378,7 @@
   // ---- what a block is sent, each part tinted by where it came from: its own words, a card's, the film's layout, or a
   // sentence the page writes. A part the page writes can be changed in full, on this block or in the whole film, and
   // the block can be sent as written. Hovering a part lights up where it came from; a click goes there
-  const PART_NAMES = { def: "definition line", keep: "keep line", open: "first frame line", openkeep: "first frame keep line", voice: "voice sentence", voicedef: "voice definition", voicekeep: "voice keep line",
+  const PART_NAMES = { def: "definition line", keep: "keep line", open: "framing line", openkeep: "framing keep line", voice: "voice sentence", voicedef: "voice definition", voicekeep: "voice keep line",
                        heard: "name where they are only heard", media: "lines", mediakeep: "keep line", sum: "summary line", bed: "soundscape line" };
   const SAY_NAMES = { "say:stop": "“stops talking”", "say:lips": "“lips remain completely closed”", "say:scene": "“The scene is set in”", "say:frame": "“A static, locked-off view of”", "say:quiet": "“mouths stay closed”",
                       task: "the task label", nomusic: "“N/A” for no music" };
