@@ -61,9 +61,10 @@
   .bintop { display:flex; gap:6px; align-items:center; position:sticky; top:0; z-index:2; background:var(--bg); padding:8px 0 4px; }
   .bintop .find { flex:1; min-width:0; padding:3px 8px; font-size:12px; }
   .bintop .newbtn { padding:2px 9px; font-size:12px; white-space:nowrap; }
-  #newmenu { position:fixed; z-index:40; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px; box-shadow:0 6px 24px #000a; min-width:170px; }
+  #newmenu { position:fixed; z-index:40; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:4px; box-shadow:0 6px 24px #000a; min-width:170px; overflow-y:auto; }
   #newmenu .it { display:flex; align-items:center; gap:8px; padding:4px 8px; border-radius:5px; cursor:pointer; font-size:13px; }
-  #newmenu .it:hover { background:var(--line); } #newmenu .it i { width:9px; height:9px; border-radius:2px; flex:none; }
+  #newmenu .it:hover { background:var(--line); } #newmenu .it i { width:9px; height:9px; border-radius:2px; flex:none; } #newmenu .it img { width:30px; height:30px; object-fit:cover; border-radius:4px; flex:none; } #newmenu .it .dim { margin-left:auto; padding-left:12px; }
+  #newmenu:has(img) .it i { margin:0 10px 0 11px; }
   .binhead { display:flex; align-items:center; margin:10px 0 4px; cursor:pointer; }
   .binhead span { flex:1; font-size:11px; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
   .binhead span.tw { flex:none; width:12px; letter-spacing:0; }

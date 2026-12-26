@@ -1441,7 +1441,7 @@
       const all = orderedCards().filter((c) => c.kind === kind), cards = all.filter((c) => hit(c) || (c.of && hit(cardOf(c.of) || {})) || all.some((v) => v.of === c.id && hit(v)));
       if (!cards.length) continue;
       shown += cards.length;
-      const [h, shut] = kindHead("film", kind, title, all.length, basic() && KTIER[kind] ? null : el("button", { text: "+", title: "Add a " + KIND1[kind].toLowerCase(), onclick: () => makeCard(kind) }));
+      const [h, shut] = kindHead("film", kind, title, all.length, basic() && KTIER[kind] ? null : fromLibBtn(kind));
       bin.append(h);
       if (shut) continue;
       for (const c of cards) {
@@ -1457,6 +1457,14 @@
     }
     if (!P.cards.length) bin.append(el("div", { class: "note bnote", text: "Make a card for each person, place, thing, look and sound, then drag it onto its shots. Start with + New, or drop files anywhere on the page." }));
     else if (!shown) bin.append(el("div", { class: "note bnote", text: "No card with that name." }));
+  }
+  const libOf = (kind) => Object.values(lib).filter((e) => e.kind === kind).sort((a, b) => a.cards[0].name.localeCompare(b.cards[0].name));
+  function fromLibBtn(kind) {   // a kind's +, in this film: the library's cards of that kind, one click each
+    const none = !libOf(kind).length;
+    return el("button", { text: "+", title: none ? "The library has none of these" : "Add from the library", disabled: none, onclick: (e) => popMenu(e.currentTarget, libOf(kind).map((x) => {
+      const r = x.cards[0], pic = r.thumb || (r.pics || [])[0], here = P.cards.some((c) => !c.of && c.kind === kind && c.name === r.name);
+      return [r.name, () => loadFromLib(x), { pic: pic ? picURL(pic, 240) : null, dot: pic ? null : r.color || `var(--${kind})`, more: here ? "in this film" : null }];
+    })) });
   }
   function newMenu(btn, forLib) {   // + New: every kind of card, one click each
     const old = $("#newmenu"); if (old) { old.remove(); return; }
@@ -1477,7 +1485,7 @@
       const items = all.filter(([, e]) => e.kind === kind).sort((a, b) => a[1].cards[0].name.localeCompare(b[1].cards[0].name)), hits = items.filter(([, e]) => !q || e.cards[0].name.toLowerCase().includes(q) || (e.cards[0].is || "").toLowerCase().includes(q));
       if (!hits.length) continue;
       shown += hits.length;
-      const [h, shut] = kindHead("lib", kind, title, items.length, basic() && KTIER[kind] ? null : el("button", { text: "+", title: "Add a " + KIND1[kind].toLowerCase() + " to the library", onclick: () => makeCard(kind, { lib: true }) }));
+      const [h, shut] = kindHead("lib", kind, title, items.length);
       bin.append(h);
       if (shut) continue;
       for (const [key, e] of hits) {
@@ -3245,11 +3253,12 @@
     if (o.rest != null) r.title = "Double-click to put it back";
     return row;
   }
-  // a small list that opens under what was clicked: [[text, fn, {dot: colour}]]
+  // a small list that opens under what was clicked: [[text, fn, {dot: colour, pic: a picture's address, more: said after it}]]
   function popMenu(btn, items) {
     const old = $("#newmenu"); if (old) { old.remove(); if (old._for === btn) return; }
     const r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(Math.min(r.left, innerWidth - 190))}px;top:${Math.round(r.bottom + 4)}px` },
-      ...items.filter(Boolean).map(([text, fn, o]) => el("div", { class: "it", onclick: () => { m.remove(); fn(); } }, o && o.dot ? el("i", { style: `background:${o.dot}` }) : null, text)));
+      ...items.filter(Boolean).map(([text, fn, o]) => el("div", { class: "it", onclick: () => { m.remove(); fn(); } }, o && o.pic ? el("img", { src: o.pic, draggable: "false" }) : null, o && o.dot ? el("i", { style: `background:${o.dot}` }) : null, text, o && o.more ? el("span", { class: "dim sm", text: o.more }) : null)));
+    m.style.maxHeight = Math.max(160, innerHeight - r.bottom - 16) + "px";
     m._for = btn; document.body.append(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
