@@ -187,7 +187,10 @@
     autoHolds();
     for (const s of P.shots) { s.frames = nearestLen(s.len + lead(s)); const j = s.join; if (j && j.kind === "flow") j.frames = nearestLen(armIn(j) + j.len + armOut(j)); }
   }
-  const keyed = (sh) => P.shots.indexOf(sh) > 0 && (sh.keystone === "on" || (sh.keystone === "film" && !!P.settings.keystone));
+  // the picture a shot is framed like, and whether it starts on the keystone: the film's switch leaves a shot framed like
+  // another picture than shot 1 on its own (storyboard.py, keystone_wins)
+  const framePic = (sh) => ((sh.pins || []).find((p) => p.from || p.where === "start") || {}).file || null;
+  const keyed = (sh) => P.shots.indexOf(sh) > 0 && (sh.keystone === "on" || (sh.keystone === "film" && !!P.settings.keystone && [null, framePic(P.shots[0])].includes(framePic(sh))));
   const carryTail = (sh) => { const o = carriesOnAt(sh); return o ? +o.u.tail || 22 : 0; };
   const clipFrames = (c) => Math.round(((+c.t1 || c.dur || 0) - (+c.t0 || 0)) * FPS);
   function overruns(u) {   // a sound running along from its bar's start, past the end of its recording
@@ -240,7 +243,7 @@
   const pinCount = (b) => rawOn(b);   // on its rendered frames: what is done to them after rendering doesn't move a picture
   const pinTop = (b) => rawOn(b) - 1;
   // the frames before a shot's first free one: the keystone's frame 0 (no lead-in), the clip shot 1 carries on from
-  const pinBottom = (b) => (isFlow(b) ? 0 : Math.max(Math.min(carryTail(b), pinTop(b)), keyed(b) && P.settings.lead_in === false ? 1 : 0));
+  const pinBottom = (b) => (isFlow(b) ? 0 : Math.max(Math.min(carryTail(b), pinTop(b)), keyed(b) && P.settings.lead_in === false && !framePic(b) ? 1 : 0));
   const pinFrame = (p, b) => { const top = pinTop(b), lo = pinBottom(b); return Math.max(lo, p.where === "first" ? 0 : p.where === "last" ? top : Math.min(Math.round(+p.where || 0), top)); };
   const pinWhere = (f, b) => (isFlow(b) ? Math.round(f) : f <= 0 ? "first" : f >= pinTop(b) ? "last" : Math.round(f));
   // a place's exact framing is on the first frame the shot renders, which isn't shown: a picture of an empty room would be seen
@@ -1129,8 +1132,8 @@
         const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k), ...looks(k),
           ...(p.refmods && p.refmods.length ? [p.refmods.map(([n, ch, w]) => [n, ch, w, stamp.get(n) || 0])] : [])]; };
         C.refs.forEach((ref, k) => { if (ref[0] === "s") {
-          const sh = shotOf(ref), key = k > 0 && (sh.keystone === "on" || (sh.keystone === "film" && P.settings.keystone));
-          out.set(ref, hash([own(k), k === 0, ...(k && headOf(k, (sh.pins || []).map((p) => pinWords(p, sh))) ? ["a quiet head handle"] : []), (key || still) && k > 0 ? out.get(first) : 0, ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
+          const sh = shotOf(ref), key = keyed(sh);
+          out.set(ref, hash([own(k), k === 0, ...(k && headOf(k, (sh.pins || []).map((p) => pinWords(p, sh))) ? ["a quiet head handle"] : []), (key || still) && k > 0 ? out.get(first) : 0, ...(key && framePic(P.shots[0]) ? ["keystone, as shown"] : []), ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
         } });
         C.refs.forEach((ref, k) => { if (ref[0] === "j") out.set(ref, hash([own(k), out.get(C.refs[k - 1]), out.get(C.refs[k + 1] || C.refs[0])])); });
         return out;
@@ -3923,8 +3926,7 @@
     if (sel.type === "use") {   // the bar's own controls, then the card's
       const u = P.uses.find((x) => x.id === one);
       const kids = c.kind === "person" || isFile(c) ? useFields(u, c) : c.kind === "place" ? [prow("Used as", framingPick(framingOf(u), c, (v) => {
-        u.framing = v; const pos = posMap();   // the picture is what each shot opens on now, not shot 1's first frame
-        if (v === "frame") for (const sh of P.shots) if (pos.get(sref(sh)) >= pos.get(u.a) && pos.get(sref(sh)) <= pos.get(u.b) && keyed(sh) && P.settings.lead_in === false) sh.keystone = "off"; })), cutNote(framingOf(u), c)] : [];
+        u.framing = v; })), cutNote(framingOf(u), c)] : [];
       box.append(part("On these shots", kids, { act: el("button", { text: "Take it off", onclick: removeSelected }) }), part("The card", []));
     }
     for (const [, ...els] of cardParts(c, { inLib, use: sel.type === "use", parent })) box.append(...els);
@@ -5115,7 +5117,7 @@ void main() {
     dialog(el("h2", { text: "Use this frame" }), el("img", { src: URL.createObjectURL(blob), style: "max-width:100%;max-height:40vh;display:block;margin:0 auto 10px" }), el("div", { class: "dim sm", text: what }),
       next && !basic() ? el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: `First frame of shot ${k + 2}`, onclick: async () => {
         const g = await save(); closeDialog();
-        if (keyed(next) && P.settings.lead_in === false) edit(() => { next.keystone = "off"; });   // the picture is what it opens on now, not shot 1's first frame
+        if (keyed(next) && P.settings.lead_in === false && !framePic(next)) edit(() => { next.keystone = "off"; });   // the picture is what it opens on now, not shot 1's first frame
         addPin(next, g, 0); select("shot", sref(next)); } })) : null,
       cards.length ? el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("span", { text: "Add it to the card" }), to, el("button", { text: "Add", onclick: async () => { const g = await save(), c = cardOf(to.value); closeDialog(); edit(() => { c.pics = c.kind === "picture" ? [g] : [...(c.pics || []), g]; }); } })) : null,
       el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));

@@ -606,9 +606,9 @@ def register(routes):
             refs = {"videos": len(trk), "tracks": trk, "sounds": n_s} if n_s or trk else None
             loaded = list(range(1, int(b.get("pictures") or 0) + 1))
             mods = _mods_said(b.get("refmods"))
-            built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
-                                     loaded, refs=refs, view=True, mods=mods)
             ck = b.get("checks")
+            built = storyboard.build(str(b.get("storyboard") or ""), str(b.get("prompt") or ""), 1, int(b.get("seed") or 0),
+                                     loaded, refs=refs, view=True, mods=mods, keystone=isinstance(ck, dict) and bool(ck.get("keystone")))
             if isinstance(ck, dict):   # what a run checks before it renders anything, with the film's settings
                 _sb_checks(built, str(b.get("prompt") or ""), ck, loaded, refs)
         except ValueError as e:

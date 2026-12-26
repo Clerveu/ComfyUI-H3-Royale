@@ -1437,7 +1437,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             return s_text, p_text, None, [], S["pins"]
         built = storyboard_mod.build(s_text, p_text, shots, take_seed, loaded, ref_video is not None,
                                      rolling_timeline.sound_media(roles_of(S)), "", pins=S["pins"], refs=shape,
-                                     mods=rolling_refmods.shape(mod_groups) if mods is not None else None,
+                                     mods=rolling_refmods.shape(mod_groups) if mods is not None else None, keystone=S["keystone"],
                                      fill=rolling_timeline.fill_of(ref_video, source_video, source_mask, source_for(S),
                                                                    S["shot_seconds"], S["bridge_seconds"],
                                                                    HOLDS[S["hold"]], S["bridge_method"]))

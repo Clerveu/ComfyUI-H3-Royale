@@ -82,7 +82,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    On a shot after the first only:
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
      keystone off    this shot doesn't
-   Without it the shot follows the node's keystone switch.
+   Without it the shot follows the node's keystone switch, unless it is framed like another picture (pin image 3 start)
+   than shot 1 is.
    draft             (any piece) with the upscale pass on: this piece is used at its first stage, scaled to the film's
                      size, and its second stage isn't made
 
@@ -1004,6 +1005,14 @@ def _fill_beat(prompt, beat, slot="{beat}"):
     return "\n".join(out)
 
 
+def keystone_wins(said, film, picture, first):
+    """Whether a shot after the first starts on the keystone. said: its own line's keystone on / off (None: nothing said).
+    film: the run's switch. picture: the picture that shot is framed like (pin ... start), first: the one shot 1 is, or
+    None. The run's switch leaves a shot framed like another picture than shot 1's on its own: shot 1's first frame is
+    another place there. The shot's own line is done as it says."""
+    return bool(said) if said is not None else bool(film) and picture in (None, first)
+
+
 def _insert_under(text, header, lines, before=None):
     """Put lines under the section called header. If the prompt has no such section one is made: ahead of the
     section `before` if that exists, otherwise at the top."""
@@ -1469,7 +1478,7 @@ def fill_shots(n, shot, bridge, hold=5, drop=0):
     return pieces, total
 
 
-def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), beat="", pins=None, fill=None, refs=None, view=False, mods=None):
+def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), beat="", pins=None, fill=None, refs=None, view=False, mods=None, keystone=False):
     """Everything the node was given -> {"pieces": timeline pieces, "solo": piece index or None, "notes": [...]}.
     loaded = the picture slot numbers (1, 2 ...) that have a picture plugged in.
     audios = the media names of the sounds every piece is handed as references (rolling_timeline.sound_media).
@@ -1662,7 +1671,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             return STILL_N.sub(f"<Picture {stand_in}>" if first else "{still}", text or "")
         return STILL_N.sub("{still}", text or "") if no_stand_in else (text or "")
 
-    pieces, solo = [], None
+    pieces, solo, framed1 = [], None, None   # framed1: the picture shot 1 is framed like (pin ... start)
+    alone = next((k for k, q in enumerate(raw) if q.get("solo")), None)   # a run of one piece without shot 1 has no keystone
+    no_first = alone is not None and not raw[alone].get("loop") and alone - (raw[alone]["kind"] != "shot") > 0
     for i, p in enumerate(raw):
         where = p["where"]
         mine_cards = []
@@ -1878,13 +1889,18 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                    "tracks": {v: f"<Audio {a}>" for v, a in track_no.items() if a in my_audio}} if refs else None)
         c_args = (still_words(prompt, i == 0), still_words(p["text"] or beat, i == 0), mine, images, where)
         opens = next((pin_slot(g) for g in my_pins if g["on"] and g["where"] == "start" and pin_slot(g)), None) if p["kind"] == "shot" else None
+        framing = None
+        if p["kind"] == "shot":
+            framed1 = opens if i == 0 else framed1
+            if opens and i and not no_first and not editing and keystone_wins(p.get("keystone"), keystone, opens, framed1):
+                opens, framing = None, opens   # it starts on shot 1's first frame: the picture is how it is framed, not its first frame
         both = set.intersection(*({g["what"] for g in q.get("pins") or () if g.get("where") == "start"} for q in near)) if p["kind"] != "shot" else ()
         if "anchor" in p:
             if p["kind"] == "shot":
                 notes.append(f"{where}: anchor goes on a bridge (~); a shot starts on a picture with pin image N start")
             else:
                 both = held
-        c_kw = dict(opens=opens, anchor=next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
+        c_kw = dict(opens=opens, anchor=framing or next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used

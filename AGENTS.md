@@ -327,6 +327,9 @@ Each shot is drawn fresh and has not seen the others, so a place that only exist
   `{still N}`: `picture_N` stands in for it in shot 1 and is not handed over after that.
 - `keystone` (`settings`, or `keystone on` / `off` on one shot's line): shot 1's first frame is locked into the hidden
   start of every later shot. It needs `lead_in` (the head handle) on to stay hidden.
+  Where shot 1 has `pin image N start`, it is the first frame shown of shot 1. A later shot with the same pin starts on the
+  keystone and is told picture N is its composition anchor; one with another picture keeps that picture unless its line
+  says `keystone on`.
 - **A place the model draws.** `"place": true` with `place_prompt` (and `place_seed`, `more_places`): before any take,
   the place is drawn from those words alone and handed to every piece of every arm as one more picture, under
   the picture number after the last picture (a place is drawn with every loaded picture, so a run with a
