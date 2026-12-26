@@ -17,7 +17,7 @@ window.H3Tutorial = (page) => {
       learn: ["How to keep the background still from one shot to the next", "What a bridge is, and how it gets from one shot into another", "What to write in a bridge, and how long to make it"],
       end: ["You'll finish with two shots and a bridge that play as one take, longer than any single shot can be."] },
     motion: { offer: "Keep one action going", what: "The same thing from shot to shot, with small changes", title: "Continuous motion", steps: 7,
-      learn: ["What a keystone is, and how to turn it on", "When to hold a place in one exact framing, and when not to", "How to keep an action going by repeating its prompt with small changes"],
+      learn: ["What a keystone is, and how to turn it on", "How to use a picture's exact camera angle, or just its place", "How to keep an action going by repeating its prompt with small changes"],
       end: ["The cards, the shots and most of the prompts are already in this film, so you only do the parts that are new. You'll finish with 26 seconds of someone churning butter."],
       // the owner's own film (12-26), to the letter but for her name; blank: what the person writes
       film: { about: "Zara sits on a wooden stool in barn and smiles while churning butter in a tall wooden butter churn that sits on the floor between her knees.",
@@ -25,11 +25,11 @@ window.H3Tutorial = (page) => {
           { kind: "place", name: "barn", is: "an old barn", pic: "barn" }, { kind: "thing", name: "churn", pic: "churn" }],
         shots: [
           { len: 124, seed: 358773066, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Alright then class, gather round.\" She pumps the handle up and down.",
-            join: { len: 131, seed: 117931624, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"I think it should be pretty obvious how this works\" She pumps the handle up and down." } },
-          { len: 124, seed: 710394429, text: "Zara pumps the churn's wooden handle up and down with both hands at a fast pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Just paste the same prompt in every shot and add little variations.\" She pumps the handle up and down.",
+            join: { len: 131, seed: 117931624, text: "Zara pumps the churn's wooden handle up and down with both hands at a fast pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"I think it should be pretty obvious how this works\" She pumps the handle up and down." } },
+          { len: 124, seed: 710394429, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Just paste the same prompt in every shot and add little variations.\" She pumps the handle up and down.",
             join: { len: 131, seed: 541756230, text: "Zara pumps the churn's wooden handle up and down with both hands at a slow pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Claude asked me what this would be most useful for while making this tutorial.\" She pumps the handle up and down." } },
           { len: 124, seed: 479378563, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She stops churning, then she looks up at the camera with a blank look on her face and says \"I did not extrapolate.\" She starts to pump the handle up and down." }],
-        blank: (s) => [s[0].join, s[1]] } },
+        blank: (s) => [s[0].join, s[1]], done: [["Shot 2", "a new line"], ["The bridge after it", "a slow pace and a new line"], ["Shot 3", "she stops churning, and a new line"]] } },
   };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -108,7 +108,9 @@ window.H3Tutorial = (page) => {
   }
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
-  //   act: to press, type in or drag; also: another that does as well; goal: where to; look: what the line is about, and call: what its arrow says;
+  //   act: to press, type in or drag, and the only thing that ever flashes; also: another that does as well; goal: where to
+  //   look: something to read about, with nothing to do to it: it keeps still, and Got it is beside it. With call, a big arrow saying that, for a thought
+  //   short enough to take in at a glance; with note, the line itself is beside it (and rows under it) and the rest of the page is dimmed;
   //   in: the panels it needs; eg: a prompt to copy, on a line of its own; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
@@ -228,7 +230,7 @@ window.H3Tutorial = (page) => {
       return { n: 6, in: ["insp", "tl"], id: "uncut" + open, act: back, show: () => click(back), say: open ? ["This is a cut now. Press ", b("Bridge"), "."] : ["There's a cut between your shots now. Click it."] };
     }
     if (!(read.includes("bridge") && spoken(br, "j:" + br.id) && read.includes("across")) && !open) return { n: 6, in: ["insp", "tl"], id: "openbridge", act: brAt, show: () => click(brAt), say: ["The grey block between your shots is a ", b("bridge"), ". Click it."] };
-    if (!read.includes("bridge")) return { n: 6, in: ["insp", "tl"], id: "bridge", look: brAt, call: "This is a bridge", next: "bridge",
+    if (!read.includes("bridge")) return { n: 6, in: ["insp", "tl"], id: "bridge", look: brAt, note: true, next: "bridge",
       say: ["A bridge is a piece of film of its own, made after both shots. The end of shot 1 and the start of shot 2 are forced into its two ends, so all that's left to draw is the movement from one to the other. It fills itself in."] };
     const sides = /\bright\b/i.test(one.text) && /\bleft\b/i.test(two.text);
     const x = write(6, br, "j:" + br.id, "across", `${N} stands in ${at} and says "Their last frame is forced to the start of your next shot, blending between them."`,
@@ -245,15 +247,15 @@ window.H3Tutorial = (page) => {
     return { n: 7, id: "seen", done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it. The more they differ, the more the bridge's prompt has to say about how to get from one to the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
   }
   // Continuous motion: one prompt repeated with small changes, the place held in one framing, and a keystone under all of it. The
-  // film is given; the keystone, the framing and two of the prompts are theirs to do
+  // film is given; the keystone, the framing, and the prompt pasted twice and changed once are theirs to do
   function motion(P, read, sel, star, place) {
     if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
     const [one, two, three] = P.shots, F = TUTS.motion.film.shots, br = one && one.join, key = b("Keystone");
     if (!star || !place || !three || br.kind !== "flow" || two.join.kind !== "flow") return { n: 1, id: "broken", say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
     const film = () => $("#toFilm"), words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea");
     const panel = (n) => ({ n, in: ["insp"], id: "tofilm" + n, act: film, show: () => click(film), say: ["Press ", b("Film"), " to see what the whole film shares."] });
-    if (!read.includes("film")) return sel.type ? panel(1) : { n: 1, in: ["insp"], id: "film", look: () => $("#insp .fld.about"), next: "film",
-      say: ["This is the part that never changes: who's in it, where they are and what they're doing. Whatever is in ", b("What this film is"), " goes to every shot and every bridge, so you only write it once."] };
+    if (!read.includes("film")) return sel.type ? panel(1) : { n: 1, in: ["insp"], id: "film", look: () => $("#insp .fld.about"), note: true, next: "film",
+      say: ["This goes to every shot and every bridge. Put what never changes in here, once: who's in it, where they are and what they're doing."] };
     const tick_ = () => [...document.querySelectorAll("#insp label")].find((x) => /^Keystone/.test(x.textContent.trim()));
     if (!P.settings.keystone && !P.shots.slice(1).every(page.keyed)) return sel.type ? panel(2) : { n: 2, in: ["insp", "tl"], id: "keystone", act: tick_, show: () => click(tick_),
       say: ["Each shot is made on its own, so little things can come out different from one to the next, like how they're sitting or the size of the churn. Tick ", key, " and every shot starts from the same moment: the first frame of shot 1."] };
@@ -263,29 +265,39 @@ window.H3Tutorial = (page) => {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Now the place. Click ", nameOf(place), "'s card to open it."] };
       return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
-        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". The camera stays put in this film, so every shot should be framed just like the picture. When you only want the place itself, and it's fine for each shot to find its own angle, leave it on ", b("somewhere to stage shots in"), "."] };
+        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". ", key, " already gives every shot the same view as shot 1, and this makes it the view in your picture. Choose ", b("somewhere to stage shots in"), " when you want the place but not the picture's camera angle, like a close-up at a desk in a room your picture shows from above."] };
     }
     const theirs = [br, two].some((x) => (x.text || "").trim()), at = (x) => (x === br ? "j:" + br.id : "s:" + x.id), open = (x) => sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`);
     if (!read.includes("copy") && !theirs) return open(one) ? { n: 4, in: ["insp"], id: "copy", act: words, show: () => click(box), say: ["This is the prompt you're going to repeat. Click in it, press ", b("Ctrl+A"), " to select all of it, then ", b("Ctrl+C"), " to copy it."] }
       : { n: 4, in: ["tl"], id: "open1", act: spot(one), show: () => click(spot(one)), say: ["Shot 1 already has its prompt. Click the shot to open it."] };
-    // the same prompt again, changed: theirs or the owner's, as long as someone speaks and it isn't word for word what came before
-    const again = (n, x, name, before, want, opens, says) => {
-      const t = (x.text || "").trim(), talks = page.quotes(x, page.onAtRef(at(x))).some((q) => q.speech), same = before.some((y) => (y.text || "").trim() === t), quiet = Date.now() - lastKey > 1200, ok = talks && !same;
-      if (ok && read.includes(name)) return null;
-      if (!open(x)) return { n, in: ["tl"], id: "open" + name, act: spot(x), show: () => click(spot(x)), say: opens };
-      return { n, in: ["insp", "tl"], id: name + ok + (same && !!t), eg: changed(F[0].text, want), act: ok && quiet ? () => $("#tut .next") : words, next: ok ? name : null, show: t ? null : () => type(box, want),
-        say: t && same ? ["That's the same prompt. Now change the parts that are lit up here:"] : t && !talks && quiet ? ["Give them something to say, in quotes after \"says\". Try this:"] : says };
+    // the same prompt into both first, then one of them changed: theirs or the owner's, as long as someone speaks and it isn't word for word the same
+    const has = (x) => !!(x.text || "").trim(), is = (x, y) => (x.text || "").trim() === (y.text || "").trim(), talks = (x) => page.quotes(x, page.onAtRef(at(x))).some((q) => q.speech), quiet = Date.now() - lastKey > 1200, next = () => $("#tut .next");
+    const paste = (x, name, there, opens, says) => {
+      if (has(x) && (is(x, one) || there || read.includes(name) || read.includes("across"))) return null;
+      if (!open(x)) return { n: 5, in: ["tl"], id: "open" + name, act: spot(x), show: () => click(spot(x)), say: opens };
+      const own = has(x) && talks(x);   // words of their own do as well
+      return { n: 5, in: ["insp", "tl"], id: name + own, act: own && quiet ? next : words, next: own ? name : null, show: has(x) ? null : () => type(box, one.text), say: says };
     };
-    return again(5, br, "across", [one], F[0].join.text, ["Now click the bridge after it. A bridge is film too, so the action has to carry on through it."], ["Paste the prompt in here with ", b("Ctrl+V"), ", then change what's said:"])
-      || again(6, two, "two", [one, br], F[1].text, ["Once more. Click shot 2."], ["Paste it again, and this time change the pace as well:"])
-      || finish(P, 7, [b("Render")]);
+    const p = paste(br, "paste1", has(two), ["Now click the bridge after it. A bridge is film too, so the action has to carry on through it."], ["Click in the box and press ", b("Ctrl+V"), " to paste the prompt."])
+      || paste(two, "paste2", false, ["Shot 2 gets the same prompt. Click it."], ["Paste it in here too, with ", b("Ctrl+V"), "."]);
+    if (p) return p;
+    const ok = talks(br) && !is(br, one);
+    if (!ok || !read.includes("across")) return !open(br) ? { n: 6, in: ["tl"], id: "openedit", act: spot(br), show: () => click(spot(br)), say: ["Now they all say the same thing, so it's time for a small change. Click the bridge again."] }
+      : { n: 6, in: ["insp", "tl"], id: "across" + ok, eg: changed(F[0].text, F[0].join.text), act: ok && quiet ? next : words, next: ok ? "across" : null, after: () => { if (is(two, one)) page.edit(() => { two.text = F[1].text; }); },
+        say: !talks(br) && quiet ? ["Give them something to say, in quotes after \"says\". Try this:"] : ["Leave the rest alone and change only the parts that are lit up here:"] };
+    if (!read.includes("rest")) return { n: 6, in: ["tl"], id: "rest", look: () => around(spot(two)(), spot(three)()), note: true, next: "rest", rows: TUTS.motion.film.done,
+      say: ["I did the rest for you, including the other one you pasted. It's the same prompt every time, with one or two things changed:"] };
+    return finish(P, 7, [b("Render")]);
   }
+  // several things looked at as one
+  const around = (...ns) => { const q = ns.filter(Boolean).map((n) => n.getBoundingClientRect()); if (!q.length) return null;
+    const l = Math.min(...q.map((r) => r.left)), t_ = Math.min(...q.map((r) => r.top)), r_ = Math.max(...q.map((r) => r.right)), m = Math.max(...q.map((r) => r.bottom)); return { matches: () => false, getBoundingClientRect: () => new DOMRect(l, t_, r_ - l, m - t_) }; };
   function finish(P, n, [press]) {
     const refs = P.shots.flatMap((s, k) => (k < P.shots.length - 1 && s.join.kind === "flow" ? ["s:" + s.id, "j:" + s.join.id] : ["s:" + s.id])), all = P.shots.reduce((f, s, k) => f + s.len + (k < P.shots.length - 1 && s.join.kind === "flow" ? s.join.len : 0), 0);
     const go_ = () => $("#bAll"), bad = tried && $("#status").classList.contains("bad");
     if (page.busy()) return { n, id: "busy", say: ["Your film is rendering. Shot 1 is made first, because the others start from it."], live: () => $("#status").textContent };
     if (refs.some((r) => page.stateOf(r) !== "ok")) return { n, id: "render" + bad, act: go_, show: () => click(go_), live: bad ? () => $("#status").textContent : null,
-      say: bad ? ["That didn't render. Here is what was said about it. Press ", press, " to try again."] : ["The last bridge and shot were already done the same way. Click them if you want to see how much a change can do. When you're ready, press ", press, "."] };
+      say: bad ? ["That didn't render. Here is what was said about it. Press ", press, " to try again."] : ["That's everything. Press ", press, " to make it."] };
     if (!played) return { n, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's ${Math.round(all / 24)} seconds of churning butter. Press play to watch it.`] };
     return { n, id: "seen", done: true, say: ["To keep it going, press ", b("+ shot"), " and paste again. It works the same for dancing, driving or a whole music video. Leave ", b("Keystone"), " off when people should be somewhere else in each shot, because it holds them where shot 1 had them."] };
   }
@@ -343,14 +355,21 @@ window.H3Tutorial = (page) => {
       el("div", { class: "dfoot" }, el("span", { class: "grow" }), go_))));
     go_.focus();
   }
+  // a step that is only read is over when they say so, right where it is read
+  const past = (s) => { if (!on()) return; if (s.after) s.after(); keep({ read: [...(mark().read || []), s.next] }); };
+  function gotIt(s) { const n = el("button", { class: "gotit", onclick: () => { if (n.classList.contains("on")) return; n.classList.add("on"); setTimeout(() => past(s), 360); } }, el("i"), "Got it"); return n; }
   function paint(s) {
     const h = $("#tuthello"); if (h) h.remove();
     if (s.hello) hello();
     strip.textContent = "";
-    strip.append(...[el("div", { class: "say" }, ...s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text }))),
+    for (const n of fx.querySelectorAll(".note, .call")) n.remove();
+    const say = s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text })));
+    if (s.note) fx.append(el("div", { class: "note" }, el("div", { class: "say" }, ...say), s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), v))) : null, gotIt(s)));
+    if (s.call) { const c = el("div", { class: "call" }); c.innerHTML = ARROW; c.append(el("div", {}, el("span", { text: s.call }), gotIt(s))); fx.append(c); }
+    strip.append(...[s.note ? null : el("div", { class: "say" }, ...say,
         s.eg ? el("div", { class: "eg" + ([s.eg].flat().map((x) => x.text || x).join("").length > 160 ? " long" : "") }, ...[s.eg].flat().map((x) => (x.lit ? el("mark", { text: x.text }) : x.text || x))) : null, s.live ? el("div", { class: "live" }) : null),
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
-      s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else keep({ read: [...(mark().read || []), s.next] }); } }) : null,
+      s.next && !s.look ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
       s.done ? el("button", { class: "go", text: "Done", onclick: () => keep({ over: true }) }) : null,
       el("span", { class: "grow" }), el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
@@ -360,17 +379,46 @@ window.H3Tutorial = (page) => {
     const veil = $("#veil").classList.contains("open"), over = $("#veil2").classList.contains("open");
     // up: a text box's name sits on its top edge, and is part of it
     for (const [k, find] of [["act", !inHand && s.act], ["also", !inHand && s.also], ["goal", s.goal], ["look", s.look]]) {
-      const n = (find && find()) || null, r = n && n.getBoundingClientRect(), hid = !r || !r.width || over || (veil && !$("#dlg").contains(n) && !strip.contains(n)) || running;
+      const n = (find && find()) || null, r = n && n.getBoundingClientRect(), far = (k === "act" || k === "look") && r ? out(n) : 0, hid = !r || !r.width || over || (veil && !(n.nodeType && ($("#dlg").contains(n) || strip.contains(n)))) || running || !!far;
+      if (n && (k === "act" || k === "look")) reach(n, far);
       let g = fx.querySelector(".ring." + k); if (!g) fx.append(g = el("i", { class: "ring " + k }));
       g.style.display = hid ? "none" : "";
       g.classList.toggle("on", inHand);
       if (!hid) { const m = k === "goal" && r.width < 400 && r.height > 300 ? -5 : 4, up = n.matches(".fld") ? 8 : 0; Object.assign(g.style, { left: r.left - m + "px", top: r.top - m - up + "px", width: r.width + 2 * m + "px", height: r.height + 2 * m + up + "px" }); }
       if (k !== "look") continue;
-      let c = fx.querySelector(".call"); if (!c) { fx.append(c = el("div", { class: "call" })); c.innerHTML = ARROW; c.append(el("span")); }
-      c.style.display = hid || !s.call ? "none" : "";
-      if (!hid && s.call) { c.lastChild.textContent = s.call; c.style.left = Math.min(r.right + 12, innerWidth - c.offsetWidth - 16) + "px"; c.style.top = r.top + r.height / 2 - c.offsetHeight / 2 + "px"; }
+      g.classList.toggle("still", !!s.note);
+      const note = fx.querySelector(".note"); if (note) { note.style.display = over || veil || far ? "none" : ""; beside(note, r); }
+      const c = fx.querySelector(".call"); if (!c) continue;
+      c.style.display = hid ? "none" : "";
+      if (!hid) { c.style.left = Math.min(r.right + 12, innerWidth - c.offsetWidth - 16) + "px"; c.style.top = Math.min(r.top + r.height / 2 + 32, innerHeight - 4) - c.offsetHeight + "px"; }   // the arrow level with it, the words upward
     }
   }
+  // the line beside what it is about: on its left where that is on the right of the page, else over it
+  function beside(n, r) {
+    const w = n.offsetWidth, h = n.offsetHeight, keepIn = (v, a, z) => Math.max(a, Math.min(z, v)), left = !!r && r.left > innerWidth / 2 && r.left - w - 34 > 8;
+    const x = !r ? (innerWidth - w) / 2 : left ? r.left - w - 28 : keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), y = !r ? (innerHeight - h) / 2 : left ? keepIn(r.top - 4, 146, innerHeight - h - 12) : Math.max(146, r.top - h - 28);
+    n.dataset.side = !r ? "" : left ? "left" : "over"; Object.assign(n.style, { left: x + "px", top: y + "px" });
+    if (r) n.style.setProperty("--at", (left ? keepIn(r.top + Math.min(r.height / 2, 40) - y, 18, h - 18) : keepIn(r.left + r.width / 2 - x, 24, w - 24)) + "px");
+  }
+  // a panel too short for what is in it: it is brought into sight, until they scroll it themselves; from then on, which way it is
+  let theirs_ = false, went = 0;
+  const holder = (n) => (n && n.nodeType && n.closest("#insp, #bin")) || null;
+  function out(n) {
+    const p = holder(n); if (!p) return 0;
+    const a = n.getBoundingClientRect(), q = p.getBoundingClientRect(); if (!a.width) return 0;
+    const m = a.height > q.height - 16 ? 40 : a.height; return a.top + m > q.bottom - 4 ? 1 : a.bottom - m < q.top + 2 ? -1 : 0;
+  }
+  function bring(n) { const p = holder(n), a = n.getBoundingClientRect(), q = p.getBoundingClientRect(); p.scrollTo({ top: p.scrollTop + a.top - q.top - Math.max(12, (q.height - a.height) / 2), behavior: "smooth" }); }
+  function reach(n, far) {
+    let c = fx.querySelector(".further");
+    if (far && !theirs_ && Date.now() - went > 700) { went = Date.now(); bring(n); }
+    if (!far || !theirs_ || running) { if (c) c.remove(); return; }
+    if (!c) fx.append(c = el("button", { class: "further", onclick: () => { theirs_ = false; went = 0; } }));
+    const q = holder(n).getBoundingClientRect(); c.textContent = far > 0 ? "▼ Further down" : "▲ Further up";
+    Object.assign(c.style, { left: q.left + q.width / 2 - c.offsetWidth / 2 + "px", top: (far > 0 ? q.bottom - c.offsetHeight - 10 : q.top + 10) + "px" });
+  }
+  for (const t of ["wheel", "touchmove"]) window.addEventListener(t, (e) => { if (strip && e.target.closest && e.target.closest("#insp, #bin")) theirs_ = true; }, { capture: true, passive: true });
+  window.addEventListener("pointerdown", (e) => { if (strip && (e.target.id === "insp" || e.target.id === "bin")) theirs_ = true; }, true);   // its scroll bar
   const ARROW = '<svg viewBox="0 0 96 64" width="96" height="64"><path d="M4 32 40 4v16h52v24H40v16z" fill="#ffce4a" stroke="#201a08" stroke-width="3" stroke-linejoin="round"/></svg>';
   function tick() {
     const run = on();
@@ -381,7 +429,7 @@ window.H3Tutorial = (page) => {
       const k = JSON.stringify([page.P().id, step.id, step.say, !!step.show]);
       // a panel this step needs never stays folded; with a new line, everything folded meanwhile is open again
       if ((k !== drawn || (step.in || []).some((x) => lay[x])) && unfold()) { page.applyLay(); page.draw(); step = now(); }
-      if (k !== drawn) { drawn = k; stop(); paint(step); }
+      if (k !== drawn) { drawn = k; stop(); theirs_ = false; went = 0; paint(step); }
       const l = step.live && $("#tut .live"); if (l && l.textContent !== step.live()) l.textContent = step.live();
       rings(step); requestAnimationFrame(tick);
     } else setTimeout(tick, 200);
