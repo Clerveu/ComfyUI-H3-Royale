@@ -6431,11 +6431,14 @@ void main() {
       filmBad = now; if (redraw || !!now !== !!was || REDRAW.has(k)) redrawSettings();
     };
     if (setNote || filmBad) body.append(el("div", { class: "note warn", text: setNote || "A render refuses these settings: " + filmBad }));
-    {   // saved settings: load, save, delete
-      const ts = el("select", {}, ...Object.keys(tpl).map((n) => el("option", { value: n, text: n }))), none = !Object.keys(tpl).length;
-      (adv || body).append(part("Settings", el("div", { class: "fs-acts tpl" }, ts,
-        el("button", { text: "Load", disabled: none, onclick: () => tplLoad(ts.value) }), el("button", { text: "Save as…", onclick: () => tplSave(ts.value) }),
-        ibtn("✕", "Delete these saved settings", () => tplDel(ts.value), { disabled: none })), { tier: 2 }));
+    {   // saved settings: load, save, delete. The list shows the ones the film was given last (P.tpl), else the ones it matches
+      const def = await defaults(), full = (x) => { const o = Object.assign({}, def, x); return JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])); };
+      if (!body.isConnected) return;
+      const names = Object.keys(tpl), mine = full(S), on = names.includes(P.tpl) ? P.tpl : names.find((n) => full(tpl[n].settings) === mine) || "";
+      const ts = el("select", {}, names.length && !on ? el("option", { value: "", text: "Pick one…" }) : null, ...names.map((n) => el("option", { value: n, text: n }))); ts.value = on;
+      const load = el("button", { text: "Load", onclick: () => tplLoad(ts.value) }), del = ibtn("✕", "Delete these saved settings", () => tplDel(ts.value));
+      (ts.onchange = () => { load.disabled = del.disabled = !ts.value; })();
+      (adv || body).append(part("Settings", el("div", { class: "fs-acts tpl" }, ts, load, el("button", { text: "Save as…", onclick: () => tplSave(ts.value) }), del), { tier: 2 }));
     }
     const dials = (pn.dials || {})[S.sampler_name ?? (pn.fields.find((x) => x.key === "sampler_name") || {}).default] || {};
     const num = (v, f, on) => { const i = el("input", { type: "number", min: f.min, max: f.max, step: f.step || (f.t === "int" ? 1 : "any") }); i.value = v == null ? "" : v; i.onchange = () => on(i.value === "" ? "" : +i.value); return i; };
@@ -6516,14 +6519,14 @@ void main() {
   }
   async function tplLoad(name) {
     const t = (await templates())[name]; if (!t) return;
-    snap(); P.settings = Object.assign(await defaults(), t.settings); changed(); filmBad = await checkFilm(); draw(); say(`Loaded “${name}”.`);
+    snap(); P.settings = Object.assign(await defaults(), t.settings); P.tpl = name; changed(); filmBad = await checkFilm(); draw(); say(`Loaded “${name}”.`);
   }
   async function tplSave(cur) {
     const name = ((await ask("Save these settings as:", { value: cur || P.name, yes: "Save" })) || "").trim(); if (!name) return;
     const all = await templates();
     if (all[name] && !await ask(`Replace the saved settings called “${name}”?`, { yes: "Replace" })) return;
     all[name] = { settings: Object.assign({}, P.settings), prompt: P.scene || "", storyboard: compile().storyboard };
-    try { await writeTemplates(all); redrawSettings(); say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
+    try { await writeTemplates(all); P.tpl = name; saveAside(); redrawSettings(); say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
   }
   async function tplDel(name) {
     const all = await templates(); if (!all[name] || !await ask(`Delete the saved settings called “${name}”?`, { yes: "Delete" })) return;
