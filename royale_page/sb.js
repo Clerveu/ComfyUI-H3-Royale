@@ -6716,6 +6716,7 @@ void main() {
   });
   $("#tlscroll").addEventListener("wheel", (e) => {
     if (e.shiftKey || Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;   // sideways: scroll
+    if (!e.ctrlKey && e.target.closest("#tlhead")) return;   // over the names: the rows go up and down under the shots
     e.preventDefault();
     const sc = $("#tlscroll"), x = tlX(e), was = P.zoom, left = sc.scrollLeft;
     P.zoom = Math.max(Math.min(minZoom(), was), Math.min(400, P.zoom * Math.pow(1.0015, -e.deltaY)));
