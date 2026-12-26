@@ -24,7 +24,7 @@ import time
 import numpy as np
 import torch
 
-from . import rolling_refmods, royale_config
+from . import rolling_refmods, royale_config, royale_loader
 from .rolling_core import FPS, FrameSink, _mark, _stream_path, _T, align, read_volume, video_latent_t
 from .storyboard import nearest_length, ref_sounds   # ref_sounds: the loader's sounds in its own numbering
 
@@ -1715,12 +1715,18 @@ def lock_control(lk, control_video, source_video, preview_dir=None):
             old = drawn.pop(next(iter(drawn)))[0]
             if hasattr(old, "close"):
                 old.close()
-        # the drawings on disk are these few: any other file there was left by a Comfy that was stopped
-        rolling_core.DiskFrames.sweep(royale_config.cache_dir("lock"), {getattr(v[0], "path", None) for v in drawn.values()})
+        sweep_drawn()
         spec = {"track": lk["track"], "grow": lk["grow"], "max_objects": lk["people"], "preview_dir": preview_dir}
         ctrl, checks = rolling_core._build_control(source_video, spec)
         drawn[key] = (ctrl, checks, spec.get("preview_file"))
     return drawn[key]
+
+
+def sweep_drawn():
+    """Takes away the drawings and masks on disk that nothing kept here reads: what a Comfy that was stopped left."""
+    from . import rolling_core
+    had = [x for t in _LOCK_MEMO.get("drawn", {}).values() for x in t] + [getattr(x, "disk", None) for t in _LOCK_MEMO.get("prepared", {}).values() for x in t]
+    rolling_core.DiskFrames.sweep(royale_config.cache_dir("lock"), {getattr(x, "path", None) for x in had})
 
 
 def lock_patch():
@@ -1847,6 +1853,32 @@ def _sums(t):
         d = f.to(torch.float64)
         out.append((float(f"{float(d.sum()):.10g}"), float(f"{float(torch.dot(d, w)):.10g}")))
     return (tuple(t.shape), str(t.dtype), tuple(out))
+
+
+class _Worked(royale_loader._Stretches):
+    """A video made smaller, cut to shape or drawn over a stretch at a time, from one that is itself read that way
+    (royale_loader.LoaderVideo), so a long video never sits in memory whole. make(a, b): its frames a..b-1. name: what
+    was done to what, which with its shape is its fingerprint. keep: the last stretch read is kept, for what asks twice.
+    disk: a rolling_core.DiskFrames it reads from, let go of with it."""
+
+    def __init__(self, shape, make, name, keep=False, disk=None):
+        import hashlib
+        import json
+        self.shape, self.make, self.keep, self.disk, self.had = torch.Size(shape), make, keep, disk, None
+        self.file_id = hashlib.sha1(json.dumps([name, list(shape)], default=str).encode()).hexdigest()
+
+    def _read(self, a, b):
+        if self.had is not None and self.had[0] == (a, b):
+            return self.had[1]
+        x = self.make(a, b)
+        if self.keep:
+            self.had = ((a, b), x)
+        return x
+
+    def close(self):
+        self.had = None
+        if self.disk is not None:
+            self.disk.close()
 
 
 def _tensor_id(t):
@@ -2698,9 +2730,17 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     def stretch(frames, off, n):
         """n frames of a video from its frame off on, held on its first frame before it and its last after it."""
-        if 0 <= off and off + n <= frames.shape[0]:
+        N = int(frames.shape[0])
+        if 0 <= off and off + n <= N:
             return frames[off:off + n]   # no copy
-        return frames[torch.arange(off, off + n).clamp(0, frames.shape[0] - 1)]
+        a = min(max(off, 0), N - 1)
+        x = frames[a:max(a + 1, min(off + n, N))]
+        ahead = min(n - x.shape[0], max(0, -off))
+        return torch.cat([x[:1].expand(ahead, *x.shape[1:]), x, x[-1:].expand(n - x.shape[0] - ahead, *x.shape[1:])])
+
+    def whole(frames):
+        """Every frame of a video handed over whole, read now if it is one read by the stretch."""
+        return frames if torch.is_tensor(frames) else frames[0:frames.shape[0]]
 
     def snd_stretch(snd, off, n):
         """n frames' worth of a sound from video frame off, with silence ahead of its start; None where it has ended."""
@@ -2714,7 +2754,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         return {"waveform": torch.cat([z, rest["waveform"]], -1) if rest is not None else z, "sample_rate": sr}
 
     # A loader video that runs along (handed over by the stretch, remade around someone, steering as a guide) is
-    # prepared once and kept across the run's takes: at the size Comfy's H3 node brings a reference video to anyway
+    # prepared once and kept across the run's takes (one that is read by the stretch is prepared by the stretch too): at the size Comfy's H3 node brings a reference video to anyway
     # (its own canvas rule and resize, so H3 is handed what it was handed before), and for an edit or a guide cut
     # about its centre to the take's shape. Who an edit makes again is followed at the take's size. A 4K clip is
     # never held, copied or followed at 4K.
@@ -2726,10 +2766,38 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     def kept(key, make):
         if key not in prep:
-            while len(prep) >= 6:   # one clip's copies; an older clip's go
-                prep.pop(next(iter(prep)))
+            while len(prep) >= 6 and (len(prep) >= 24 or any(torch.is_tensor(x) for t in prep.values() for x in t)):   # one clip's copies; an older clip's go
+                for x in prep.pop(next(iter(prep))):
+                    if hasattr(x, "close"):
+                        x.close()
+            if key[2] in ("guide", "edit"):   # these may draw on disk
+                sweep_drawn()
             prep[key] = make()
         return prep[key]
+
+    def worked(v, size, fn, name, keep=False):
+        """Every frame of v through fn (frames -> frames of that size): made now for one in memory, by the stretch for one read that way."""
+        N, step = int(v.shape[0]), max(24, 1_500_000_000 // (int(v.shape[1]) * int(v.shape[2]) * 3))   # frames held at a time as the file has them
+        raw = getattr(v, "u8", None)
+
+        def part(a, b):
+            return torch.cat([fn(raw(k, min(b, k + step)) if raw else v[k:min(b, k + step)]) for k in range(a, b, step)])
+        if torch.is_tensor(v):
+            return part(0, N)
+        return _Worked((N, *size), part, [name, v.file_id], keep)
+
+    def smaller(ch, cw):
+        """Frames brought down to ch x cw on the card, by area."""
+        dev = comfy.model_management.get_torch_device()
+
+        def f(x):
+            over = 255 if x.dtype == torch.uint8 else 1
+            return torch.cat([torch.nn.functional.interpolate(x[k:k + 8, ..., :3].to(dev).movedim(-1, 1).float() / over, size=(ch, cw), mode="area")
+                              .clamp(0, 1).movedim(1, -1).cpu() for k in range(0, x.shape[0], 8)])
+        return f
+
+    def as_floats(x):
+        return x[..., :3].float() / 255 if x.dtype == torch.uint8 else x
 
     def canvas(j):
         """Loader video j at the size Comfy's H3 node brings a reference video to (its own canvas rule): (frames,
@@ -2741,9 +2809,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             vh, vw = int(v.shape[1]), int(v.shape[2])
             cw, ch = nm.adapt_canvas(vw, vh)
             if vw * vh > cw * ch:
-                dev = comfy.model_management.get_torch_device()
-                v = torch.cat([torch.nn.functional.interpolate(v[k:k + 8, ..., :3].to(dev).movedim(-1, 1).float(), size=(ch, cw), mode="area")
-                               .clamp(0, 1).movedim(1, -1).cpu() for k in range(0, v.shape[0], 8)])
+                v = worked(v, (ch, cw, 3), smaller(ch, cw), "canvas")
             return v, _tensor_id(v)
         return kept(vkey(j) + ("canvas",), make)
 
@@ -2757,10 +2823,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 return canvas(j)
             ch, cw = (short, vw * short / vh) if vh <= vw else (vh * short / vw, short)
             ch, cw = max(32, round(ch / 32) * 32), max(32, round(cw / 32) * 32)
-            src = refs["videos"][j]
-            dev = comfy.model_management.get_torch_device()
-            v = torch.cat([torch.nn.functional.interpolate(src[k:k + 8, ..., :3].to(dev).movedim(-1, 1).float(), size=(ch, cw), mode="area")
-                           .clamp(0, 1).movedim(1, -1).cpu() for k in range(0, src.shape[0], 8)])
+            v = worked(refs["videos"][j], (ch, cw, 3), smaller(ch, cw), "sized")
             return v, _tensor_id(v)
         return kept(vkey(j) + ("sized", short), make)
 
@@ -2774,11 +2837,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         def make():
             v = canvas(j)[0]
             hh, ww = int(v.shape[1]), int(v.shape[2])
+            x0 = y0 = 0
+            cw, ch = ww, hh
             if ww * h > hh * w:
-                cw = max(1, round(hh * w / h)); x0 = (ww - cw) // 2; v = v[:, :, x0:x0 + cw]
+                cw = max(1, round(hh * w / h)); x0 = (ww - cw) // 2
             elif ww * h < hh * w:
-                ch = max(1, round(ww * h / w)); y0 = (hh - ch) // 2; v = v[:, y0:y0 + ch]
-            v = v.contiguous()
+                ch = max(1, round(ww * h / w)); y0 = (hh - ch) // 2
+            v = worked(v, (ch, cw, 3), lambda x: as_floats(x[:, y0:y0 + ch, x0:x0 + cw]).contiguous(), ["shaped", y0, x0], keep=True)
             return v, _tensor_id(v)
         return kept(vkey(j) + ("shaped", w, h), make)
 
@@ -2796,17 +2861,19 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         """The control video a guide steers by, made once per video and way: (uint8 frames, fingerprint)."""
         def make():
             from . import rolling_core
-            src = shaped(gd["video"])[0]
+            src, src_id = shaped(gd["video"])
+            size = (int(src.shape[1]), int(src.shape[2]), 3)
             if gd["how"] == "as is":
-                ctrl = src[..., :3]
+                ctrl = worked(src, size, lambda x: (x[..., :3].float().clamp(0, 1) * 255).round().to(torch.uint8), "guide", keep=True)
             elif gd["how"] == "edges":
-                ctrl = rolling_core.edges_of(src)
+                ctrl = worked(src, size, rolling_core.edges_of, "edges", keep=True)
             else:
                 disk, _ = rolling_core._build_control(src, {"track": "person", "grow": 40, "max_objects": 2})
-                ctrl = disk[:]   # as long as its clip, which is in memory whole as well: kept beside it
-                disk.close()
-            if ctrl.dtype != torch.uint8:
-                ctrl = (ctrl[..., :3].float().clamp(0, 1) * 255).round().to(torch.uint8)
+                if torch.is_tensor(src):
+                    ctrl = disk[:]   # as long as its clip, which is in memory whole as well: kept beside it
+                    disk.close()
+                else:
+                    ctrl = _Worked((int(src.shape[0]), *size), lambda a, b: disk[a:b], ["edges, people free", src_id], True, disk)
             return ctrl, _tensor_id(ctrl)
         return kept(vkey(gd["video"]) + ("guide", w, h, gd["how"]), make)
 
@@ -2847,13 +2914,26 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             from . import rolling_core
             v, vid = shaped(j)
             F_ = torch.nn.functional
-            small = torch.cat([F_.interpolate(v[k:k + 16, ..., :3].float().movedim(-1, 1), size=(h, w), mode="area").movedim(1, -1)
-                               for k in range(0, v.shape[0], 16)])   # followed at the take's size
-            m, _, _ = rolling_core._track_people(small, {"track": track, "max_objects": 2})
-            del small
-            m = torch.cat([F_.interpolate(m[k:k + 32, None].float(), size=v.shape[1:3], mode="bilinear", align_corners=False)[:, 0]
-                           for k in range(0, m.shape[0], 32)]).clamp(0, 1)
-            return v, m, [vid, track]
+            small = worked(v, (h, w, 3), lambda x: torch.cat([F_.interpolate(x[k:k + 16, ..., :3].float().movedim(-1, 1), size=(h, w), mode="area").movedim(1, -1)
+                                                              for k in range(0, x.shape[0], 16)]), "followed")   # followed at the take's size
+
+            def full(m):
+                return torch.cat([F_.interpolate(m[k:k + 32, None].float(), size=tuple(v.shape[1:3]), mode="bilinear", align_corners=False)[:, 0]
+                                  for k in range(0, m.shape[0], 32)]).clamp(0, 1)
+            if torch.is_tensor(v):
+                return v, full(rolling_core._track_people(small, {"track": track, "max_objects": 2})[0]), [vid, track]
+            N, lost = int(v.shape[0]), 0   # the masks at the size they were followed at, on disk
+            disk = rolling_core.DiskFrames(os.path.join(royale_config.cache_dir("lock"), f"{time.time_ns():x}.npy"), N, h, w, 1)
+            try:
+                for a, m in rolling_core._track_windows(small, {"track": track, "max_objects": 2}):
+                    disk.put(a, (m.clamp(0, 1) * 255).round().to(torch.uint8)[..., None])
+                    lost += int((m.flatten(1).amax(1) == 0).sum())
+            except BaseException:
+                disk.close()
+                raise
+            if lost:
+                print(f"[H3 Rolling] tracking '{track}': nobody found in {lost} of {N} frames")
+            return v, _Worked((N, *v.shape[1:3]), lambda a, b: full(disk[a:b][..., 0].float() / 255), ["mask", vid, track], True, disk), [vid, track]
         return kept(vkey(j) + ("edit", w, h, track), make)
 
     def ex_frames(i):
@@ -3421,7 +3501,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         rv, rt, rs = p["refs"]
         vr = p.get("vrolled") or {}
         videos = [stretch(handed(p, v) if handed(p, v) is not None else canvas(v)[0], vr[v], p["render"]) if v in vr else
-                  handed(p, v) if handed(p, v) is not None else refs["videos"][v] for v in rv] + ([video] if video is not None else [])
+                  whole(handed(p, v) if handed(p, v) is not None else refs["videos"][v]) for v in rv] + ([video] if video is not None else [])
         if p.get("pedit") and p["pedit"]["video"] in vr and p["pedit"]["video"] in rv:   # who is made again, hidden in what H3 is shown
             k = rv.index(p["pedit"]["video"])
             hid = hidden_ref(pieces.index(p), videos[k])

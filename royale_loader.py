@@ -20,6 +20,7 @@ import sys
 import threading
 
 LOADER = "MiniMaxH3MediaLoader"
+STRETCHES = "royale_stretches"   # on a loader item (the storyboard page's): its videos are read a stretch at a time, not whole
 KEY = "h3royale"       # in the bundle: {"pictures", "videos", "video_audios", "audios"}, every one of each
 LIMITS = {"PICTURES": "pictures", "VIDEOS": "videos", "VIDEO_AUDIOS": "video_audios", "AUDIOS": "audios"}
 CHECKED = "1.8.3"      # the newest version of the Fantastic pack this was checked against
@@ -62,6 +63,34 @@ class _lifted:
                     setattr(self.mod, name, n)
 
 
+class _by_stretches:
+    """For the length of one load, the loader's reader gives back each video as a LoaderVideo, which reads only the
+    stretch it is asked for, instead of every frame of it. Only for a loader the storyboard page wrote (STRETCHES):
+    its bundle goes to the Royale box and nowhere else, and the box asks for nothing but stretches."""
+
+    def __init__(self, mod, on):
+        self.mod, self.io = mod, getattr(mod, "media_io", None) if on else None
+
+    def __enter__(self):
+        if self.io is not None:
+            self.mod.media_io = _Reader(self.io)
+
+    def __exit__(self, *exc):
+        if self.io is not None:
+            self.mod.media_io = self.io
+
+
+class _Reader:
+    def __init__(self, io):
+        self._io = io
+
+    def __getattr__(self, name):
+        return getattr(self._io, name)
+
+    def load_video_frames(self, annotated, start=None, end=None, crop=None, mirror=False, resize=None):
+        return LoaderVideo(self._io, annotated, start, end, crop, mirror, resize)
+
+
 def install():
     """Wrap the loader, once. Called when Comfy asks what the Royale box takes, which is before any job with a
     Royale box in it is checked or run, and after every pack has loaded whatever order they load in."""
@@ -88,7 +117,8 @@ def install():
         check = check.__func__
 
         def open_load(self, *a, **kw):
-            with _lifted(mod, was):
+            state = a[0] if a else kw.get("media_state")
+            with _lifted(mod, was), _by_stretches(mod, isinstance(state, str) and f'"{STRETCHES}"' in state):
                 out = load(self, *a, **kw)
             bundle = out[0] if isinstance(out, tuple) and out else None
             if isinstance(bundle, dict) and all(isinstance(bundle.get(k), list) for k in LIMITS.values()):
@@ -236,6 +266,52 @@ def _stamp(*parts):
 def _file_stamp(path):
     st = os.stat(path)
     return [os.path.basename(path), st.st_size, st.st_mtime_ns]
+
+
+class LoaderVideo(_Stretches):
+    """One of the loader's videos as the loader frames it (trim, crop, mirror, size), frames [n, h, w, 3] in 0..1, read
+    with the pack's own reader: the frames are the ones it would have read whole."""
+
+    def __init__(self, io, file, start, end, crop, mirror, resize):
+        self.io, self.file = io, file
+        self.t0, self.fps = float(start or 0), float(getattr(io, "FPS", 24))
+        self.how = {"crop": crop, "mirror": bool(mirror), "resize": resize}
+        path = io.resolve(file)
+        first = self.u8(0, 1)
+        self.shape = (self._count(path, float(end) if end else None), int(first.shape[1]), int(first.shape[2]), 3)
+        self.file_id = _stamp("loader video", _file_stamp(path), self.t0, end, self.how, list(self.shape))
+
+    def _count(self, path, end):
+        """How many frames the pack's reader makes of it: its last frame's time, from the file's packets (nothing is decoded)."""
+        import av
+        import math
+        last, half = None, 0.5 / self.fps
+        with av.open(path) as c:
+            s = c.streams.video[0]
+            if self.t0 > 0:
+                c.seek(int(self.t0 / s.time_base), stream=s, backward=True, any_frame=False)
+            for pk in c.demux(s):
+                if pk.pts is None:
+                    continue
+                t = float(pk.pts * s.time_base)
+                if end is None or t <= end + half:
+                    last = t if last is None else max(last, t)
+                elif pk.dts is not None and float(pk.dts * s.time_base) > end + 1:
+                    break
+        return max(1, math.floor((last - self.t0) * self.fps + 0.5 + 1e-6) + 1) if last is not None else 1
+
+    def u8(self, a, b):
+        """Frames a..b-1 as the file has them, 0..255: a quarter of the memory."""
+        import torch
+        at = {"start": (self.t0 + a / self.fps) or None, "max_frames": b - a, **self.how}
+        try:
+            f = self.io.load_video_frames(self.file, as_uint8=True, **at)[..., :3]
+        except TypeError:   # a version of the pack that only gives them as 0..1
+            f = (self.io.load_video_frames(self.file, **at)[..., :3] * 255).round().to(torch.uint8)
+        return f if f.shape[0] == b - a else torch.cat([f, f[-1:].expand(b - a - f.shape[0], -1, -1, -1)])
+
+    def _read(self, a, b):
+        return self.u8(a, b).float() / 255
 
 
 class LoaderClip(_Stretches):

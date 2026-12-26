@@ -32,6 +32,10 @@
   const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
   // not on the settings page: the page's own, and what every block says for itself (length, hold, seed)
   const HIDE = new Set([...OWN, "keystone", "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed", "upscale_pass"]);
+  // the Royale box's own ways to what cards, bars and pictures on frames do here: not shown, and off in every run,
+  // whatever a template made on the box says
+  const NODES = { pins: [], place: false, place_prompt: "", place_seed: -1, more_places: [], ref_file: { file: "", start: 0, end: 0 }, audio: "auto", source_file: { file: "", start: 0, end: 0 }, audio_2: "auto", source: "", lock: "" };
+  for (const k of Object.keys(NODES)) HIDE.add(k);
   // settings that change no piece (so a block rendered before stays rendered)
   const FREE = new Set([...OWN, "sound", "volume", "frame_labels", "bridge_color"]);
   // of those, the ones that change the clip a take is kept from (labels drawn on it, its sound, colour across a join):
@@ -490,7 +494,7 @@
   const heardOnly = (cards, c) => !!cards.heard && (cards.heard.has(c.id) || (!c.look && !cards.includes(c) && P.cards.some((v) => v.of === c.id && cards.heard.has(v.id))));
   // How H3 gets a file, from what its bar is for. sound: copy (the recording is the sound), under (mixed in afterwards),
   // roll (runs along as a reference), whole (handed over as it is). video: whole, or frames (carried on from)
-  const howOf = (u) => { const c = cardOf(u.card) || {}; return isMod(c) ? "whole" : c.kind === "video" ? (u.use === "continue" ? "frames" : u.use === "guide" ? "guide" : u.use === "swap" || (u.use === "own" && u.how === "roll") ? "roll" : "whole")
+  const howOf = (u) => { const c = cardOf(u.card) || {}; return isMod(c) ? "whole" : c.kind === "video" ? (u.use === "continue" ? "frames" : u.use === "guide" ? "guide" : u.use === "swap" || u.use === "ref" || (u.use === "own" && u.how === "roll") ? "roll" : "whole")
     : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll", "guide"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
@@ -556,7 +560,7 @@
                me ? `${me} (appears throughout [Shot 1]): attribute_transfer - ${me} replaces ${r} in ${V}, mapped exactly onto the same body position, pose, and movement at every moment; no new actions, timing, or framing are introduced.` : "",
                snd ? "<Audio>: fully_copy - <Audio> is reused 1:1 as the target video's complete final audio track." : ""].filter(Boolean),
         amb: snd ? `Audio is copied directly from ${V}` : "" }; }
-    return { is: [], keep: [], job: "", sum: "", amb: "" };   // continue: the film's first shot starts on its last frames
+    return { is: [], keep: [], job: "", sum: "", amb: "" };   // continue: the shot starts on its last frames; ref: the prompts say what it is for, by {its name}
   }
   const onAt = (i) => (P.shots[i] ? onAtRef(sref(P.shots[i])) : []);
   // ---- speech. Words in quotation marks are spoken when a speaking word leads into them (or follows them), or when
@@ -1048,7 +1052,7 @@
       for (const [id, v] of Object.entries(b.parts || {})) head.push(`part ${nm[k]}: ${id} = ${JSON.stringify(v)}`);
       if (b.prompt != null) head.push(`part ${nm[k]}: prompt = ${JSON.stringify(b.prompt)}`); });
     const media = pics.map((r) => refItem("picture", r))
-      .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...v.set })))
+      .concat(vids.map((v) => ({ kind: "video", file: v.file, name: v.file.split("/").pop(), enabled: true, royale_stretches: true, has_audio: v.snd, audio_mode: v.snd ? "paired" : "off", ...v.set })))
       .concat(sounds.map((r, k) => (trims.has(k) ? { kind: "audio", file: r, name: r.split("/").pop(), enabled: true, ...(trimOf(trims.get(k)) ? { trim: trimOf(trims.get(k)) } : {}) } : refItem("audio", r))));
     // start: with nothing after it: nothing loaded is handed over by default. Everything the page loads is on a card
     // or pinned, and goes only where that says; a pinned picture of a block left out of a partial run stays a pin
@@ -1724,6 +1728,7 @@
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
     if (!ks.length) return;
     const vid = (cardOf(cardId) || {}).kind === "video";   // a video goes on the shots it is dropped on, not the flow after
+    if (vid && cardOf(cardId).file) return askVideo(cardOf(cardId), ks);
     const end = (k) => (!vid && hasJoin(k) && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
     return guarded(() => {
       let a = ks[0];
@@ -2539,7 +2544,7 @@
     grab(from, "from"); grab(to, "to");
   }
   const USES = { sound: [["copy", "the recording is the sound", "is the sound"], ["under", "music under the scene", "under"], ["ref", "something to sound like, or heard in the scene", "reference"], ["own", "my own words", "own words"]],
-                 video: [["swap", "put someone in it", "swap"], ["guide", "a structure guide: its layout and camera steer the shots", "guide"], ["continue", "carry on from where it ends", "carry on"], ["own", "my own words", "own words"]] };
+                 video: [["swap", "put someone in it", "swap"], ["ref", "a reference for my prompts", "reference"], ["continue", "carry on from where it ends", "carry on"], ["guide", "follow its layout and camera", "guide"], ["own", "my own words", "own words"]] };
   function useNote(u) {
     const c = cardOf(u.card); if (heardUse(u)) return " · narrator";
     if (c.kind === "place") return framingOf(u) === "frame" && placePic(c) ? " · exact framing" : "";
@@ -3738,8 +3743,7 @@
     return s;
   }
   function markedDOM(t, ref) {   // the engine's marks (storyboard.mk) as tinted spans; what isn't marked is the film's layout
-    const root = el("span", { class: "sv-layout", title: "The film's layout. Click to write it yourself" }), stack = [root], own = partsOf(blockOf(ref));
-    root.onclick = (e) => { if (e.target === root) { lay.fsec = Object.assign({}, lay.fsec, { whole: true }); openFilm("whole"); setTimeout(() => { const d = $("#insp details.ownlayout"); if (d) d.open = true; }, 200); } };
+    const root = el("span", { class: "sv-layout", title: "H3's own layout" }), stack = [root], own = partsOf(blockOf(ref));
     let i = 0, buf = "";
     const flush = () => { if (buf) { stack[stack.length - 1].append(buf); buf = ""; } };
     while (i < t.length) {
@@ -4498,7 +4502,7 @@
   async function drawPlace(c, more) {
     if (job) return;
     c.drawSeed = more && c.drawSeed ? c.drawSeed + 4 : c.drawSeed || newSeed(); save();
-    const S = Object.assign({}, P.settings, { name: `${P.name || "Storyboard"} · place ${c.name}`, seed: 1, seeds_per_arm: 1, arms: "", mode: "places only", shots: 1, same_seed: false,
+    const S = Object.assign({}, P.settings, NODES, { name: `${P.name || "Storyboard"} · place ${c.name}`, seed: 1, seeds_per_arm: 1, arms: "", mode: "places only", shots: 1, same_seed: false,
                                               place: true, place_prompt: c.drawWords.trim(), place_seed: c.drawSeed, more_places: [] });
     // a card with pictures named in the words is in the place: sent as a one-shot film with those cards on it would be
     const named = drawNamed(c);
@@ -4535,27 +4539,62 @@
   }
   // the footage lane: shots added after the last one until the video under the bar is covered, each as long as the
   // bar's first shot, flows between them, the last cut to fit
-  function fillToVideo(u) {
+  const videoLeft = (u) => { const at = startsAt(); return clipFrames(cardOf(u.card)) - (at.get(u.b) + blockLen(u.b) - at.get(u.a)); };   // frames of it past its bar's end
+  function coverVideo(u) {   // the bar over the shots after it, then over new ones at the film's end, until the video is all used
     const c = cardOf(u.card), want = clipFrames(c), first = shotOf(u.a); if (!c || !want || !first) return;
-    edit(() => {
-      for (let n = 0; n < 200; n++) {
-        const at = startsAt(), left = want - (at.get(u.b) + blockLen(u.b) - at.get(u.a)), last = P.shots[P.shots.length - 1];
-        if (left < 22) break;
-        let own = last.join.kind === "flow" ? last.join.len : 0;
-        if (left - own < 22) { last.join.kind = "cut"; own = 0; }
-        const len = GRID.filter((g) => g <= Math.min(first.len, left - own)).pop();
-        if (!len) break;
-        const sh = Object.assign(newShot(), { len, frames: len });
-        P.shots.push(sh); derive();
-        for (const x of P.uses) if (x.b === sref(last)) x.b = sref(sh);   // what was on the last shot is on the new one too
-        u.b = sref(sh);
-      }
+    for (let k = P.shots.indexOf(shotOf(u.b)) + 1; k < P.shots.length && videoLeft(u) >= 22; k++) u.b = sref(P.shots[k]);
+    for (let n = 0; n < 200; n++) {
+      const left = videoLeft(u), last = P.shots[P.shots.length - 1];
+      if (left < 22) break;
+      let own = last.join.kind === "flow" ? last.join.len : 0;
+      if (left - own < 22) { last.join.kind = "cut"; own = 0; }
+      const len = GRID.filter((g) => g <= Math.min(first.len, left - own)).pop();
+      if (!len) break;
+      const sh = Object.assign(newShot(), { len, frames: len });
+      P.shots.push(sh); derive();
+      for (const x of P.uses) if (x.b === sref(last)) x.b = sref(sh);   // what was on the last shot is on the new one too
+      u.b = sref(sh);
+    }
+  }
+  // how many shots all of a video takes from shot k on: laid over a copy of the film, which is then let go
+  function coverCount(c, k) {
+    const film = P; P = JSON.parse(JSON.stringify(P));
+    try { const u = { id: uid(), card: c.id, a: sref(P.shots[k]), b: sref(P.shots[k]), use: "ref" }; P.uses.push(u); coverVideo(u); return P.shots.indexOf(shotOf(u.b)) - k + 1; }
+    finally { P = film; derive(); }
+  }
+  // a video put on shots (ks: their numbers from 0): what it is for, and when it is longer than they are, how much of it
+  const VIDEO_WAYS = [["swap", "Put someone in it", () => "Your character takes the place of someone in the video."],
+                      ["ref", "A reference for my prompts", (c) => `Write {${c.name}} in a prompt to say what to use from the video.`],
+                      ["continue", "Carry on from where it ends", () => "The shot starts on the video's last frames."],
+                      ["guide", "Follow its layout and camera", () => "The shots keep the video's framing and camera movement. Your prompts say what is in them."]];
+  function askVideo(c, ks) {
+    return new Promise((done) => {
+      const runs = []; for (const k of ks) { const r = runs[runs.length - 1]; if (r && r[1] === k - 1) r[1] = k; else runs.push([k, k]); }
+      const [a, b] = runs[0], one = runs.length === 1, long = one && videoLeft({ card: c.id, a: sref(P.shots[a]), b: sref(P.shots[b]) }) >= 22;
+      let use = "swap", all = long; const n = long ? coverCount(c, a) : 0;
+      const ways = el("div", { class: "ways" }), how = el("div", { class: "seg" });
+      const paint = () => {
+        ways.replaceChildren(...VIDEO_WAYS.filter(([k]) => !basic() || !USE_TIER[k]).map(([k, t, says]) => el("button", { class: "way" + (k === use ? " on" : ""), "data-use": k, onclick: () => { use = k; paint(); $(".way.on", ways).focus(); } }, el("b", { text: t }), el("span", { class: "dim sm", text: says(c) }))));
+        how.replaceChildren(...[[true, `Cover all of it (${n} shot${n === 1 ? "" : "s"})`], [false, a === b ? "Just this shot" : `Just these ${b - a + 1} shots`]].map(([v, t]) => el("button", { class: all === v ? "on" : "", text: t, onclick: () => { all = v; paint(); } })));
+        len.style.display = long && use !== "continue" ? "" : "none";
+      };
+      const len = part(`The video is ${secs(clipFrames(c))}, ${a === b ? "the shot" : "the shots"} ${secs(startsAt().get(sref(P.shots[b])) + blockLen(sref(P.shots[b])) - startsAt().get(sref(P.shots[a])))}`, how);
+      paint();
+      const put = async () => {
+        closeDialog(); let u;
+        await guarded(() => { for (const [x, y] of runs) { u = { id: uid(), card: c.id, a: sref(P.shots[x]), b: sref(P.shots[use === "continue" ? x : y]), ...freshUse(c), use }; if (use !== "swap") delete u.who; P.uses.push(u); }
+          if (long && all && use !== "continue") coverVideo(u); });
+        if (P.uses.includes(u)) select("use", u.id);
+        done(true);
+      };
+      dialog(dlgHead(`What is ${c.name} for?`), ways, len, dlgFoot(null, el("button", { text: "Cancel", onclick: () => { closeDialog(); done(false); } }), el("button", { class: "go", text: ks.length === 1 ? "Put it on the shot" : "Put it on the shots", onclick: put })));
     });
   }
   // what each use of a sound's or a video's bar does, on hovering its list
   const USE_TIPS = { copy: "The recording itself is the sound on these shots, from the first one on, and the picture is drawn to fit it.",
                      under: "Laid in after rendering. H3 never hears it, and changing it renders nothing again.",
                      swap: "Each shot under the bar gets the stretch of the video that falls on it, from the bar's start.",
+                     ref: "Each shot under the bar is handed the stretch of the video that falls on it, from the bar's start. Its name in curly brackets in a prompt means the video.",
                      guide: "Each shot under the bar is steered by the stretch of the video that falls on it, from the bar's start. The words still say what is in it.",
                      continue: "The shot the bar starts on opens on the video's last frames and goes on from there. Nothing is added to the words." };
   function useFields(u, c) {
@@ -4578,6 +4617,12 @@
       setUse(u, v);
     };
     out.push(prow("It is for", pick(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use])));
+    if (c.kind === "video" && !["frames", "whole"].includes(howOf(u)) && P.uses.includes(u) && videoLeft(u) >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(videoLeft(u))} of the video is past this bar.` }),
+      el("button", { text: "Cover all of it", title: "The bar goes on over the shots after it, and shots are added at the film's end for the rest", onclick: () => guarded(() => coverVideo(u)) })));
+    if (u.use === "ref" && c.kind === "video" && P.uses.includes(u)) {
+      const pos = posMap(), quiet = P.shots.filter((s) => pos.get(u.a) <= pos.get(sref(s)) && pos.get(sref(s)) <= pos.get(u.b) && !(s.text || "").includes(`{${c.name}}`)), about = (P.about || "").includes(`{${c.name}}`);
+      if (quiet.length && !about) out.push(el("div", { class: "note warn", text: `Write {${c.name}} in the prompt to say what to use from the video. Not in it yet: ${quiet.length > 6 ? `${quiet.length} shots` : quiet.map((s) => `shot ${P.shots.indexOf(s) + 1}`).join(", ")}.` }));
+    }
     if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([prow("Size", pick(VSIZES, vidSize(u), (v) => { u.size = v; }), { tip: "The size H3 is handed it at." })]));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "note" + (warn ? " warn" : ""), text });
@@ -4595,7 +4640,8 @@
     } else if (u.use === "under") {
       if (u.db == null) u.db = -8;
       out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -8, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -8 = a bed under talk.", set: (v) => edit(() => { u.db = v; }) }));
-    } else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: md ? "the warm, unhurried tone of the voice" : "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
+    } else if (u.use === "ref" && c.kind === "video") { /* the prompts say it */ }
+    else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: md ? "the warm, unhurried tone of the voice" : "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
       md ? null : tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
     else if (u.use === "swap") {
       const ofBox = lineBox(u, "of", "Say who they replace: the man in the pirate hat");
@@ -4635,11 +4681,6 @@
       }
       out.push(sec("use:more", "More", [fld("Added to the summary", field(u, "sum", "textarea"), { cls: "cf" }), fld("In place of the soundscape", field(u, "amb", "input", { type: "text" }), { cls: "cf" })],
         { force: !!(oneLine(u.sum) || oneLine(u.amb)) }));   // anything set always shows
-    }
-    if (c.kind === "video" && howOf(u) !== "frames" && howOf(u) !== "whole" && P.uses.includes(u) && u.b === sref(P.shots[P.shots.length - 1])) {
-      const at = startsAt(), left = clipFrames(c) - (at.get(u.b) + blockLen(u.b) - at.get(u.a));
-      if (left >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(left)} of the video is past the last shot.` }),
-        el("button", { text: "Add shots to cover it", onclick: () => fillToVideo(u) })));
     }
     if (c.kind === "video" && howOf(u) !== "whole" && howOf(u) !== "frames" && P.uses.includes(u)) {
       const at = startsAt(), len = clipFrames(c), bar = at.get(u.b) + blockLen(u.b) - at.get(u.a);
@@ -6233,19 +6274,9 @@ void main() {
     if (tplCache) return tplCache;
     try { const r = await fetch(`/api/userdata/${TPL_FILE}`, { cache: "no-store" }); return (tplCache = r.ok ? (await r.json()).templates || {} : {}); } catch (e) { return {}; }
   }
-  function wholeFilm(box, want) {   // what is true of the whole film: what it is, its spoken language, the prompt's layout. want: only that tier's part (basic)
+  function wholeFilm(box) {   // what every shot shares: the words sent to all of them, the spoken language, the keystone
     const one = (key, attrs) => { const i = el("input", Object.assign({ type: "text" }, attrs)); i.value = P[key] || ""; i.onfocus = () => snap(); i.oninput = () => { P[key] = i.value; changed(); }; return i; };
-    const ta = el("textarea", { style: "min-height:200px", placeholder: "Empty: the page writes H3's layout for you (its six sections, with every shot's cards, words, looks, soundscape and music in their places)." });
-    ta.value = P.scene || ""; ta.onfocus = () => snap(); ta.oninput = () => { P.scene = ta.value; changed(); };
-    const pick = el("select", {}, el("option", { value: "", text: "Start from a saved prompt…" }));
-    templates().then((tpl) => { for (const n of Object.keys(tpl).filter((n) => (tpl[n].prompt || "").trim())) pick.append(el("option", { value: n, text: n })); pick.style.display = pick.options.length > 1 ? "" : "none"; });
-    pick.onchange = async () => { const n = pick.value, tpl = await templates(); pick.value = ""; if (n && tpl[n] && (!ta.value.trim() || await ask("Replace the layout with the saved one?", { yes: "Replace" }))) { snap(); ta.value = P.scene = tpl[n].prompt; changed(); } };
-    const written = !!(P.scene || "").trim();   // anything set always shows
-    const own = sec("film:layout", "Write the layout yourself", [ta, el("div", { class: "fs-acts" }, el("button", { text: "Start from the page's layout", onclick: () => { snap(); ta.value = P.scene = layoutText(); changed(); } }), pick,
-        el("span", { class: "grow" }), el("button", { text: "Empty it", onclick: () => { snap(); ta.value = P.scene = ""; changed(); } }))],
-      { force: written, tier: 3, tip: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." });
-    own.classList.add("ownlayout", "fs");
-    if (want === 2) { own.dataset.tier = 2; box.append(own); return; }   // basic: in the Advanced fold, as its sections are
+    const written = !!(P.scene || "").trim();   // a layout of its own: only from storyboard text that brings one
     const [ab, abList] = aboutBox("Write what never changes: who's in it, where they are and what they're doing."); abList.dataset.tier = 1;
     box.append(fld("Sent to every shot", ab, { tip: "It opens the prompt of every shot and every bridge. A card's name here puts it on all of them.", tier: 1, cls: "draww about" }), abList);
     if (written) box.append(el("div", { class: "note fs-line" }, el("span", { text: "The prompt's layout is written by hand, so this box isn't sent" }),
@@ -6256,18 +6287,15 @@ void main() {
     const fp = Object.entries(P.parts || {});
     if (fp.length) box.append(part("Changed in the whole film", fp.map(([pid, v]) => el("div", { class: "fs-line" },
       el("span", { text: `${partName(pid)}${v ? "" : ": left out"}` }), el("button", { text: "Put back", onclick: () => { snap(); delete P.parts[pid]; changed(); draw(); } })))));
-    if (want !== 1) box.append(own);
   }
   // with nothing selected, the panel is the film: the whole film, then its settings, each section folding
   let filmBadFor = null;
   function filmPanel(box) {
     if (isMV()) box.append(phead("This music video"), songSection());
     else if (!P.shots.length) box.append(el("div", { class: "note", text: "Start with “+ shot” on the timeline and say what happens in it." }));
-    // basic: each section's advanced and expert rows in a section of the same name in the Advanced fold at the bottom
-    wholeFilm(box, basic() ? 1 : undefined);
+    wholeFilm(box);   // basic: every section below Render settings is in the Advanced fold
     const sets = el("div", { class: "setbody" }); box.append(sets);
     const adv = advFold(box, "film", basic() ? [] : null);
-    if (adv) wholeFilm(adv, 2);
     drawSettings(sets, adv).then(() => { if (scrollKeep != null && $("#insp").contains(sets)) { $("#insp").scrollTop = scrollKeep; scrollKeep = null; } }, () => { scrollKeep = null; });
     if (filmBadFor !== P.id && P.shots.length) { filmBadFor = P.id; checkFilm().then((b) => { filmBad = b; if (b) redrawSettings(); }); }
   }
@@ -6302,11 +6330,11 @@ void main() {
   function openFilm(section) {   // the film's panel, at one of its sections ("whole": its top; else one of the Royale box's groups)
     sel = { type: null, ids: [] };
     if (lay.insp) lay.insp = false;
-    if (section && basic()) lay.adv = Object.assign({}, lay.adv, { film: true });
+    if (section && !["whole", "loras"].includes(section) && basic()) lay.adv = Object.assign({}, lay.adv, { film: true });
     keepLay(); applyLay(); draw();
     if (section === "whole") setTimeout(() => { $("#insp").scrollTop = 0; }, 150);
     else if (section) setTimeout(() => {   // the section, and whatever it is folded inside, opened
-      const e = [`film:${section}`, `film:${section}~`, `film:own:${section}`, `film:own:${section}~`].map((k) => $(`#insp [data-sec="${k}"]`)).find(Boolean); if (!e) return;
+      const e = [`film:${section}`].map((k) => $(`#insp [data-sec="${k}"]`)).find(Boolean); if (!e) return;
       for (let d = e; d; d = d.parentElement && d.parentElement.closest("#insp details")) d.open = true;
       e.scrollIntoView({ block: "start" });
     }, 150);
@@ -6431,6 +6459,7 @@ void main() {
           const singers = (c.sung || []).map(([n]) => (byName.get(n) || {}).id).filter(Boolean);
           ways.set(name, { card, how: c.kind === "song" ? "copy" : "", params: mine ? { ...same, ...(c.sung ? { who: singers } : {}) } : c.sung ? { use: "copy", who: singers }
             : { use: "own", is: c.desc || "", keep: c.keep || "", job: c.job || "", sum: c.sum || "", amb: c.amb || "", how: c.kind === "song" ? "copy" : "whole", sound: /audio reuse/.test(c.job || "") } });
+          if (kind === "video" && !mine && !c.desc && !c.keep && !c.job && !c.sum && !c.amb) ways.get(name).params = { use: "ref" };   // handed over with nothing said of it
           if (kind === "video") ways.get(name).params.size = c.size ? String(c.size) : "own";   // no size line: H3's own
           byNo.set((kind === "video" ? "video " : "audio ") + (kind === "video" ? c.video : c.audio), name);
           continue;
@@ -6609,10 +6638,9 @@ void main() {
     const S = tn ? (await templates())[tn] || null : null;
     const from = S ? S.settings : start === "defaults" ? {} : await lastSettings();
     P = blank(Object.assign({}, def, JSON.parse(JSON.stringify(from || {}))));
-    if (!S) P.settings.keystone = false;   // it is the last film's own, as its bars are
+    P.settings.keystone = false;   // each film's own, as its bars are
     if (+pref["sb.hold"]) P.flowHold = +pref["sb.hold"];
     P.language = String(pref["sb.language"] || "").trim() || "English";
-    if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
     undo = []; redo = []; sel = { type: null, ids: [] }; job = null; roll = null; drops = [];
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); replan(); save(); untouched = rev;
@@ -6625,7 +6653,7 @@ void main() {
     return {};
   }
   // what a new film starts from, as Settings and the Films window offer it
-  const startOpts = (tpl) => [["last", "the last film's settings"], ["defaults", "the defaults"], ...Object.keys(tpl).map((n) => ["tpl:" + n, "saved settings: " + n])];
+  const startOpts = (tpl) => [["last", "the last film's settings"], ["defaults", "the defaults"], ...Object.keys(tpl).map((n) => ["tpl:" + n, "template: " + n])];
   // the Films window: a click picks a film, Ctrl+click one more, Shift+click every film from the last one clicked;
   // a double-click, Enter or its Open button opens it; its ✕ or Delete takes it, with the films picked beside it
   async function deleteFilm(id) {   // its file and the takes kept for it
@@ -6690,7 +6718,7 @@ void main() {
   async function defaults() { const p = await panelInfo(), d = {}; for (const f of p.fields) d[f.key] = JSON.parse(JSON.stringify(f.default)); return d; }
   const REDRAW = new Set(["eta", "s_noise", "sampler_name", "loras"]);   // what greys out something else on the settings page
   // the film's settings as a run is handed them
-  const runSettings = (name, arms) => Object.assign({}, P.settings, { name: name || P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: arms || "", mode: "run", shots: 1, same_seed: false });
+  const runSettings = (name, arms) => Object.assign({}, P.settings, NODES, { name: name || P.name || "Storyboard", seed: 1, seeds_per_arm: 1, arms: arms || "", mode: "run", shots: 1, same_seed: false });
   // what a run refuses about the film as it stands, through the Royale box's own run up to where it would start
   // rendering (nothing is queued): its words, or null. No shots: no verdict
   let filmBad = null, checkSeq = 0, setNote = "";
@@ -6702,20 +6730,28 @@ void main() {
   }
   // which bucket of the settings inventory each row is in (1 everyone, 2 advanced, 3 expert, 4 the box's own route to
   // something the page does its own way); marked on the row for the toolsets to come, nothing more yet
-  const TIER = { model: 1, aspect_ratio: 1, megapixels: 1, resolution: 1, model_kind: 2, steps: 2, loras: 2, sound: 2, volume: 2,
-                 pins: 4, place: 4, place_prompt: 4, place_seed: 4, more_places: 4, ref_file: 4, audio: 4, source_file: 4, audio_2: 4, source: 4, lock: 4 };
-  // the film's panel's sections, by how often they are needed: the Royale box's group each one shows, its title, its
-  // hover text. Every tier 4 row (the box's own way to something the page does itself) is in the last one, "own"
-  const FSECS = [["size", "Picture"], ["every", "Model"], ["loras", "LoRAs"], ["sampling", "Sampling"], ["audio", "Sound"], ["long", "Shots and bridges"],
-                 ["upscale", "Upscale", "How a take is upscaled."], ["refs", "Reference pictures"], ["pins", "Pictures on frames"], ["review", "For review"]];
-  const OPEN0 = { "film:size": true, "film:every": true };   // the sections open the first time
+  const TIER = { model: 1, aspect_ratio: 1, megapixels: 1, resolution: 1, steps: 1, loras: 1, upscale_megapixels: 1, upscale_steps: 1, model_kind: 2, sound: 2, volume: 2 };
+  // Render settings, open at the top of the film's settings, in the order they are reached for (the owner, 12-26); the two of Upscale are one row
+  const GO = ["aspect_ratio", "resolution", "megapixels", "model", "steps", "upscale_megapixels", "loras"], INGO = new Set([...GO, "upscale_steps"]);
+  // the sections under it, most used first: the Royale box's group each one shows, its title, its hover text
+  const FSECS = [["sampling", "Sampling"], ["upscale", "Upscale", "How a take is upscaled."], ["audio", "Sound"], ["long", "Shots and bridges"], ["every", "Model files"],
+                 ["refs", "Reference pictures"], ["pins", "Pictures on frames"], ["review", "For review"]];
+  const FIRST = ["scheduler", "audio_shift", "sampler_name", "shift"];   // of Sampling: what changes with the model, first
   // a setting's name on the film's panel: the box's own, in sentence case
   const SETLAB = { aspect_ratio: "Shape", megapixels: "Megapixels", resolution: "Width × height", sampler_name: "Sampler", audio_shift: "Audio shift", s_noise: "S noise",
-                   upscale_megapixels: "Megapixels", upscale_steps: "Steps", upscale_denoise: "Denoise", upscale_model: "Model", upscaler: "Upscaler", refmod_pictures: "RefMod pictures",
-                   frame_labels: "Frame labels", place_prompt: "Place prompt", place_seed: "Place seed", pin_hold: "Hold (picture)", pin_hold_sound: "Hold (sound)" };
+                   upscale_megapixels: "Megapixels", upscale_steps: "Steps", upscale_denoise: "Denoise", upscale_model: "Model", upscaler: "Upscaler", refmod_pictures: "RefMod pictures", volume: "Loudness normalization",
+                   frame_labels: "Frame labels", pin_hold: "Hold (picture)", pin_hold_sound: "Hold (sound)" };
   const setLab = (f) => SETLAB[f.key] || ((t) => t.charAt(0).toUpperCase() + t.slice(1))(String(f.lab || f.key).replace(/_/g, " "));
   // a section of the film's panel: the kit's, kept per browser under its key, with the film panel's own look
-  const fsec = (key, title, kids, o = {}) => { const d = sec(key, title, kids, Object.assign({ open: !!OPEN0[key] }, o)); d.classList.add("fs"); return d; };
+  const fsec = (key, title, kids, o = {}) => { const d = sec(key, title, kids, o); d.classList.add("fs"); return d; };
+  // what the picture comes to, in pixels: the engine's own sum (rolling_royale.size_for), each side to the nearest 32
+  function sizeAt(mp) {
+    const S = P.settings || {}, m = /^(\d+(?:\.\d+)?):(\d+(?:\.\d+)?)/.exec(S.aspect_ratio || ""); let r = m && [+m[1], +m[2]];
+    if (/Custom/.test(S.aspect_ratio || "") && Array.isArray(S.resolution)) r = S.resolution;
+    if (!r || !(+mp > 0) || !(r[0] > 0) || !(r[1] > 0)) return "";
+    const k = Math.sqrt(+mp * 1024 * 1024 / (r[0] * r[1])), even = (x) => { const n = x * k / 32, f = Math.floor(n); return Math.max(32, (n - f === 0.5 ? f + (f % 2) : Math.round(n)) * 32); };
+    return `${even(r[0])} × ${even(r[1])}`;
+  }
   const redrawSettings = () => { if (!sel.type) drawInspector(); };
   async function drawSettings(body, adv) {   // adv: basic's Advanced fold, for the advanced and expert rows
     const pn = await panelInfo(), S = P.settings, tpl = await templates();
@@ -6730,14 +6766,16 @@ void main() {
       filmBad = now; if (redraw || !!now !== !!was || REDRAW.has(k)) redrawSettings();
     };
     if (setNote || filmBad) body.append(el("div", { class: "note warn", text: setNote || "A render refuses these settings: " + filmBad }));
-    {   // saved settings: load, save, delete. The list shows the ones the film was given last (P.tpl), else the ones it matches
+    const go = part("Render settings", []); go.classList.add("fs", "gobox"); body.append(go);
+    {   // templates of all of these settings: load, save, delete. The list shows the ones the film was given last (P.tpl), else the ones it matches
       const def = await defaults(), full = (x) => { const o = Object.assign({}, def, x); return JSON.stringify(Object.keys(o).sort().map((k) => [k, o[k]])); };
       if (!body.isConnected) return;
       const names = Object.keys(tpl), mine = full(S), on = names.includes(P.tpl) ? P.tpl : names.find((n) => full(tpl[n].settings) === mine) || "";
-      const ts = el("select", {}, names.length && !on ? el("option", { value: "", text: "Pick one…" }) : null, ...names.map((n) => el("option", { value: n, text: n }))); ts.value = on;
-      const load = el("button", { text: "Load", onclick: () => tplLoad(ts.value) }), del = ibtn("✕", "Delete these saved settings", () => tplDel(ts.value));
+      const ts = el("select", {}, on ? null : el("option", { value: "", text: names.length ? "Load saved render settings…" : "None saved yet" }), ...names.map((n) => el("option", { value: n, text: n }))); ts.value = on;
+      const load = el("button", { text: "Load", onclick: () => tplLoad(ts.value) }), del = ibtn("✕", "Delete this template", () => tplDel(ts.value));
       (ts.onchange = () => { load.disabled = del.disabled = !ts.value; })();
-      (adv || body).append(part("Settings", el("div", { class: "fs-acts tpl" }, ts, load, el("button", { text: "Save as…", onclick: () => tplSave(ts.value) }), del), { tier: 2 }));
+      go.append(prow("Template", ts, { cls: "tpl", tip: "Every setting from here down, saved under a name: size, model, steps, upscale, LoRAs, sampling, sound and the rest. Not the shots, the cards or the keystone." }),
+        el("div", { class: "fs-acts tplsave" }, load, el("button", { text: "Save these as a template…", onclick: () => tplSave(ts.value) }), del));
     }
     const dials = (pn.dials || {})[S.sampler_name ?? (pn.fields.find((x) => x.key === "sampler_name") || {}).default] || {};
     const num = (v, f, on) => { const i = el("input", { type: "number", min: f.min, max: f.max, step: f.step || (f.t === "int" ? 1 : "any") }); i.value = v == null ? "" : v; i.onchange = () => on(i.value === "" ? "" : +i.value); return i; };
@@ -6749,6 +6787,18 @@ void main() {
     // one setting's row, in the kit's form
     const rowOf = (f) => {
       const v = S[f.key] === undefined ? f.default : S[f.key], o = { tip: f.tip || null, tier: TIER[f.key] || 3 }, lab = setLab(f);
+      if (f.key === "aspect_ratio") f = Object.assign({}, f, { opts: (f.opts || []).filter((x) => x === v || x !== "Same as the video") });   // the box's own videos only, and the page has none
+      if (f.key === "megapixels") {
+        const i = num(v, f, (x) => set(f.key, x === "" ? f.default : x)), px = word(sizeAt(v)); i.oninput = () => { px.textContent = sizeAt(i.value); };
+        return prow(lab, [i, px], o); }
+      if (f.key === "upscale_megapixels") {
+        const st = pn.fields.find((x) => x.key === "upscale_steps"), i = num(v, f, (x) => set(f.key, x === "" ? f.default : x)), at = () => { i.title = sizeAt(i.value); }; at(); i.oninput = at;
+        return prow("Upscale", [i, word("MP"), ...(st ? [num(S.upscale_steps === undefined ? st.default : S.upscale_steps, st, (x) => set("upscale_steps", x === "" ? st.default : x)), word("steps")] : [])],
+          Object.assign(o, { cls: "two", tip: "What Upscale, in the top bar, makes of a take: how big, and in how many steps." })); }
+      if (f.key === "sound") return tk("Save without sound", !v, (c) => set(f.key, !c), Object.assign(o, { tip: "The saved video has no sound in it. Nothing is rendered again." }));
+      if (f.key === "volume") {
+        const x = el("select", {}, ...[["off", "Off"], ["match", "Whole film"], ["level", "Moment by moment"]].map(([k, t]) => el("option", { value: k, text: t }))); x.value = v || "off"; x.onchange = () => set(f.key, x.value);
+        return prow(lab, x, Object.assign(o, { tip: "Brings the saved video to -14 LUFS, a common loudness for online video. Nothing is rendered again.\nWhole film: one change for all of it, so quiet parts stay quieter than loud ones.\nMoment by moment: quiet parts come up and loud parts come down." })); }
       if (f.t === "combo") { const x = sel_(v, f.opts, (y) => set(f.key, y, true));
         if (f.key === "sampler_name") for (const op of x.options) { const d = (pn.dials || {})[op.value] || {}, miss = ["eta", "s_noise"].filter((k) => said(S[k]) && !(k in d));
           if (miss.length && op.value !== v) { op.disabled = true; op.text += ` (no ${miss.map((k) => k.replace("_", " ")).join(" or ")})`; } }
@@ -6764,7 +6814,7 @@ void main() {
         return prow(lab, [sel_(ov.file, ["", ...(f.opts || [])], (x) => set(f.key, Object.assign(ov, { file: x }))), word("from"), num(ov.start, { step: 0.1, min: 0 }, (x) => set(f.key, Object.assign(ov, { start: +x || 0 }))),
           word("to"), num(ov.end, { step: 0.1, min: 0 }, (x) => set(f.key, Object.assign(ov, { end: +x || 0 }))), word("s")], Object.assign(o, { cls: "fs-vid" })); }
       if (f.t === "loras") {
-        const list = Array.isArray(v) ? v : [], box = el("div", { class: "fs-loras", "data-tier": o.tier });
+        const list = Array.isArray(v) ? v : [], box = el("div", { class: "fs-loras", "data-tier": o.tier, "data-sec": "film:loras" }, el("span", { class: "pl", text: "LoRAs", title: o.tip }));
         const now = () => JSON.parse(JSON.stringify(Array.isArray(S[f.key]) ? S[f.key] : []));   // a second change in a row must not undo the first
         list.forEach((l, k) => {
           const up = (key, x) => { const next = now(); if (next[k]) { next[k][key] = x; set(f.key, next); } };
@@ -6791,25 +6841,14 @@ void main() {
         { tier: 3, tip: "How a new bridge joins its shots. Every new bridge starts with this; each bridge can still have its own.", cls: "fs-wrap" });
     };
     // every row shown, by the section it goes in; a group of the box's this page doesn't place goes after "For review" under its own title
-    const rows = pn.fields.filter((f) => !HIDE.has(f.key) && shown(f)), title = Object.fromEntries(pn.groups.map(([g, t]) => [g, t]));
-    const secs = [...FSECS, ...pn.groups.filter(([g]) => !FSECS.some(([x]) => x === g)).map(([g, t]) => [g, t])];
-    const own = (f) => (TIER[f.key] || 3) === 4;
-    const tierOf = (f) => Math.min(3, TIER[f.key] || 3);
-    // basic: the everyone rows in the panel's body, the rest in a section of the same name in the Advanced fold
-    for (const [into, inAdv] of adv ? [[body, false], [adv, true]] : [[body, false]]) {
-      const here = (f) => !adv || (inAdv ? tierOf(f) > 1 : tierOf(f) === 1), sfx = inAdv ? "~" : "";
-      const secTier = (fs) => (adv ? (inAdv ? 2 : 1) : Math.min(...fs.map((f) => TIER[f.key] || 3)));
-      for (const [g, t, tip] of secs) {
-        const fs = rows.filter((f) => f.group === g && !own(f) && here(f));
-        const join = g === "long" && !basic();
-        if (!fs.length && !join) continue;
-        const kids = fs.map(rowOf); if (join) kids.push(bridgesJoin());
-        const loras = fs.find((f) => f.t === "loras");
-        into.append(fsec(`film:${g}${sfx}`, t, kids, { tier: fs.length ? secTier(fs) : 3, tip: tip || (loras && loras.tip) || null }));
-      }
-      const mine = pn.groups.map(([g]) => [g, rows.filter((f) => f.group === g && own(f) && here(f))]).filter(([, fs]) => fs.length);
-      if (mine.length) into.append(fsec(`film:own${sfx}`, "The Royale box's own", mine.map(([g, fs]) => fsec(`film:own:${g}${sfx}`, title[g], fs.map(rowOf), { tier: secTier(fs) })),
-        { tier: secTier(mine.flatMap(([, fs]) => fs)), tip: "Film-wide settings of the Royale box for what this page does with cards, bars and pictures on frames." }));
+    const rows = pn.fields.filter((f) => !HIDE.has(f.key) && shown(f));
+    const secs = [...FSECS, ...pn.groups.filter(([g]) => !FSECS.some(([x]) => x === g)).map(([g, t]) => [g, t])], first = (f) => { const k = FIRST.indexOf(f.key); return k < 0 ? 99 : k; };
+    go.append(...GO.map((k) => rows.find((f) => f.key === k)).filter(Boolean).map(rowOf));
+    for (const [g, t, tip] of secs) {   // basic: in the Advanced fold
+      const fs = rows.filter((f) => f.group === g && !INGO.has(f.key)).sort((a, b) => first(a) - first(b)), join = g === "long" && !basic();
+      if (!fs.length && !join) continue;
+      const kids = fs.map(rowOf); if (join) kids.push(bridgesJoin());
+      (adv || body).append(fsec(`film:${g}`, t, kids, { tier: adv ? 2 : fs.length ? Math.min(...fs.map((f) => TIER[f.key] || 3)) : 3, tip: tip || null }));
     }
   }
   async function writeTemplates(all) {
@@ -6818,17 +6857,18 @@ void main() {
   }
   async function tplLoad(name) {
     const t = (await templates())[name]; if (!t) return;
-    snap(); P.settings = Object.assign(await defaults(), t.settings); P.tpl = name; changed(); filmBad = await checkFilm(); draw(); say(`Loaded “${name}”.`);
+    const key = P.settings.keystone; snap(); P.settings = Object.assign(await defaults(), t.settings, { keystone: key }); P.tpl = name;   // the keystone is this film's own, as its bars are
+    changed(); filmBad = await checkFilm(); draw(); say(`Loaded “${name}”.`);
   }
   async function tplSave(cur) {
-    const name = ((await ask("Save these settings as:", { value: cur || P.name, yes: "Save" })) || "").trim(); if (!name) return;
+    const name = ((await ask("Save these render settings as a template called:", { value: cur || P.name, yes: "Save" })) || "").trim(); if (!name) return;
     const all = await templates();
-    if (all[name] && !await ask(`Replace the saved settings called “${name}”?`, { yes: "Replace" })) return;
+    if (all[name] && !await ask(`Replace the template “${name}”?`, { yes: "Replace" })) return;
     all[name] = { settings: Object.assign({}, P.settings), prompt: P.scene || "", storyboard: compile().storyboard };
     try { await writeTemplates(all); P.tpl = name; saveAside(); redrawSettings(); say(`Saved as “${name}”.`); } catch (e) { say("Couldn't save: " + e.message, true); }
   }
   async function tplDel(name) {
-    const all = await templates(); if (!all[name] || !await ask(`Delete the saved settings called “${name}”?`, { yes: "Delete" })) return;
+    const all = await templates(); if (!all[name] || !await ask(`Delete the template “${name}”?`, { yes: "Delete" })) return;
     delete all[name];
     try { await writeTemplates(all); redrawSettings(); } catch (e) { say("Couldn't delete: " + e.message, true); }
   }

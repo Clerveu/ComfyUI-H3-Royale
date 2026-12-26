@@ -491,7 +491,7 @@ Soundscape, Music         their own sections. Music is score the characters don'
 Sound file, Video         a file; each bar says what it is for, and that picks the lines
 Picture                   a picture with the person's own two lines (a palette, an abstract image)
 ```
-- **What a bar is for.** Sound: the recording is the sound; music under the scene; a reference; my own words. Video: put someone in it (the default); carry on from where it ends (first shot only, the engine's own continue, no words added); my own words. My own words starts from the lines the last choice would have sent.
+- **What a bar is for.** Sound: the recording is the sound; music under the scene; a reference; my own words. Video (asked in a window as it is put on a shot, with how much of a long one to cover; 12-26): put someone in it; a reference for my prompts (each shot handed its stretch, no words added, `{its name}` in a prompt means it); carry on from where it ends (no words added); follow its layout and camera (Full). My own words is only there where a film read from text has it.
 - **The wording** of a swap and a copied song is the owner's, from jobs that worked, with who and whom left open. It is in one place in the page and isn't changed without the owner.
 - **A narrator** is a choice on a character's bar ("a narrator: heard, not seen"): no subject, no pictures, and "Female / Male narrator voice (S1)" as the speaker label, never their looks. Someone on screen can have a line as a voiceover: it goes out as that narrator voice, then "<Subject 1>'s lips remain completely closed." as a sentence of its own (H3 still moves the lips; left as H3's).
 - **Copying a movement is gone (the owner, 12-16).** It failed in every render (0 of 6, with the summary and keep line H3's guide asks for, and with the movement written out in the shot). A movement from a video is the person's own words on the bar.
@@ -852,8 +852,9 @@ In this order:
   words don't name is outlined), Takes with the render button, Length, After rendering, then in Full pictures on frames
   and its own settings. A card: thumbnail, name and colour in the heading; its words; its pictures (one tile takes
   pictures and videos; a place's Have H3 draw it under them); Keep only once it has a picture; a voice; actions last.
-  A bar: On these shots, then The card. The film: what it is and its language, then its settings on the same rows,
-  sections by how often they are needed, the box's own routes (pins list, places, long videos) in one section last.
+  A bar: On these shots, then The card. The film (the Whole film tab; 12-26): what is sent to every shot, its language, the
+  keystone; Render settings, always open (template, shape, megapixels, model, steps, upscale, LoRAs: the owner's order); the rest folded, most used
+  first. The box's own routes (pins list, places, long videos) aren't on the page and are off in its runs.
   The top bar in the order a film is made (Render the page's one filled button, Upscale, Download), Play
   film as a button in the viewer, the timeline's keys under "?", every window with one heading and one last row.
   Nothing a control does, sends or is tiered as changed.
