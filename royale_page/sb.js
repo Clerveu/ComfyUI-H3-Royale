@@ -1455,6 +1455,7 @@
       const [w, c] = STATE[stateOf(sel.ids[0])]; st.textContent = w; st.className = "state " + c;
     }
     if ($("#sentpre")) fillSent();
+    drawTabs(); drawSent();
     const need = plan.refs.filter((r) => stateOf(r) !== "ok").length;
     $("#bAll").disabled = !!job || !plan.refs.length || !need;
     $("#bAll").textContent = need && plan.refs.length ? `Render (${need})` : "Render";
@@ -2134,7 +2135,7 @@
     drawRuler(L, ruler);
     track.append(el("div", { id: "dropmark" }));
     track.append(el("button", { id: "add", style: `left:${L.width + 8}px`, text: "+ shot", title: "With the cards and length of the selected shot", onclick: () => addShot() }),
-      el("button", { id: "addbare", style: `left:${L.width + 76}px`, text: "+ empty", title: filmNames().size ? "With only the cards named in “What this film is”" : "With no cards", onclick: () => addShot(true) }));
+      el("button", { id: "addbare", style: `left:${L.width + 76}px`, text: "+ empty", title: filmNames().size ? "With only the cards named in “Sent to every shot”" : "With no cards", onclick: () => addShot(true) }));
     if (P.shots.length && !P.loop) {
       const last = P.shots[P.shots.length - 1], ok = fits(() => { P.loop = true; last.join.kind = "flow"; });
       P.loop = false; derive();   // fits puts the shots back, not the film's own switch: their lengths again without the loop
@@ -3548,7 +3549,7 @@
     const paint = () => {
       const rx = nameRx(P.cards), esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
       const mark = (x) => { const c = meantBy(P.cards, x) || nameBase(x.toLowerCase()), hue = colOf(c); return `<mark class="${c.kind}"${hue ? ` style="background:${hue}55"` : ""}>${esc(x)}</mark>`; };
-      back.innerHTML = (P.about || "").split(QUOTED).map((t, k) => (k % 2 || !rx ? esc(t) : t.split(rx).map((x, i) => (i % 2 ? mark(x) : esc(x))).join(""))).join("") + "\n ";
+      back.innerHTML = (P.about || "").split(QUOTED).map((t, k) => (k % 2 || !rx ? esc(t) : t.split(rx).map((x, i) => (i % 2 ? mark(x) : esc(x))).join(""))).join("") + "\n "; back.scrollTop = ta.scrollTop;
       list.textContent = "";
       for (const [c, name] of filmNames()) {
         const off = P.shots.filter((s) => !lookOn(c, sref(s))); if (!off.length) continue;
@@ -3579,7 +3580,8 @@
       if (!plan.error) return;
       const why = plan.error; P.uses = JSON.parse(before); tidy(); changed(); show(); planSaid = false; say("Not done: " + why, true);
     };
-    const typed = ta.oninput; ta.oninput = () => { typed(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
+    const typed = ta.oninput; ta.oninput = () => { typed(); drawSent(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
+    ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
     return [el("div", { class: "hl" }, back, ta), list];
   }
@@ -3954,8 +3956,7 @@
     }
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
     if (sel.type) lastUp = { type: sel.type, ids: sel.ids.slice(), rows: [...rowSel] };
-    $("#toFilm").classList.toggle("on", !sel.type);
-    $("#toFilm").title = sel.type ? "Show the film's own settings here (Esc)" : canGoBack() ? "Back to what was selected" : "";
+    drawTabs();
     if (!sel.type) { filmPanel(box); return; }
     if (sel.type === "key") { keyPanel(box, P.shots.find((s) => s.id === sel.ids[0])); return; }
     if (sel.type === "shot" && !one) {
@@ -3984,7 +3985,7 @@
       const ref = one, b = blockOf(ref), sh = shotOf(ref); if (!b) return;
       const n = P.shots.indexOf(sh) + 1, isShot = sel.type === "shot", [w, c] = STATE[stateOf(ref)];
       const isLoop = !isShot && n === P.shots.length, isCut = !isShot && !isLoop && b.kind === "cut";
-      box.append(phead(isShot ? `Shot ${n}` : isLoop ? "Bridge back to shot 1" : isCut ? `Cut after shot ${n}` : `Bridge after shot ${n}`, { right: isCut ? null : el("span", { class: "state " + c, text: w }) }));
+      box.append(phead(upName(sel), { right: isCut ? null : el("span", { class: "state " + c, text: w }) }));
       if (isShot && gapWhy(sh)) box.append(el("div", { class: "note warn", text: (flowBefore(sh) || flowAfter(sh) ? "Kept for the bridges either side of it. " : inTime() ? `Kept so the shots after it stay in time with ${timeName()}. ` : "") + "Drop shots on it to fill it, or press Delete to close it up." }));
       if (isShot && sh.gap && isBlank(sh) && inTime()) box.append(blankActs(sh));
       if (isLoop) box.append(el("div", { class: "seg jseg" }, el("button", { class: "on", text: "Loop" }),
@@ -6245,23 +6246,22 @@ void main() {
       { force: written, tier: 3, tip: "For a prompt you already trust, or H3's format by hand. Whatever is here is sent as written, with each shot's words where {beat} is; {look}, {soundscape}, {music} and {task} are filled in where you put them. Empty it to go back to the page's own." });
     own.classList.add("ownlayout", "fs");
     if (want === 2) { own.dataset.tier = 2; box.append(own); return; }   // basic: in the Advanced fold, as its sections are
-    const [ab, abList] = aboutBox("Optional. Say it in a sentence: A woman waits on a pier at night."); abList.dataset.tier = 1;
-    box.append(fld("What this film is", ab, { tip: "It opens every shot's prompt. A card's name here puts it on every shot.", tier: 1, cls: "draww about" }), abList);
+    const [ab, abList] = aboutBox("Write what never changes: who's in it, where they are and what they're doing."); abList.dataset.tier = 1;
+    box.append(fld("Sent to every shot", ab, { tip: "It opens the prompt of every shot and every bridge. A card's name here puts it on all of them.", tier: 1, cls: "draww about" }), abList);
+    if (written) box.append(el("div", { class: "note fs-line" }, el("span", { text: "The prompt's layout is written by hand, so this box isn't sent" }),
+      el("button", { text: "Put back", title: "Back to the page's own layout", onclick: async () => { if (await ask("Empty the layout written by hand?", { yes: "Empty it" })) { snap(); P.scene = ""; changed(); drawInspector(); drawSent(); } } })));
     if (!isMV()) box.append(prow("Language", one("language", {}), { tip: "The language spoken lines are in.", tier: 1 }));
     box.append(tk("Keystone: every shot opens like shot 1", !!P.settings.keystone, (on) => guarded(() => { P.settings.keystone = on; }),
       { tier: 1, tip: "Shot 1's first frame is locked, out of sight, into the start of every later shot, so each one starts from the same place, framing and pose. Shots set by hand stay as they are. To open shots like another shot: + New, Keystone. (Geiru Keystone, from roycho87's Geiru Context Suite.)" }));
     const fp = Object.entries(P.parts || {});
     if (fp.length) box.append(part("Changed in the whole film", fp.map(([pid, v]) => el("div", { class: "fs-line" },
       el("span", { text: `${partName(pid)}${v ? "" : ": left out"}` }), el("button", { text: "Put back", onclick: () => { snap(); delete P.parts[pid]; changed(); draw(); } })))));
-    if (want === 1 && written) box.append(el("div", { class: "note fs-line" }, el("span", { text: "The prompt's layout is written by hand" }),
-      el("button", { text: "Put back", title: "Back to the page's own layout", onclick: async () => { if (await ask("Empty the layout written by hand?", { yes: "Empty it" })) { snap(); P.scene = ""; changed(); drawInspector(); } } })));
     if (want !== 1) box.append(own);
   }
   // with nothing selected, the panel is the film: the whole film, then its settings, each section folding
   let filmBadFor = null;
   function filmPanel(box) {
-    box.append(phead(isMV() ? "This music video" : "This film"));
-    if (isMV()) box.append(songSection());
+    if (isMV()) box.append(phead("This music video"), songSection());
     else if (!P.shots.length) box.append(el("div", { class: "note", text: "Start with “+ shot” on the timeline and say what happens in it." }));
     // basic: each section's advanced and expert rows in a section of the same name in the Advanced fold at the bottom
     wholeFilm(box, basic() ? 1 : undefined);
@@ -6272,12 +6272,32 @@ void main() {
     if (filmBadFor !== P.id && P.shots.length) { filmBadFor = P.id; checkFilm().then((b) => { filmBad = b; if (b) redrawSettings(); }); }
   }
   let scrollKeep = null;
-  // the Film button, pressed while the film is showing: back to what was selected last, if it is still there
+  // the right panel's two tabs: the whole film, and what is selected, or was last (if it is still there)
   let lastUp = null;
   const canGoBack = () => !!lastUp && (lastUp.type === "lib" ? !!lib[lastUp.ids[0]] : selOk(lastUp));
-  function filmOrBack() {
-    if (sel.type) { openFilm(); return; }
-    if (canGoBack()) { sel = { type: lastUp.type, ids: lastUp.ids.slice() }; rowSel = new Set(lastUp.rows); draw(); }
+  function upName(v) {   // what is selected, as its tab says it
+    const id = v.ids[0], many = v.ids.length > 1;
+    if (v.type === "key") return keyName(P.shots.find((s) => s.id === id));
+    if (v.type === "lib") return lib[id].cards[0].name;
+    if (v.type === "card" || v.type === "use") return cardName(cardOf(v.type === "use" ? P.uses.find((u) => u.id === id).card : id));
+    if (many) return `${v.ids.length} ${v.type === "shot" ? "shots" : "joins"}`;
+    const n = P.shots.indexOf(shotOf(id)) + 1;
+    return v.type === "shot" ? `Shot ${n}` : n === P.shots.length ? "Bridge back to shot 1" : `${blockOf(id).kind === "cut" ? "Cut" : "Bridge"} after shot ${n}`;
+  }
+  function drawTabs() {
+    const f = $("#toFilm"), s = $("#toSel"), has = canGoBack();
+    f.classList.toggle("on", !sel.type); s.classList.toggle("on", !!sel.type);
+    f.title = sel.type ? "What every shot shares (Esc)" : "";
+    s.style.display = has ? "" : "none"; s.textContent = has ? upName(lastUp) : "";
+  }
+  // what every shot is sent, on the timeline's title line. A layout written by hand doesn't use it
+  function drawSent() {
+    const t = (P.scene || "").trim() ? "" : oneLine(P.about), b = $("#tlsent");
+    b.style.display = t ? "" : "none"; b.lastElementChild.textContent = t;
+    b.title = t ? `${t}\n\nSent to every shot and every bridge. Click to change it.` : "";
+  }
+  function backUp() {
+    if (!sel.type && canGoBack()) { sel = { type: lastUp.type, ids: lastUp.ids.slice() }; rowSel = new Set(lastUp.rows); draw(); }
   }
   function openFilm(section) {   // the film's panel, at one of its sections ("whole": its top; else one of the Royale box's groups)
     sel = { type: null, ids: [] };
@@ -7031,7 +7051,9 @@ void main() {
     if (files.length) { filesToCards(files); return; }
     if (e.dataTransfer.getData("text/h3lib") || dragLib) libDropped(e);
   });
-  $("#toFilm").onclick = (e) => { e.stopPropagation(); filmOrBack(); };
+  $("#toFilm").onclick = (e) => { e.stopPropagation(); if (sel.type) openFilm(); };
+  $("#toSel").onclick = (e) => { e.stopPropagation(); backUp(); };
+  $("#tlsent").onclick = () => { openFilm("whole"); const t = $("#insp .about textarea"); if (t) t.focus(); };
   function foldPane(k) { lay[k] = !lay[k]; keepLay(); applyLay(); }
   $("#binp .phead").onclick = (e) => { if (lay.bin || e.target.closest(".fold")) foldPane("bin"); };
   $("#inspp .phead").onclick = (e) => { if (lay.insp || e.target.closest(".fold")) foldPane("insp"); };

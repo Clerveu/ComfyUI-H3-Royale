@@ -322,7 +322,7 @@ window.H3Tutorial = (page) => {
     const [one, two, three] = P.shots, F = TUTS.motion.film.shots, br = one && one.join, key = b("Keystone");
     if (!star || !place || !three || br.kind !== "flow" || two.join.kind !== "flow") return { n: 1, id: "broken", say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
     const film = () => $("#toFilm"), words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea");
-    const panel = (n) => ({ n, in: ["insp"], id: "tofilm" + n, act: film, show: () => click(film), say: ["Press ", b("Film"), " to see what the whole film shares."] });
+    const panel = (n) => ({ n, in: ["insp"], id: "tofilm" + n, act: film, show: () => click(film), say: ["Press ", b("Whole film"), " to see what every shot shares."] });
     if (!read.includes("film")) return sel.type ? panel(1) : { n: 1, in: ["insp"], id: "film", look: () => $("#insp .fld.about"), note: true, next: "film",
       say: ["This goes to every shot and every bridge. Put what never changes in here, once: who's in it, where they are and what they're doing."] };
     const tick_ = () => [...document.querySelectorAll("#insp label")].find((x) => /^Keystone/.test(x.textContent.trim()));
