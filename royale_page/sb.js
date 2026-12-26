@@ -7081,7 +7081,7 @@ void main() {
   window.addEventListener("beforeunload", (e) => { if (auto()) saveNow(); else if (unsaved()) { e.preventDefault(); e.returnValue = ""; } noteView(true); });
 
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); draw(); }, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }

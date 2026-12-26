@@ -84,11 +84,11 @@ window.H3Tutorial = (page) => {
   // ---- whether it is on for the film that is open, and what was read
   const mark = () => { const P = page.P(); return (P && page.viewOf(P.id).tutorial) || null; };
   const keep = (patch) => page.keepView(page.P().id, { tutorial: Object.assign({}, mark(), patch) }, true);
-  const on = () => { const m = mark(); return !!m && !m.over; };
+  const on = () => { const m = mark(); return !!m && !m.over && !m.look; };   // look: a finished film opened on 12-26, when those had a bar of their own
   const which = () => { const m = mark(); return (m && TUTS[m.which] && m.which) || "first"; };
   // how far each has been taken, whatever film is open: { film: the one being made in it, done: when it was last finished }
   const tuts = () => H3P.pref["sb.tuts"] || {}, setTut = (id, patch) => H3P.keep("sb.tuts", Object.assign({}, tuts(), { [id]: Object.assign({}, tuts()[id], patch) }), true);
-  const cameFrom = () => { const m = mark(), P = page.P(); return m && !m.over && m.back ? m.back : P && P.id; };   // from one tutorial into another: what was open before the first
+  const cameFrom = () => { const m = mark(), P = page.P(); return on() && m.back ? m.back : P && P.id; };   // from one tutorial into another: what was open before the first
   // a film of its own, always: what they had open is left as it is, and opened again when this is over. again: from the start, if it was left part way
   async function start(id, again) {
     const T = TUTS[id], half = (tuts()[id] || {}).film, back = cameFrom();
@@ -98,27 +98,28 @@ window.H3Tutorial = (page) => {
       if (ok === null) return;
       if (ok) { keep({ which: id, read: (mark() || {}).read || ["hello"], over: false, back }); return; }
     }
+    const pics = T.begin ? await pictures(T) : {}; if (!pics) return;
     if (!await page.newProject("last")) return;
     if (half) await page.deleteFilm(half).catch(() => {});
-    if (!await ready(T, T.begin)) { await goBack(back, page.P().id); return; }
+    ready(T, T.begin, pics);
     if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
     saved = null; played = tried = false;
-    keep({ which: id, read: [], over: false, back, look: false }); setTut(id, { film: page.P().id });
+    keep({ which: id, read: [], over: false, back }); setTut(id, { film: page.P().id });
     page.save(); page.draw();
   }
-  // a copy of what one comes to, to look at and change; when they are done with it they are asked as at the end of a tutorial
+  // a copy of what one comes to, opened as a saved film is (the owner, 12-26): in place of the one that is open, whose changes are asked
+  // about first where they aren't saved by themselves, and a film like any other from then on
   async function look(id) {
-    const T = TUTS[id], back = cameFrom();
+    const T = TUTS[id], pics = await pictures(T);
+    if (!pics) { browse(false); return; }
+    if (!await page.newProject("last")) return;   // they stay with what they have, and on this page
+    ready(T, () => {}, pics, " (finished)");
+    if (!lay.tools) page.setTools("basic");
     browse(false);
-    if (!await page.newProject("last")) return;
-    if (!await ready(T, () => {}, " (finished)")) { await goBack(back, page.P().id); return; }
-    if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
-    keep({ which: id, read: [], over: false, back, look: true });
-    page.save(); page.draw();
   }
-  async function ready(T, begin, more = "") {   // the new film as this one starts: bridges join as the page has them, no keystone, and its own film in it if it comes with one
+  function ready(T, begin, pics, more = "") {   // the new film as this one starts: bridges join as the page has them, no keystone, and its own film in it if it comes with one
     const P = page.P(); delete P.flowHold; P.settings.keystone = false; P.name = T.title + more;
-    return begin ? give(T, begin) : true;
+    if (begin) give(T, begin, pics);
   }
   async function goBack(back, film) {   // -> gone back, or not: they stayed (changes not saved)
     if (back && back !== film) { const ok = await page.openProject(back); if (ok !== false) return !!ok; }
@@ -134,23 +135,23 @@ window.H3Tutorial = (page) => {
       if (how !== "later") over(true);
       await page.saveNow();   // it is settled here: never asked about again on the way out
       if (!await goBack(m.back, film)) { over(false); return; }
-      if (how !== "later" && !m.look) setTut(id, how === "never" ? { film: null } : { film: null, done: Date.now() });
+      if (how !== "later") setTut(id, how === "never" ? { film: null } : { film: null, done: Date.now() });
       if (how === "drop" || how === "never") await page.deleteFilm(film).catch((e) => page.say("Couldn't delete the tutorial's film: " + e.message, true));
       if (how === "later") page.say(`${TUTS[id].title} is in Tutorials, where you left it.`);
     } finally { going = false; }
   }
-  const stopNow = () => (mark().look ? ending() : leave(mark().read.includes("hello") ? "later" : "never"));
+  const stopNow = () => leave(mark().read.includes("hello") ? "later" : "never");
   function ending() {   // is the film they made kept: asked at the end of every tutorial
     if ($("#tutend")) return;
     const end = el("div", { id: "tutend", class: "tutwin" }), go = (how) => () => { end.remove(); leave(how); }, keep_ = el("button", { class: "go", text: "Save it", onclick: go("save") });
-    end.append(el("div", { class: "dlg" }, el("div", { class: "dhead" }, el("h2", { text: mark().look ? "Save this copy?" : "Save the film you made?" }), el("button", { class: "x", text: "✕", title: "Stay here", onclick: () => end.remove() })),
+    end.append(el("div", { class: "dlg" }, el("div", { class: "dhead" }, el("h2", { text: "Save the film you made?" }), el("button", { class: "x", text: "✕", title: "Stay here", onclick: () => end.remove() })),
       el("p", { text: "It would be in Films, to open whenever you like. Either way, you go back to what you had open before." }), el("div", { class: "dfoot" }, el("span", { class: "grow" }), el("button", { text: "Don't save it", onclick: go("drop") }), keep_)));
     document.body.append(end); keep_.focus();
   }
 
   // the film a tutorial starts on, with its pictures in Comfy as if they had been picked from the computer
-  async function give(T, begin) {
-    const P = page.P(), F = T.film, pics = {};
+  async function pictures(T) {   // -> its pictures, put into Comfy; null: said why not
+    const F = T.film, pics = {};
     page.say("Getting the film ready…");
     try {
       for (const c of F.cards) if (c.pic) {
@@ -158,8 +159,12 @@ window.H3Tutorial = (page) => {
         if (PICS[c.pic]) { pics[c.pic] = await page.upload(PICS[c.pic].file); continue; }
         const r = await fetch(`/h3royale/page/tutorial_${c.pic}.jpg`); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" }));
       }
-    } catch (e) { page.say("The tutorial's film couldn't be made ready: " + e.message, true); return false; }
-    if (page.P() !== P) return false;
+    } catch (e) { page.say("The tutorial's film couldn't be made ready: " + e.message, true); return null; }
+    page.say("");
+    return pics;
+  }
+  function give(T, begin, pics) {
+    const P = page.P(), F = T.film;
     page.given(() => {
       P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = "16:9 (Widescreen)";   // the shape of its picture
       P.cards = F.cards.map(({ pic, ...c }) => ({ id: page.uid(), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...c }));
@@ -168,8 +173,6 @@ window.H3Tutorial = (page) => {
       P.uses = P.cards.map((c) => ({ id: page.uid(), card: c.id, a, b: z, ...(F.about && c.kind !== "soundscape" ? { film: true } : {}) }));   // named in what the film is
       begin(P);
     });
-    page.say("");
-    return true;
   }
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
@@ -184,7 +187,6 @@ window.H3Tutorial = (page) => {
   const nameOf = (c) => b(c.kind === "person" ? cap(c.name) : c.name, c.kind);
   const typing = (at) => { const n = at(); return !!n && (n === document.activeElement || n.contains(document.activeElement)); };
   function here() {
-    if (mark().look) return { n: 0, id: "look", done: "Go back", say: ["This is ", b(TUTS[which()].title), ", finished. It's a copy, so change anything you like."] };
     const take = which() === "take", P = page.P(), read = mark().read || [], sel = page.sel(), menu = $("#newmenu"), of = (kind) => P.cards.filter((c) => c.kind === kind && !c.of);
     const barsOn = (sh) => page.onAtRef("s:" + sh.id).uses.map((u) => ({ u, c: P.cards.find((c) => c.id === u.card) })).filter((x) => x.c);
     const on = (sh, kind) => barsOn(sh).find((x) => x.c.kind === kind), used = (c) => P.uses.some((u) => u.card === c.id);
@@ -437,9 +439,9 @@ window.H3Tutorial = (page) => {
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
       s.next && !s.look ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
-      s.done ? el("button", { class: "go", text: s.done === true ? "Done" : s.done, onclick: ending }) : null,
-      el("span", { class: "grow" }), !s.n ? null : el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
-      el("button", { class: "x", text: "✕", title: mark().look ? "Go back" : "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow })].filter(Boolean));
+      s.done ? el("button", { class: "go", text: "Done", onclick: ending }) : null,
+      el("span", { class: "grow" }), el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
+      el("button", { class: "x", text: "✕", title: "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow })].filter(Boolean));
   }
   function rings(s) {   // on what they are on now: everything moves as the film grows
     const veil = $("#veil").classList.contains("open"), over = $("#veil2").classList.contains("open") || !!shelf || !!$("#tutend");
