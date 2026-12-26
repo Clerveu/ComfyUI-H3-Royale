@@ -12,7 +12,7 @@
     default_thumbs    ""       the thumbs a run starts with on the results page, separated by commas, four at most
     blind_new         false    runs started from now on open blind on the results page (blind_new_at: since when)
     told_cache        false    the first Run in Comfy has shown what is kept where, and it was acknowledged
-    export_dir        ""       where the storyboard page's Export saves; empty = <Comfy's output folder>/h3_storyboard
+    export_dir        ""       where the storyboard page's Download saves; empty = <Comfy's output folder>/h3_storyboard
     export_name       "{film}" the name of what Export saves or downloads: {film}, {date} and {time} are filled in
 """
 import json
@@ -57,7 +57,7 @@ def load():
 
 
 def what(k):
-    return {"runs_dir": "runs folder", "export_dir": "export folder"}[k]
+    return {"runs_dir": "runs folder", "export_dir": "folder to save to"}[k]
 
 
 def save(values):

@@ -676,12 +676,12 @@ In this order:
 - **The page's own player.** The viewer and Play film play the film straight from the clips' kept takes: two clips
   loaded in turn so joins have no gap, drawn through a shader on the page that applies every edit below as it plays,
   two clips overlapping for a dissolve. Any change shows at once, with nothing queued. The engine puts the film
-  together with the same formulas, and its file is needed only for Export.
+  together with the same formulas, and its file is needed only for Download.
 - **Draft then finish.** Renders are always drafts: the upscale pass tick comes off the page's settings page (the
-  box keeps its own); the upscale settings stay there, as how finishing is done. "Finish" beside Render
-  upscales the picked take of every clip not yet finished; "Finish this take" on a clip. A finished take is the same
-  take with "finished" on it, not a new one; the viewer, Play film and Export use the finished version where there is
-  one; an unfinished take shows its draft. Changing the upscale settings marks finished takes as needing finishing
+  box keeps its own); the upscale settings stay there, as how upscaling is done. "Upscale" beside Render
+  upscales the picked take of every clip not yet upscaled; "Upscale this take" on a clip. An upscaled take is the same
+  take with "upscaled" on it, not a new one; the viewer, Play film and Download use the upscaled version where there is
+  one; one not upscaled shows its draft. Changing the upscale settings marks upscaled takes as needing upscaling
   again and leaves drafts alone.
 - **Black and white, and colour.** On a look card: "Make the shots it is on black and white", and brightness,
   contrast, saturation and the rest of an editor's simplest colour panel (gamma, warmth). They act wherever the
@@ -701,16 +701,16 @@ In this order:
   same formulas when the film is put together. Calls, replacing the trim's of 12-18: a take is kept as rendered, with
   nothing done to it; everything after rendering is the clip's (`trim`, `speed`, `reverse`, `freeze 12 0`, `fade 12 0`,
   `dissolve 12`, `volume -6`, `mute`) and the look's (`colour: black and white, contrast 20`), written in the text for
-  the plan check and the film Export puts together, never in a render. So none of it marks a clip as needing
+  the plan check and the film Download puts together, never in a render. So none of it marks a clip as needing
   rendering, and picking another take leaves it as it is. Pictures on frames stay on the frame rendered: a trim, speed
   or reverse moves where they show, never what renders; one a trim cuts off is drawn faint at the clip's edge.
   Fades from a shot's top corners, a hold of the first or last frame from its bottom corners (dragged right), a
   dissolve by dragging the cut sideways (a crossed band, the shots overlapping); a cut with a dissolve has no fade.
   Speed (16 steps, 0.25x to 4x), "Play it backwards, silent", Volume (-30 to +12 dB) and Mute in the panel, and "Done
   to it after rendering" listing the fades, holds and dissolve, each with a ✕. A look card: "Make the shots it is on
-  black and white" and Brightness, Contrast, Saturation, Gamma, Warmth (double-click puts one back). Finish and
-  Finish this take are greyed while a clip they would include needs rendering (finishing never makes a draft); a
-  take finished with other upscale settings plays its draft and says "needs finishing". Export's film needs every
+  black and white" and Brightness, Contrast, Saturation, Gamma, Warmth (double-click puts one back). Upscale and
+  Upscale this take are greyed while a clip they would include needs rendering (upscaling never makes a draft); a
+  take upscaled with other settings plays its draft and says "needs upscaling". Download's film needs every
   clip rendered; out of date, it is put together from the cache first, finished clips at their finished size and
   drafts scaled to it. Each clip's own file is its finished take where there is one, without the edits. Takes
   made before this keep their names (a trimmed one is made again, from the cache). Tested on the owner's Comfy, a
@@ -811,7 +811,7 @@ In this order:
   - **Others' tools (the reviewer, from memory, not checked):** FilmConvert and Dehancer (commercial) pick a stock and
     a film size and give that stock's grain; DaVinci Resolve's film grain has stock and gauge presets. No open or
     Comfy one tied to real stock data is known; the Comfy grain nodes known are plain noise with a strength.
-- Frame interpolation in Finish (the reviewer, 12-20): the film smoothed from 24 to 48 or 60 fps, beside the upscale,
+- Frame interpolation in Upscale (the reviewer, 12-20): the film smoothed from 24 to 48 or 60 fps, beside the upscale,
   as Comfy video work usually does it with a frame interpolation pack. After the beta, with the look's effects (the owner).
 - A film that loops (the owner, 12-15). The likely way (the reviewer's reading, not tried): a bridge after the last shot that arrives at shot 1. A bridge is drawn after its two shots, from their own frames, so closing the loop would re-render neither; for one shot it runs from its end to its own start. Built 12-18 that way (above, "Stage 4").
 - Trimming a finished shot that no join relies on, and more or less anything a standard video editor does to a standalone clip. (Section 11.4 decided a new length is a new shot because joins are made from a shot's own frames; a shot with a cut on both sides has no join depending on it, which is the opening.) The trim built 12-18. Built 12-20 (the owner): shots moved with their cards (a sound that runs along stays where it starts); a run leaving from beside a bridge leaves a blank shot of its length holding the bridges, else the film closes up; landing on a cut gives cuts, on a bridge a bridge both sides; Delete the same, Delete on a blank shot closes up; copy, cut and paste (takes and seed kept, into other films with their cards), Alt-drag for a copy; redo; Ctrl / Shift click and box selection (Shift or Ctrl and a drag on empty timeline; a plain drag scrubs). Order or time (11.5): a film is in time while a bar runs along it (a sound copied, rolled or laid under, a video handed by stretch or keeping its sound), said on the timeline's line; then a shot moved or deleted always leaves a blank shot. Shots dropped on a blank shot's middle (or pasted with it selected) take its place and its bridges; in time, what they leave of it stays blank. A blank the page leaves says why on its clip and panel.
@@ -851,7 +851,7 @@ In this order:
   pictures and videos; a place's Have H3 draw it under them); Keep only once it has a picture; a voice; actions last.
   A bar: On these shots, then The card. The film: what it is and its language, then its settings on the same rows,
   sections by how often they are needed, the box's own routes (pins list, places, long videos) in one section last.
-  The top bar in the order a film is made (Render the page's one filled button, Finish, Export), Play
+  The top bar in the order a film is made (Render the page's one filled button, Upscale, Download), Play
   film as a button in the viewer, the timeline's keys under "?", every window with one heading and one last row.
   Nothing a control does, sends or is tiered as changed.
   Pictures on the timeline (the owner, 12-20; built 12-20): the button beside Shots steps through words, pictures,

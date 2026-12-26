@@ -63,7 +63,7 @@ window.H3Tutorial = (page) => {
   const which = () => { const m = mark(); return (m && TUTS[m.which] && m.which) || "first"; };
   async function start(id) {   // an empty film: the one that is open, if nothing is in it yet
     const P = page.P();
-    if (!P || P.cards.length || P.shots.length || P.about || P.scene || P.name !== "Untitled film") await page.newProject("last");
+    if (!P || P.cards.length || P.shots.length || P.about || P.scene || P.name !== "Untitled film") { if (!await page.newProject("last")) return; }
     delete page.P().flowHold;   // their setting for how bridges join isn't for this film
     if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
     keep({ which: TUTS[id] ? id : "first", read: [], over: false });

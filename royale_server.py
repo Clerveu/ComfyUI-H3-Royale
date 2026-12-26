@@ -902,7 +902,7 @@ def register(routes):
         try:
             os.makedirs(out, exist_ok=True)
         except OSError as e:
-            return _fail(f"the export folder can't be made: {e.strerror or e}")
+            return _fail(f"the folder to save to can't be made: {e.strerror or e}")
         for name, to in files:
             if not SB_FILE.match(name) or not to or not os.path.isfile(os.path.join(d, name)):
                 return _fail(f"there is no kept clip {name}")
