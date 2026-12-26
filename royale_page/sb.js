@@ -6589,6 +6589,7 @@ void main() {
     const S = tn ? (await templates())[tn] || null : null;
     const from = S ? S.settings : start === "defaults" ? {} : await lastSettings();
     P = blank(Object.assign({}, def, JSON.parse(JSON.stringify(from || {}))));
+    if (!S) P.settings.keystone = false;   // it is the last film's own, as its bars are
     if (+pref["sb.hold"]) P.flowHold = +pref["sb.hold"];
     P.language = String(pref["sb.language"] || "").trim() || "English";
     if (S && (S.prompt || "").trim() && await ask("Use those saved settings' prompt as this film's own layout too?", { yes: "Use it", no: "No" })) P.scene = S.prompt;
@@ -7076,7 +7077,7 @@ void main() {
   window.addEventListener("beforeunload", (e) => { if (auto()) saveNow(); else if (unsaved()) { e.preventDefault(); e.returnValue = ""; } noteView(true); });
 
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); draw(); }, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }

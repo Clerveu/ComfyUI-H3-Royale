@@ -1,6 +1,7 @@
 // The storyboard page's tutorials: someone who has never seen the page makes a small film with their own hands, a line at
 // a time. Who it is for, why, and its steps: spec/TUTORIAL.md.
-// It points, shows and waits. It never changes the film: whatever is in it, the person put there, the way the page always has it
+// The first two start on an empty film; from the third on, the film is given with everything in it but what is being taught.
+// From there it points, shows and waits, and never changes the film: what is done in it, the person does, the way the page always has it
 // done: + New, the computer's own file window, typing. Nothing here is a way of doing things that is gone afterwards. Where they are is worked out from the film each time the screen is drawn, so any way of doing a step counts,
 // and undoing one brings its line back. What can't be read off the film (that it is on, which lines were read) is kept
 // with the person's settings beside the film's scroll and marker (sb.js viewOf), never in the film.
@@ -15,6 +16,20 @@ window.H3Tutorial = (page) => {
     take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 7,
       learn: ["How to keep the background still from one shot to the next", "What a bridge is, and how it gets from one shot into another", "What to write in a bridge, and how long to make it"],
       end: ["You'll finish with two shots and a bridge that play as one take, longer than any single shot can be."] },
+    motion: { offer: "Keep one action going", what: "The same thing from shot to shot, with small changes", title: "Continuous motion", steps: 7,
+      learn: ["What a keystone is, and how to turn it on", "When to hold a place in one exact framing, and when not to", "How to keep an action going by repeating its prompt with small changes"],
+      end: ["The cards, the shots and most of the prompts are already in this film, so you only do the parts that are new. You'll finish with 26 seconds of someone churning butter."],
+      // the owner's own film (12-26), to the letter but for her name; blank: what the person writes
+      film: { about: "Zara sits on a wooden stool in barn and smiles while churning butter in a tall wooden butter churn that sits on the floor between her knees.",
+        cards: [{ kind: "soundscape", name: "sounds", is: "Her physical movement, her breathing, empty room reverb." }, { kind: "person", name: "zara", is: "a clown woman wearing a dirndl", pron: "she", pic: "zara" },
+          { kind: "place", name: "barn", is: "an old barn", pic: "barn" }, { kind: "thing", name: "churn", pic: "churn" }],
+        shots: [
+          { len: 124, seed: 358773066, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Alright then class, gather round.\" She pumps the handle up and down.",
+            join: { len: 131, seed: 117931624, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"I think it should be pretty obvious how this works\" She pumps the handle up and down." } },
+          { len: 124, seed: 710394429, text: "Zara pumps the churn's wooden handle up and down with both hands at a fast pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Just paste the same prompt in every shot and add little variations.\" She pumps the handle up and down.",
+            join: { len: 131, seed: 541756230, text: "Zara pumps the churn's wooden handle up and down with both hands at a slow pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Claude asked me what this would be most useful for while making this tutorial.\" She pumps the handle up and down." } },
+          { len: 124, seed: 479378563, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She stops churning, then she looks up at the camera with a blank look on her face and says \"I did not extrapolate.\" She starts to pump the handle up and down." }],
+        blank: (s) => [s[0].join, s[1]] } },
   };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -65,9 +80,31 @@ window.H3Tutorial = (page) => {
     const P = page.P();
     if (!P || P.cards.length || P.shots.length || P.about || P.scene || P.name !== "Untitled film") { if (!await page.newProject("last")) return; }
     delete page.P().flowHold;   // their setting for how bridges join isn't for this film
+    page.P().settings.keystone = false;
+    if (TUTS[id] && TUTS[id].film && !await give(TUTS[id])) return;
     if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
     keep({ which: TUTS[id] ? id : "first", read: [], over: false });
     page.save();
+  }
+
+  // the film a tutorial starts on, with its pictures in Comfy as if they had been picked from the computer
+  async function give(T) {
+    const P = page.P(), F = T.film, pics = {};
+    page.say("Getting the film ready…");
+    try {
+      for (const c of F.cards) if (c.pic) { const r = await fetch(`/h3royale/page/tutorial_${c.pic}.jpg`); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" })); }
+    } catch (e) { page.say("The tutorial's film couldn't be made ready: " + e.message, true); return false; }
+    if (page.P() !== P) return false;
+    page.given(() => {
+      P.name = T.title; P.about = F.about; P.language = "English"; P.settings.aspect_ratio = "16:9 (Widescreen)";   // the shape of its picture
+      P.cards = F.cards.map(({ pic, ...c }) => ({ id: page.uid(), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...c }));
+      P.shots = F.shots.map(({ join, ...s }) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); return n; });
+      for (const b_ of F.blank(P.shots)) b_.text = "";
+      const [a, z] = [P.shots[0], P.shots[P.shots.length - 1]].map((s) => "s:" + s.id);
+      P.uses = P.cards.map((c) => ({ id: page.uid(), card: c.id, a, b: z, ...(c.kind === "soundscape" ? {} : { film: true }) }));   // named in what the film is
+    });
+    page.say("");
+    return true;
   }
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
@@ -85,6 +122,8 @@ window.H3Tutorial = (page) => {
     const on = (sh, kind) => barsOn(sh).find((x) => x.c.kind === kind), used = (c) => P.uses.some((u) => u.card === c.id);
     const best = (kind) => of(kind).find(used) || of(kind).find((c) => (c.pics || []).length) || of(kind)[0];
     const star = best("person"), place = best("place");
+
+    if (which() === "motion") return motion(P, read, sel, star, place);
 
     if (!read.includes("hello") && !P.cards.length && !P.shots.length) return { n: 1, id: "hello", hello: true, say: [] };
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
@@ -205,6 +244,64 @@ window.H3Tutorial = (page) => {
     if (!played) return { n: 7, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's one take, ${secs(all)} seconds long, with no cut in it. Press play to watch it.`] };
     return { n: 7, id: "seen", done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it. The more they differ, the more the bridge's prompt has to say about how to get from one to the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
   }
+  // Continuous motion: one prompt repeated with small changes, the place held in one framing, and a keystone under all of it. The
+  // film is given; the keystone, the framing and two of the prompts are theirs to do
+  function motion(P, read, sel, star, place) {
+    if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
+    const [one, two, three] = P.shots, F = TUTS.motion.film.shots, br = one && one.join, key = b("Keystone");
+    if (!star || !place || !three || br.kind !== "flow" || two.join.kind !== "flow") return { n: 1, id: "broken", say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
+    const film = () => $("#toFilm"), words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea");
+    const panel = (n) => ({ n, in: ["insp"], id: "tofilm" + n, act: film, show: () => click(film), say: ["Press ", b("Film"), " to see what the whole film shares."] });
+    if (!read.includes("film")) return sel.type ? panel(1) : { n: 1, in: ["insp"], id: "film", look: () => $("#insp .fld.about"), next: "film",
+      say: ["This is the part that never changes: who's in it, where they are and what they're doing. Whatever is in ", b("What this film is"), " goes to every shot and every bridge, so you only write it once."] };
+    const tick_ = () => [...document.querySelectorAll("#insp label")].find((x) => /^Keystone/.test(x.textContent.trim()));
+    if (!P.settings.keystone && !P.shots.slice(1).every(page.keyed)) return sel.type ? panel(2) : { n: 2, in: ["insp", "tl"], id: "keystone", act: tick_, show: () => click(tick_),
+      say: ["Each shot is made on its own, so little things can come out different from one to the next, like how they're sitting or the size of the churn. Tick ", key, " and every shot starts from the same moment: the first frame of shot 1."] };
+    if (!read.includes("keybar")) return { n: 2, in: ["tl"], id: "keybar", look: () => $("#lanes .bar.keystone"), call: "Every shot starts like shot 1", next: "keybar",
+      say: ["That bar is your ", key, ". It runs under every shot that starts like shot 1. The striped part is shot 1 itself."] };
+    if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
+      const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
+      if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Now the place. Click ", nameOf(place), "'s card to open it."] };
+      return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
+        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". The camera stays put in this film, so every shot should be framed just like the picture. When you only want the place itself, and it's fine for each shot to find its own angle, leave it on ", b("somewhere to stage shots in"), "."] };
+    }
+    const theirs = [br, two].some((x) => (x.text || "").trim()), at = (x) => (x === br ? "j:" + br.id : "s:" + x.id), open = (x) => sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`);
+    if (!read.includes("copy") && !theirs) return open(one) ? { n: 4, in: ["insp"], id: "copy", act: words, show: () => click(box), say: ["This is the prompt you're going to repeat. Click in it, press ", b("Ctrl+A"), " to select all of it, then ", b("Ctrl+C"), " to copy it."] }
+      : { n: 4, in: ["tl"], id: "open1", act: spot(one), show: () => click(spot(one)), say: ["Shot 1 already has its prompt. Click the shot to open it."] };
+    // the same prompt again, changed: theirs or the owner's, as long as someone speaks and it isn't word for word what came before
+    const again = (n, x, name, before, want, opens, says) => {
+      const t = (x.text || "").trim(), talks = page.quotes(x, page.onAtRef(at(x))).some((q) => q.speech), same = before.some((y) => (y.text || "").trim() === t), quiet = Date.now() - lastKey > 1200, ok = talks && !same;
+      if (ok && read.includes(name)) return null;
+      if (!open(x)) return { n, in: ["tl"], id: "open" + name, act: spot(x), show: () => click(spot(x)), say: opens };
+      return { n, in: ["insp", "tl"], id: name + ok + (same && !!t), eg: changed(F[0].text, want), act: ok && quiet ? () => $("#tut .next") : words, next: ok ? name : null, show: t ? null : () => type(box, want),
+        say: t && same ? ["That's the same prompt. Now change the parts that are lit up here:"] : t && !talks && quiet ? ["Give them something to say, in quotes after \"says\". Try this:"] : says };
+    };
+    return again(5, br, "across", [one], F[0].join.text, ["Now click the bridge after it. A bridge is film too, so the action has to carry on through it."], ["Paste the prompt in here with ", b("Ctrl+V"), ", then change what's said:"])
+      || again(6, two, "two", [one, br], F[1].text, ["Once more. Click shot 2."], ["Paste it again, and this time change the pace as well:"])
+      || finish(P, 7, [b("Render")]);
+  }
+  function finish(P, n, [press]) {
+    const refs = P.shots.flatMap((s, k) => (k < P.shots.length - 1 && s.join.kind === "flow" ? ["s:" + s.id, "j:" + s.join.id] : ["s:" + s.id])), all = P.shots.reduce((f, s, k) => f + s.len + (k < P.shots.length - 1 && s.join.kind === "flow" ? s.join.len : 0), 0);
+    const go_ = () => $("#bAll"), bad = tried && $("#status").classList.contains("bad");
+    if (page.busy()) return { n, id: "busy", say: ["Your film is rendering. Shot 1 is made first, because the others start from it."], live: () => $("#status").textContent };
+    if (refs.some((r) => page.stateOf(r) !== "ok")) return { n, id: "render" + bad, act: go_, show: () => click(go_), live: bad ? () => $("#status").textContent : null,
+      say: bad ? ["That didn't render. Here is what was said about it. Press ", press, " to try again."] : ["The last bridge and shot were already done the same way. Click them if you want to see how much a change can do. When you're ready, press ", press, "."] };
+    if (!played) return { n, id: "end", last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's ${Math.round(all / 24)} seconds of churning butter. Press play to watch it.`] };
+    return { n, id: "seen", done: true, say: ["To keep it going, press ", b("+ shot"), " and paste again. It works the same for dancing, driving or a whole music video. Leave ", b("Keystone"), " off when people should be somewhere else in each shot, because it holds them where shot 1 had them."] };
+  }
+  // a prompt with what is different from another lit up, word by word: [text, {lit}, text ...]
+  function changed(from, to) {
+    const A = from.split(/(\s+)/), Z = to.split(/(\s+)/), L = Array.from({ length: A.length + 1 }, () => new Array(Z.length + 1).fill(0));
+    for (let i = A.length - 1; i >= 0; i--) for (let j = Z.length - 1; j >= 0; j--) L[i][j] = A[i] === Z[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const lit = new Set(); let i = 0, j = 0;
+    while (j < Z.length) if (i < A.length && A[i] === Z[j]) { i++; j++; } else if (i < A.length && L[i + 1][j] >= L[i][j + 1]) i++; else lit.add(j++);
+    const q0 = Z.findIndex((w) => /^["“]/.test(w)), q1 = Z.findIndex((w, k) => k >= q0 && /["”]$/.test(w));   // a line said is one change, whole
+    if (q0 >= 0 && [...lit].some((k) => k >= q0 && k <= q1)) for (let k = q0; k <= q1; k++) lit.add(k);
+    Z.forEach((w, k) => { if (!w.trim()) { if (lit.has(k - 1) && lit.has(k + 1)) lit.add(k); else lit.delete(k); } });   // a space only between two that are
+    const out = []; Z.forEach((w, k) => { const on_ = lit.has(k), last = out[out.length - 1]; if (last && last.lit === on_) last.text += w; else out.push({ text: w, lit: on_ }); });
+    return out;
+  }
+  document.addEventListener("copy", () => { if (step && step.id === "copy" && typing(() => $("#insp .fld.words"))) { const t = document.activeElement; if (t.selectionEnd - t.selectionStart > t.value.length / 2) keep({ read: [...(mark().read || []), "copy"] }); } });
   // what a step needs is behind the library: back from there first
   function now() {
     const s = here(), at = () => $('#binp .tabs [data-tab="film"]');
@@ -251,7 +348,7 @@ window.H3Tutorial = (page) => {
     if (s.hello) hello();
     strip.textContent = "";
     strip.append(...[el("div", { class: "say" }, ...s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text }))),
-        s.eg ? el("div", { class: "eg", text: s.eg }) : null, s.live ? el("div", { class: "live" }) : null),
+        s.eg ? el("div", { class: "eg" + ([s.eg].flat().map((x) => x.text || x).join("").length > 160 ? " long" : "") }, ...[s.eg].flat().map((x) => (x.lit ? el("mark", { text: x.text }) : x.text || x))) : null, s.live ? el("div", { class: "live" }) : null),
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
       s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else keep({ read: [...(mark().read || []), s.next] }); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,

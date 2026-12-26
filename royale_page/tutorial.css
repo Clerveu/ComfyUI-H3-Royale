@@ -5,6 +5,8 @@
 #tut { --gold:#ffce4a; grid-column:1 / 4; position:relative; z-index:25; display:flex; align-items:center; gap:12px; padding:0 12px 0 14px; min-width:0; overflow:hidden; background:#262319; border-bottom:1px solid #ffce4a66; }
 #tut .say { font-size:17px; line-height:1.4; max-width:1040px; animation:tutline .35s ease-out; } @keyframes tutline { from { opacity:0; transform:translateY(5px); } }
 #tut .say b { font-weight:600; color:var(--gold); } #tut .say b.person { color:#8fb2ff; } #tut .say b.place { color:#74d3ab; }
+#tut .eg.long { font-size:14px; line-height:1.35; font-weight:500; }
+#tut .eg mark { background:#ffce4a; color:#201a08; border-radius:3px; padding:0 3px; }
 #tut .eg { color:#fff; font-weight:600; user-select:text; } #tut .live { font-size:15px; color:var(--dim); min-height:21px; }
 #tut button { flex:none; } #tut .how, #tut .go { padding:5px 13px; font-size:14px; } #tut .how { background:transparent; border-color:#ffffff38; }
 #tut .grow { flex:1; } #tut .x { background:transparent; border-color:transparent; color:var(--dim); } #tut .x:hover { color:var(--text); border-color:var(--line); }
