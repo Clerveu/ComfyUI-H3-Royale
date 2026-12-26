@@ -19,10 +19,10 @@
 #tutfx .ring.also { border:3px solid #ffce4a88; }
 /* only what is to be pressed flashes: what is to be read about keeps still, and its Got it is what flashes */
 #tutfx .ring.look { border:4px solid #ffce4a; box-shadow:0 0 22px 7px #ffce4a99; }
-#tutfx .ring.look.still { border-width:3px; box-shadow:0 0 0 9999px #000000b8; }
+#tutfx .ring.still { border-width:3px; animation:none; box-shadow:0 0 0 9999px #000000b8; }
 #tutfx .note { z-index:47; pointer-events:auto; width:min(430px, calc(100vw - 24px)); padding:18px 20px; border:2px solid #ffce4a; border-radius:12px; background:#262319; box-shadow:0 12px 40px #000c; animation:tutline .3s ease-out; }
 #tutfx .note .say { font-size:19px; line-height:1.45; color:#fff; } #tutfx .note .say b { font-weight:600; color:#ffce4a; }
-#tutfx .note .rows { margin-top:12px; font-size:16px; line-height:1.4; } #tutfx .note .rows div { display:flex; gap:10px; padding:5px 0; border-top:1px solid #ffffff1c; } #tutfx .note .rows b { flex:0 0 150px; font-weight:600; color:#ffce4a; }
+#tutfx .note .rows { margin-top:12px; font-size:16px; line-height:1.4; } #tutfx .note .rows div { display:flex; gap:10px; padding:5px 0; border-top:1px solid #ffffff1c; } #tutfx .note .then { margin-top:14px; } #tutfx .note .rows b { flex:0 0 150px; font-weight:600; color:#ffce4a; }
 #tutfx .note::after { content:""; position:absolute; width:18px; height:18px; background:#262319; border:solid #ffce4a; border-width:2px 2px 0 0; }
 #tutfx .note[data-side=""]::after { display:none; } #tutfx .note[data-side=left]::after { right:-11px; top:var(--at); margin-top:-9px; transform:rotate(45deg); } #tutfx .note[data-side=over]::after { bottom:-11px; left:var(--at); margin-left:-9px; transform:rotate(135deg); }
 #tutfx .gotit { pointer-events:auto; display:flex; align-items:center; gap:10px; margin-top:16px; padding:9px 18px 9px 13px; font-size:17px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; border-radius:8px; animation:tutring 1.2s ease-in-out infinite; }

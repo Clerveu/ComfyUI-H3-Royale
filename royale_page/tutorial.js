@@ -179,6 +179,7 @@ window.H3Tutorial = (page) => {
   //   act: to press, type in or drag, and the only thing that ever flashes; also: another that does as well; goal: where to
   //   look: something to read about, with nothing to do to it: it keeps still. With call, a big arrow saying that, for a thought short enough to take in at a
   //   glance, and nothing more to press there; with note, the line itself is beside it (and rows under it) with Got it, and the rest of the page is dimmed;
+  //   act with note: something to do that has a reason to be read first. The words are beside it, then: what to do comes last, and it doesn't flash
   //   in: the panels it needs; eg: a prompt to copy, on a line of its own; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
@@ -265,7 +266,7 @@ window.H3Tutorial = (page) => {
     if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Click ", nameOf(place), "'s card to open it."] };
-      return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
+      return { n: 3, in: ["insp"], id: "framing", act: used, note: true,
         say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That holds the background exactly as it's framed in your picture. Otherwise the picture is only a setting, each shot is seen from an angle of its own, and if the background shifts between them you risk a cut."] };
     }
     const match = () => { const x = $("#insp .cutnote button"); return x && x.offsetParent ? x : null; };
@@ -332,8 +333,10 @@ window.H3Tutorial = (page) => {
     if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Now the place. Click ", nameOf(place), "'s card to open it."] };
-      return { n: 3, in: ["insp"], id: "framing", act: used, show: () => click(used),
-        say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". ", key, " already gives every shot the same view as shot 1, and this makes it the view in your picture. Choose ", b("somewhere to stage shots in"), " when you want the place but not the picture's camera angle, like a close-up at a desk in a room your picture shows from above."] };
+      return { n: 3, in: ["insp"], id: "framing", act: used, note: true,
+        say: [key, " already gives every shot the same view as shot 1. ", b("Used as"), " decides what that view is:"],
+        rows: [["That exact framing", "The view in your picture."], ["Somewhere to stage shots in", "The place, but not the picture's camera angle. Say your picture shows a room from above, and you want a close-up at its desk."]],
+        then: ["Set it to ", b("that exact framing"), "."] };
     }
     const theirs = [br, two].some((x) => (x.text || "").trim()), at = (x) => (x === br ? "j:" + br.id : "s:" + x.id), open = (x) => sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`);
     if (!read.includes("copy") && !theirs) return open(one) ? { n: 4, in: ["insp"], id: "copy", act: words, show: () => click(box), say: ["This is the prompt you're going to repeat. Click in it, press ", b("Ctrl+A"), " to select all of it, then ", b("Ctrl+C"), " to copy it."] }
@@ -432,7 +435,7 @@ window.H3Tutorial = (page) => {
     strip.textContent = "";
     for (const n of fx.querySelectorAll(".note, .call")) n.remove();
     const say = s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text })));
-    if (s.note) fx.append(el("div", { class: "note" }, el("div", { class: "say" }, ...say), s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), v))) : null, gotIt(s)));
+    if (s.note) fx.append(el("div", { class: "note" }, el("div", { class: "say" }, ...say), s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), el("span", { text: v })))) : null, s.then ? el("div", { class: "say then" }, ...s.then.map((x) => (typeof x === "string" ? x : el("b", { text: x.text })))) : null, s.next ? gotIt(s) : null));
     if (s.call) { const c = el("div", { class: "call" }); c.innerHTML = ARROW; c.append(el("span", { text: s.call })); fx.append(c); }
     strip.append(...[s.note ? null : el("div", { class: "say" }, ...say,
         s.eg ? el("div", { class: "eg" + ([s.eg].flat().map((x) => x.text || x).join("").length > 160 ? " long" : "") }, ...[s.eg].flat().map((x) => (x.lit ? el("mark", { text: x.text }) : x.text || x))) : null, s.live ? el("div", { class: "live" }) : null),
@@ -453,7 +456,7 @@ window.H3Tutorial = (page) => {
       g.style.display = hid ? "none" : "";
       g.classList.toggle("on", inHand);
       if (!hid) { const m = k === "goal" && r.width < 400 && r.height > 300 ? -5 : 4, up = n.matches(".fld") ? 8 : 0; Object.assign(g.style, { left: r.left - m + "px", top: r.top - m - up + "px", width: r.width + 2 * m + "px", height: r.height + 2 * m + up + "px" }); }
-      if (k !== "look") continue;
+      if (k !== (s.look ? "look" : "act")) continue;
       g.classList.toggle("still", !!s.note);
       const note = fx.querySelector(".note"); if (note) { note.style.display = over || veil || far ? "none" : ""; beside(note, r); }
       const c = fx.querySelector(".call"); if (!c) continue;
