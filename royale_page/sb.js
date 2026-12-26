@@ -6608,6 +6608,12 @@ void main() {
   const startOpts = (tpl) => [["last", "the last film's settings"], ["defaults", "the defaults"], ...Object.keys(tpl).map((n) => ["tpl:" + n, "saved settings: " + n])];
   // the Films window: a click picks a film, Ctrl+click one more, Shift+click every film from the last one clicked;
   // a double-click, Enter or its Open button opens it; its ✕ or Delete takes it, with the films picked beside it
+  async function deleteFilm(id) {   // its file and the takes kept for it
+    if (P && P.id === id) { clearTimeout(saveTimer); P = null; }   // or the film would be saved straight back
+    const r = await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`, { method: "DELETE" });
+    if (!r.ok && r.status !== 404) throw new Error(r.status);
+    await post("/h3royale/sb/drop", { project: id, all: true }).catch(() => {});
+  }
   async function projectsDialog(scroll) {
     const [list, tpl] = await Promise.all([listProjects(), templates()]);
     const from = el("select", { onchange: () => H3P.keep("sb.start", from.value) }, ...startOpts(tpl).map(([v, t]) => el("option", { value: v, text: t })));
@@ -6631,12 +6637,7 @@ void main() {
       if (!await ask(gone.length === 1 ? `Delete “${gone[0].name}” and the takes kept for it?` : `Delete these ${gone.length} films and the takes kept for them?\n\n${names}`, { yes: "Delete" })) { rows.focus({ preventScroll: true }); return; }
       const cur = P.id, mine = gone.some((p) => p.id === cur), bad = [];
       for (const p of [...gone].sort((a, b) => (a.id === cur) - (b.id === cur))) {   // the open film last
-        if (p.id === cur) { clearTimeout(saveTimer); P = null; }   // or the film would be saved straight back
-        try {
-          const r = await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}`, { method: "DELETE" });
-          if (!r.ok && r.status !== 404) throw new Error(r.status);
-          await post("/h3royale/sb/drop", { project: p.id, all: true }).catch(() => {});
-        } catch (e) { bad.push(`“${p.name}” (${e.message})`); }
+        try { await deleteFilm(p.id); } catch (e) { bad.push(`“${p.name}” (${e.message})`); }
       }
       if (mine) { const rest = (await listProjects().catch(() => [])).filter((x) => x.id !== cur); if (!(rest.length && await openProject(rest[0].id))) await newProject(); }
       if (bad.length) say("Couldn't delete " + bad.join(", "), true);
@@ -6655,7 +6656,7 @@ void main() {
     }
     paint();
     dialog(dlgHead("Films"), rows,
-      dlgFoot([tutorial ? el("button", { text: "Tutorials", onclick: () => dialog(dlgHead("Tutorials"), ...tutorials()) }) : null, ...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
+      dlgFoot([...(basic() ? [] : [el("span", { class: "dim sm", text: "starting from" }), from])],
         el("button", { text: "New music video", title: "A film with a song: pick the song and be taken through the rest", onclick: async () => { if (!await newProject()) return; P.mv = true; P.name = "Untitled music video"; theSong(); save(); closeDialog(); draw(); songWizard(0); } }),
         el("button", { class: "go", text: "New film", onclick: async () => { if (await newProject()) closeDialog(); } })));
     rows.scrollTop = scroll || 0; rows.focus({ preventScroll: true });
@@ -6932,12 +6933,14 @@ void main() {
     $("#bText").style.display = basic() ? "none" : ""; $("#aResults").style.display = basic() ? "none" : "";
   }
   function setTools(v) { lay.tools = v; keepLay(); H3P.keep("sb.tools", v); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
-  const tutorials = () => tutorial.list.map((t) => el("button", { class: "newhere", onclick: () => { closeDialog(); tutorial.start(t.id); } }, el("b", { text: t.offer }), el("span", { class: "dim", text: t.what })));
   function askTools() {
     const pick = (v) => { closeDialog(); setTools(v); };
     const opt = (v, name, what) => el("button", { onclick: () => pick(v) }, el("b", { text: name }), el("span", { class: "dim", text: what }));
-    dialog(...(tutorial ? [el("div", { class: "dhead" }, el("h2", { text: "New here?" })), el("div", { class: "dim", style: "margin-bottom:10px", text: "Pick something to make, and be shown how as you make it." }), ...tutorials()] : []),
-      el("div", { class: "dhead" }, el("h2", { text: tutorial ? "Or pick a toolset" : "Pick a toolset" })),
+    const t = tutorial && tutorial.list[0];   // the first one, then all of them, then straight in
+    dialog(...(t ? [el("div", { class: "dhead" }, el("h2", { text: "New here?" })),
+      el("button", { class: "newhere", onclick: () => { closeDialog(); tutorial.start(t.id); } }, el("b", { text: t.offer }), el("span", { class: "dim", text: t.what })),
+      el("button", { class: "newhere all", text: "See all the tutorials", onclick: () => { closeDialog(); tutorial.browse(true); } })] : []),
+      el("div", { class: "dhead" }, el("h2", { text: t ? "Or go straight in" : "Pick a toolset" })),
       el("div", { class: "toolpick" }, opt("basic", "Basic", "What every film needs"), opt("full", "Full", "Every control")));
   }
   for (const b of document.querySelectorAll("#tools button")) b.onclick = () => setTools(b.dataset.tools);
@@ -6950,6 +6953,7 @@ void main() {
   $("#bFinish").onclick = finishAll;
   $("#bExport").onclick = exportDialog;
   $("#bSet").onclick = settingsDialog;
+  $("#bTuts").onclick = () => tutorial.browse(true);
   $("#bStop").onclick = stopJob;
   $("#bQueue").onclick = queueDialog;
   watchQueue();
@@ -7077,7 +7081,7 @@ void main() {
   window.addEventListener("beforeunload", (e) => { if (auto()) saveNow(); else if (unsaved()) { e.preventDefault(); e.returnValue = ""; } noteView(true); });
 
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); draw(); }, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); draw(); }, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
@@ -7091,6 +7095,7 @@ void main() {
       const list = await listProjects().catch(() => []);
       if (!(list.length && await openProject(list[0].id))) await newProject();
     }
-    if ((!lay.tools || (tutorial && !tutorial.on())) && !$("#veil").classList.contains("open")) askTools();
+    if (tutorial) $("#bTuts").style.display = "";
+    if (!lay.tools && !(tutorial && (tutorial.on() || tutorial.browsing())) && !$("#veil").classList.contains("open")) askTools();
   })();
 })();
