@@ -177,8 +177,8 @@ window.H3Tutorial = (page) => {
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
   //   act: to press, type in or drag, and the only thing that ever flashes; also: another that does as well; goal: where to
-  //   look: something to read about, with nothing to do to it: it keeps still, and Got it is beside it. With call, a big arrow saying that, for a thought
-  //   short enough to take in at a glance; with note, the line itself is beside it (and rows under it) and the rest of the page is dimmed;
+  //   look: something to read about, with nothing to do to it: it keeps still. With call, a big arrow saying that, for a thought short enough to take in at a
+  //   glance, and nothing more to press there; with note, the line itself is beside it (and rows under it) with Got it, and the rest of the page is dimmed;
   //   in: the panels it needs; eg: a prompt to copy, on a line of its own; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
@@ -433,11 +433,11 @@ window.H3Tutorial = (page) => {
     for (const n of fx.querySelectorAll(".note, .call")) n.remove();
     const say = s.say.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text })));
     if (s.note) fx.append(el("div", { class: "note" }, el("div", { class: "say" }, ...say), s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), v))) : null, gotIt(s)));
-    if (s.call) { const c = el("div", { class: "call" }); c.innerHTML = ARROW; c.append(el("div", {}, el("span", { text: s.call }), gotIt(s))); fx.append(c); }
+    if (s.call) { const c = el("div", { class: "call" }); c.innerHTML = ARROW; c.append(el("span", { text: s.call })); fx.append(c); }
     strip.append(...[s.note ? null : el("div", { class: "say" }, ...say,
         s.eg ? el("div", { class: "eg" + ([s.eg].flat().map((x) => x.text || x).join("").length > 160 ? " long" : "") }, ...[s.eg].flat().map((x) => (x.lit ? el("mark", { text: x.text }) : x.text || x))) : null, s.live ? el("div", { class: "live" }) : null),
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
-      s.next && !s.look ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
+      s.next && !s.note ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
       s.done ? el("button", { class: "go", text: "Done", onclick: ending }) : null,
       el("span", { class: "grow" }), el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" }))),
@@ -458,7 +458,7 @@ window.H3Tutorial = (page) => {
       const note = fx.querySelector(".note"); if (note) { note.style.display = over || veil || far ? "none" : ""; beside(note, r); }
       const c = fx.querySelector(".call"); if (!c) continue;
       c.style.display = hid ? "none" : "";
-      if (!hid) { c.style.left = Math.min(r.right + 12, innerWidth - c.offsetWidth - 16) + "px"; c.style.top = Math.min(r.top + r.height / 2 + 32, innerHeight - 4) - c.offsetHeight + "px"; }   // the arrow level with it, the words upward
+      if (!hid) { c.style.left = Math.min(r.right + 12, innerWidth - c.offsetWidth - 16) + "px"; c.style.top = r.top + r.height / 2 - c.offsetHeight / 2 + "px"; }
     }
   }
   // the line beside what it is about: on its left where that is on the right of the page, else over it

@@ -27,9 +27,8 @@
 #tutfx .note[data-side=""]::after { display:none; } #tutfx .note[data-side=left]::after { right:-11px; top:var(--at); margin-top:-9px; transform:rotate(45deg); } #tutfx .note[data-side=over]::after { bottom:-11px; left:var(--at); margin-left:-9px; transform:rotate(135deg); }
 #tutfx .gotit { pointer-events:auto; display:flex; align-items:center; gap:10px; margin-top:16px; padding:9px 18px 9px 13px; font-size:17px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; border-radius:8px; animation:tutring 1.2s ease-in-out infinite; }
 #tutfx .gotit i { width:18px; height:18px; flex:none; border:2px solid #201a08; border-radius:4px; background:#fff6da; position:relative; } #tutfx .gotit.on { animation:none; } #tutfx .gotit.on i::after { content:""; position:absolute; left:4px; top:0; width:5px; height:10px; border:solid #201a08; border-width:0 3px 3px 0; transform:rotate(42deg); }
-#tutfx .call .gotit { margin:8px 0 10px; text-shadow:none; }
 #tutfx .further { z-index:46; pointer-events:auto; padding:6px 14px; font-size:14px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; border-radius:16px; box-shadow:0 4px 14px #000a; }
-#tutfx .call { z-index:47; display:flex; align-items:flex-end; gap:12px; color:#ffce4a; font-size:20px; font-weight:700; white-space:nowrap; text-shadow:0 2px 6px #000; } #tutfx .call svg { animation:tutcall .8s ease-in-out infinite alternate; } @keyframes tutcall { to { transform:translateX(14px); } }
+#tutfx .call { z-index:47; display:flex; align-items:center; gap:12px; color:#ffce4a; font-size:20px; font-weight:700; white-space:nowrap; text-shadow:0 2px 6px #000; animation:tutcall .8s ease-in-out infinite alternate; } @keyframes tutcall { to { transform:translateX(14px); } }
 #tutfx .call svg { filter:drop-shadow(0 3px 8px #000a); flex:none; }
 #tutfx .hit { border-radius:8px; box-shadow:0 0 0 4px #ffce4a, inset 0 0 0 99px #ffce4a2e; }
 #tutfx .hand { width:26px; height:30px; margin:-2px 0 0 -3px; transform-origin:3px 2px; z-index:47; filter:drop-shadow(0 2px 4px #000c);
