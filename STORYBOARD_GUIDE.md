@@ -308,7 +308,9 @@ Each shot is drawn fresh, so a room that is only described in words can come out
 - `keystone = on` on the node (Geiru Keystone, from roycho87's Geiru Context Suite): shot 1's first frame is locked into the hidden start of every later shot, so every shot opens the way shot 1 did. A shot framed like another picture than shot 1 (`pin image 3 start`) keeps its own, unless its line says `keystone on`. For one act in one spot. Off when people move or change and stay changed
 - `{still} shows the place and how the camera frames <Subject 1> in it.` a line of its own in the prompt: a frame from the middle of shot 1 is handed to every later piece
 - `{still 2} is a bedroom, used as the environment.` the same, starting from a photo: picture 2 goes to shot 1 only, and every later piece gets a frame of shot 1 under the same tag
-- `keystone on` / `keystone off` on a storyboard line: for that shot only
+- `keystone 3` on a storyboard line: that shot opens the way shot 3 did (any shot before it). So a film can go to a second setup and come back to the first: shots 4 and 5 with `keystone 3`, shot 7 with `keystone 6`, shot 8 with `keystone 3` again
+- `keystone on` / `keystone off` on a storyboard line: shot 1's, or none, for that shot only
+- On the page: `Keystone: every shot opens like shot 1` in the film's panel (Film, or click away from everything) puts one under every shot, those added later too. For any other shot's opening, select that shot and press + New, Keystone. Its card (`keystone3`) goes on later shots like any card: drag it onto one, or stretch its bar, which starts at the shot it comes from (hatched). A shot is on one at a time. Writing `keystone3` in a shot's words does the same, with or without a card made first, and deleting it takes it off; the word is never sent to H3 and keeps up with its shot's number. A shot set by hand stays as it is when the film's tick changes
 
 ## When a piece comes out wrong
 - Put `take 2` on its line and queue again. Only that piece and the bridges that overlap it render.

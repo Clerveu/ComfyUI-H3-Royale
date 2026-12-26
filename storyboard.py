@@ -81,7 +81,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                      where both of its shots start on that picture (pin image 3 start)
    On a shot after the first only:
      keystone on     this shot gets the keystone (shot 1's first frame locked into its hidden first frame)
-     keystone off    this shot doesn't
+     keystone 3      it gets shot 3's first frame instead: any shot before it
+     keystone off    this shot gets none
    Without it the shot follows the node's keystone switch, unless it is framed like another picture (pin image 3 start)
    than shot 1 is.
    draft             (any piece) with the upscale pass on: this piece is used at its first stage, scaled to the film's
@@ -246,7 +247,7 @@ SETTINGS = [
     ("hold", re.compile(r"\[?(?:overlap|hold)\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("redraw", re.compile(r"\[?redraw\s+(\d+)\]?(?=[\s,]|$)")),
     ("ends", re.compile(r"\[?(?:overlap|hold)\s+(start|end)\]?(?=[\s,]|$)")),
-    ("keystone", re.compile(r"\[?keystone\s+(on|off)\]?(?=[\s,]|$)")),
+    ("keystone", re.compile(r"\[?keystone\s+(on|off|\d+)\]?(?=[\s,]|$)")),
 ]
 IMAGE_LINE = re.compile(r"(?i)^\s*images?\s+(\d+(?:\s*,\s*(?:images?\s+)?\d+)*)\s*:\s*(.*)$")
 REF_LINE = re.compile(r"(?i)^\s*(video|audio)s?\s+(\d+(?:\s*,\s*(?:(?:video|audio)s?\s+)?\d+)*)\s*:\s*(.*)$")
@@ -831,7 +832,7 @@ def parse(text):
                 elif key == "seconds":
                     p["seconds"] = float(s.group(1))
                 elif key == "keystone":
-                    p["keystone"] = s.group(1) == "on"
+                    p["keystone"] = {"on": True, "off": False}.get(s.group(1)) if s.group(1) in ("on", "off") else int(s.group(1))
                 elif key in ("sampler", "scheduler"):
                     p.setdefault("own", {})[key] = s.group(1)
                 elif key == "steps":
@@ -1006,7 +1007,7 @@ def _fill_beat(prompt, beat, slot="{beat}"):
 
 
 def keystone_wins(said, film, picture, first):
-    """Whether a shot after the first starts on the keystone. said: its own line's keystone on / off (None: nothing said).
+    """Whether a shot after the first starts on a keystone. said: its own line's keystone on / off / 3 (None: nothing said).
     film: the run's switch. picture: the picture that shot is framed like (pin ... start), first: the one shot 1 is, or
     None. The run's switch leaves a shot framed like another picture than shot 1's on its own: shot 1's first frame is
     another place there. The shot's own line is done as it says."""
@@ -1672,8 +1673,10 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         return STILL_N.sub("{still}", text or "") if no_stand_in else (text or "")
 
     pieces, solo, framed1 = [], None, None   # framed1: the picture shot 1 is framed like (pin ... start)
-    alone = next((k for k, q in enumerate(raw) if q.get("solo")), None)   # a run of one piece without shot 1 has no keystone
-    no_first = alone is not None and not raw[alone].get("loop") and alone - (raw[alone]["kind"] != "shot") > 0
+    alone = next((k for k, q in enumerate(raw) if q.get("solo")), None)   # a run of one piece has only the keystones of the shots it renders
+    span = range(len(raw)) if alone is None or raw[alone].get("loop") else (alone,) if raw[alone]["kind"] == "shot" else (alone - 1, alone + 1)
+    shot_no = [sum(q["kind"] == "shot" for q in raw[:k + 1]) for k in range(len(raw))]
+    in_run = {shot_no[k] for k in span if 0 <= k < len(raw) and raw[k]["kind"] == "shot"}
     for i, p in enumerate(raw):
         where = p["where"]
         mine_cards = []
@@ -1892,8 +1895,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         framing = None
         if p["kind"] == "shot":
             framed1 = opens if i == 0 else framed1
-            if opens and i and not no_first and not editing and keystone_wins(p.get("keystone"), keystone, opens, framed1):
-                opens, framing = None, opens   # it starts on shot 1's first frame: the picture is how it is framed, not its first frame
+            if opens and i and int(p.get("keystone") or 1) in in_run and not editing and keystone_wins(p.get("keystone"), keystone, opens, framed1):
+                opens, framing = None, opens   # it starts on another shot's first frame: the picture is how it is framed, not its first frame
         both = set.intersection(*({g["what"] for g in q.get("pins") or () if g.get("where") == "start"} for q in near)) if p["kind"] != "shot" else ()
         if "anchor" in p:
             if p["kind"] == "shot":
@@ -1985,8 +1988,10 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         if "keystone" in p:
             if p["kind"] == "shot" and i > 0:
                 out["keystone"] = p["keystone"]
+                if p["keystone"] is not False and not 1 <= int(p["keystone"]) < shot_no[i]:
+                    raise ValueError(f"{where}: keystone {int(p['keystone'])}: a shot can only open like a shot before it")
             else:
-                notes.append(f"{where}: \"keystone\" is for a shot after the first (it gets shot 1's first frame); "
+                notes.append(f"{where}: \"keystone\" is for a shot after the first (it gets an earlier shot's first frame); "
                              "here it does nothing")
         # its own settings: the LoRAs of the cards on it that are seen, then what its line says
         own = {}

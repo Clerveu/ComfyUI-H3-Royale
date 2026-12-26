@@ -40,7 +40,7 @@ What a line can change
   upscale = on | off      upscale mp = 1.5     upscale steps = 2     upscale denoise = 0.4
   pictures = match | max
   keystone = on | off                     (shot 1's first frame locked into frame 0 of every later shot; a storyboard
-                                           shot can say keystone on / keystone off for itself)
+                                           shot can say keystone on / keystone off for itself, or keystone 3 for shot 3's)
   head handle = on | off                  (every shot after the first renders a 17-frame head handle before the frames shown)
   colour match = on | off                 (each bridge's free frames eased onto its shots' colours after decoding)
   bridge method = mask | keyframe         (how a bridge joins its two shots: their own frames locked in, or guides)
@@ -1520,13 +1520,13 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             if S["upscale"]:  # the upscaler's own model file is there; a solo shot is a single shot
                 rolling_timeline.pick_upscaler(S["upscaler"])
                 rolling_timeline.check_tiled(S["upscaler"], 1 if solo_i is not None and pieces[solo_i]["kind"] == "shot" else len(pieces), edit)
-            solo_first = None if solo_i is None else solo_i - (pieces[solo_i]["kind"] == "bridge")  # a solo run without shot 1 drops the keystone
-            if solo_first or edit:
+            rolling_timeline.keystone_here(rolling_timeline.run_pieces(pieces, solo_i))  # a solo run without the shot a keystone comes from drops it
+            if edit:
                 for p in pieces:
                     p["key"] = False
             rolling_timeline.keystone_clash(pieces, runup)
-            if any(p["key_set"] is not None for p in pieces):  # a storyboard line said keystone on / off for its shot
-                got = [str(p["no"]) for p in pieces if p["key"]]
+            if any(p["key_set"] is not None for p in pieces):  # a storyboard line said keystone on / off / 3 for its shot
+                got = [str(p["no"]) + ("" if p["key_from"] == 1 else f" (shot {p['key_from']}'s)") for p in rolling_timeline.run_pieces(pieces, solo_i) if p["key"]]
                 a["pin_lines"] = a["pin_lines"] + ["keystone: " + ("shot " + ", ".join(got) if got else "no shot") + " (as the storyboard's lines say)"]
             # a sound tag in a piece's words for a sound that piece won't be handed
             if not image:

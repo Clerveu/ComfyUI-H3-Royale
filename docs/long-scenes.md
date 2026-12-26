@@ -120,6 +120,7 @@ copy audio 4              on a shot: sound 4 is the sound from there, the record
 roll audio 4              on a shot: sound 4 runs along the take from there, each piece handed its own stretch as a reference (above the first shot: from the start)
 mix audio 4 -8           on a shot: sound 4 laid under the finished take's sound, 8 dB below it; a later level glides across the bridge; -audio 4 stops it
 keystone on / off         on a shot: open the way shot 1 opened, or not
+keystone 3                on a shot: open the way shot 3 opened (any shot before it)
 pin image 3 first         on a shot: lock picture 3 onto its first frame (also last, or frame 48)
 pin image 3 start         on a shot: framed like picture 3, without the picture being seen
 pin image 3 frame 30      on a bridge: a frame it draws itself, counted from its own first frame
@@ -139,7 +140,7 @@ The same cache serves every arm: a piece two arms share renders once.
 
 Shot 1 is the exception when `{still}` or `keystone` is in use: every later piece was handed something taken from shot 1, so changing shot 1 renders all of them again.
 
-To try a moment by itself, put `solo` on its line, then `take 2`, `take 3` until you like it. Take `solo` off and the full run picks that take up without rendering it again. A solo piece renders without the `{still}`, and without the keystone unless it is run together with shot 1; the plan says so.
+To try a moment by itself, put `solo` on its line, then `take 2`, `take 3` until you like it. Take `solo` off and the full run picks that take up without rendering it again. A solo piece renders without the `{still}`, and without the keystone unless it is run together with the shot that comes from; the plan says so.
 
 The cache is in Comfy's user folder (`h3_royale_cache`), capped at 8 GB, oldest out first. Where it lives and how big it gets are set in `h3_royale.json` in the same folder.
 
@@ -162,7 +163,7 @@ Not chaining has a cost: every shot is drawn fresh from its pictures and words a
 - **A picture of the place.** Wire it in and say what it is in the prompt. Every piece gets it.
 - **A place H3 draws for itself.** No picture needed: the box draws the empty place from your words before any take and hands that picture to every piece of every arm. Described in full below.
 - **`{still}`.** Write a line like `{still} shows the place and how the camera frames <Subject 1> in it.` in the prompt. Shot 1 renders without that line, a frame is cut from its middle, and every later piece is handed that frame as one more picture. `{still 2}` does the same starting from a photo: `picture 2` goes to shot 1 only, and after that the frame of shot 1 stands in under the same tag. That is the one to use when you have a picture of the place but don't want every shot copying the picture's framing: the picture shapes shot 1, and the later shots follow shot 1, camera and all.
-- **`keystone`** (Geiru Keystone, from roycho87's Geiru Context Suite). Shot 1's first frame is locked into the hidden start of every later shot, so each shot opens the way shot 1 did. A shot framed like another picture than shot 1 (`pin image 3 start`) keeps its own. One shot can say `keystone on` or `keystone off` on its line. It relies on `lead-in on later shots` being on: with that off, the locked frame is in view.
+- **`keystone`** (Geiru Keystone, from roycho87's Geiru Context Suite). Shot 1's first frame is locked into the hidden start of every later shot, so each shot opens the way shot 1 did. A shot framed like another picture than shot 1 (`pin image 3 start`) keeps its own. One shot can say `keystone on` or `keystone off` on its line, or `keystone 3` to open the way shot 3 did. It relies on `lead-in on later shots` being on: with that off, the locked frame is in view.
 
 The still counts as one of H3's nine pictures, and so does a place. On the results page, the per-piece view shows which pictures each piece was handed, the still and the place included.
 

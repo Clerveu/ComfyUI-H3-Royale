@@ -97,7 +97,8 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "seed": p.get("seed"), "pin": p.get("pin"), "final": bool(p.get("final")),
                     "hold_set": p.get("hold") if kind == "bridge" else None, "pins": p.get("pins"),
                     "ends": (p.get("ends") or "both") if kind == "bridge" else None,
-                    "key_set": p.get("keystone") if kind == "shot" and i > 0 else None,
+                    # None: as the run's switch says; False: none; a number: the shot whose first frame it starts on
+                    "key_set": None if kind != "shot" or i == 0 or p.get("keystone") is None else int(p["keystone"]) or False,
                     # {"audio": N, "from": "take" | "shot"}: the media loader's sound N is this piece's sound (see "copy")
                     "copy": p.get("copy"),
                     # [[loader sound index, "take" or the index of the shot it started on, its number]]: the sounds
@@ -416,12 +417,33 @@ def read_bridge_method(value):
 
 
 def set_keystone(pieces, keystone):
-    """Which shots get the keystone, settled on the pieces (p["key"]): every shot after the first when the run's
-    switch is on, unless the shot's own line says keystone on / off. -> True when any shot gets it."""
+    """Which shots get a keystone, settled on the pieces (p["key"]), and the shot whose first frame it is (p["key_from"]):
+    shot 1's on every shot after the first when the run's switch is on, unless the shot's own line says another
+    (keystone 3) or none (keystone off). -> True when any shot gets one."""
     for p in pieces:
         own = p.get("key_set")
         p["key"] = p["kind"] == "shot" and p["no"] > 1 and bool(keystone if own is None else own)
+        p["key_from"] = (own or 1) if p["key"] else None
+        if p["key"] and not 1 <= p["key_from"] < p["no"]:
+            raise ValueError(f"{p['name']}: keystone {p['key_from']}: a shot can only open like a shot before it")
     return any(p["key"] for p in pieces)
+
+
+def run_pieces(pieces, solo):
+    """The pieces a run renders: all of them, or with solo that one (a bridge with its two shots)."""
+    if solo is None or pieces[solo].get("loop"):
+        return pieces
+    return pieces[solo - 1:solo + 2] if pieces[solo]["kind"] == "bridge" else pieces[solo:solo + 1]
+
+
+def keystone_here(run):
+    """A shot whose keystone comes from a shot this run doesn't render goes without. -> the names of those shots."""
+    there, out = {p["no"] for p in run if p["kind"] == "shot"}, []
+    for p in run:
+        if p.get("key") and p["key_from"] not in there:
+            p["key"], p["key_from"] = False, None
+            out.append(p["name"])
+    return out
 
 
 def set_mods(pieces, mods, groups=None):
@@ -1028,11 +1050,12 @@ def check_lengths(pieces):
 def pre_checks(pieces, runup, solo=None):
     """What a run refuses before rendering that the plan ahead of it (the Royale's, the storyboard page's) has to
     refuse as well, once holds, the keystone and the pins are settled: lengths, and a pin where the keystone goes.
-    solo: the piece a solo run renders (the keystone stays only when that run has shot 1)."""
+    solo: the piece a solo run renders (a keystone stays only when that run has the shot it comes from)."""
     check_lengths(pieces)
     check_post(pieces)
-    if solo is None or solo in (0, 1):
-        keystone_clash(pieces, runup)
+    run = run_pieces(pieces, solo)
+    there = {p["no"] for p in run if p["kind"] == "shot"}
+    keystone_clash([p for p in run if p.get("key_from") in there], runup)
 
 
 def keystone_clash(pieces, runup):
@@ -1162,7 +1185,7 @@ def plan_pins(pieces, run_pins, loaded, hold=(PIN, 0), sv=None, wired=(False, Fa
             if w == "start" and slot is not None and not bridge:   # locked onto the first frame it renders, out of sight; or the keystone is, and the picture is only how it is framed (opened)
                 framed1 = slot if i == 0 else framed1
                 p["key"] = bool(p.get("key")) and storyboard.keystone_wins(p.get("key_set"), True, slot, framed1)
-                p["fpins"][-1].update(start=True, words=f"framed like {who}, starting on shot 1's first frame, not shown" if p["key"] else
+                p["fpins"][-1].update(start=True, words=f"framed like {who}, starting on shot {p['key_from']}'s first frame, not shown" if p["key"] else
                                       f"{who} locked at its start, not shown")
             if clip:
                 p["fpins"][-1]["clip"] = clip
@@ -2478,7 +2501,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     # RefMods switched off is encoded the same way as the arms it is compared with.
     # keystone: shot 1's first frame is written into frame 0 of every later shot and locked (roycho87's Geiru
     # Keystone, here on fresh shots). That frame sits in the shot's run-up, so it is never shown. It gives a
-    # shot rendered on its own the place and framing of shot 1 without another reference picture. A later shot framed like
+    # shot rendered on its own the place and framing of shot 1 without another reference picture. A shot's own line can
+    # name another shot before it (keystone 3), or none. A later shot framed like
     # the picture shot 1 is framed like (pin ... start) starts on the keystone too; that picture is then how it is framed.
     # piece_cache: None = on, False = render everything fresh and save nothing.
     # stream_to: write the finished video straight to this mp4 (what comes back is then the small proxy).
@@ -3003,14 +3027,18 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         said += [f"<Audio {n + 1}> = " + ((vn[j] if j < len(vn) else f"video {j + 1}") + "'s soundtrack" if k == "t" else
                                            (sn[j] if j < len(sn) else f"sound {j + 1}")) for n, (k, j) in enumerate(ref_sounds(shape))]
         notes.append("from the media loader, each handed to H3 whole unless said: " + "; ".join(said))
+    came = {p["name"]: p["key_from"] for p in pieces if p["key"]}
+    for nm in keystone_here(pieces):
+        solo_line += f"; the keystone needs shot {came[nm]} and was left out of this solo run"
     keystone = any(p["key"] for p in pieces)
-    if keystone and pieces[0]["gi"] != 0:
-        keystone = any(p.update(key=False) for p in pieces)
-        solo_line += "; the keystone needs shot 1 and was left out of this solo run"
     keystone_clash(pieces, runup)
-    keyed_shots = [p["no"] for p in pieces if p["key"]]
+    at_no = {p["no"]: k for k, p in enumerate(pieces) if p["kind"] == "shot"}
+    key_at = {i: at_no[p["key_from"]] for i, p in enumerate(pieces) if p["key"]}   # a shot with a keystone -> the piece it comes from
+    keyed_from = {}   # the shot a keystone comes from -> the shots that start on it
+    for i, k in key_at.items():
+        keyed_from.setdefault(pieces[k]["no"], []).append(pieces[i]["no"])
     if any(p["key"] and not p["lead"] for p in pieces):
-        notes.append("keystone with no head handle: a shot that gets it opens on shot 1's first frame, in view")
+        notes.append("keystone with no head handle: a shot that gets it opens on that first frame, in view")
 
     upscaler, up_model, tiler = None, None, None
     if upscale_pass:
@@ -3088,8 +3116,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                if runup and P > 1 else "")
             + (" | a frame of shot 1 is an extra picture for every later piece whose prompt says {still}"
                if use_still else "")
-            + (" | keystone: shot 1's first frame is locked into frame 0 of "
-               + ("every later shot" if len(keyed_shots) == N - 1 else "shot " + ", ".join(map(str, keyed_shots))) if keystone else "")
+            + (" | keystone: " + "; ".join(f"shot {k}'s first frame is locked into frame 0 of "
+               + ("every later shot" if k == 1 and len(ns) == N - 1 else "shot " + ", ".join(map(str, ns))) for k, ns in keyed_from.items()) if keystone else "")
             + (f" | same seed: every piece renders on seed {seed}" if same_seed and P > 1 else "")
             + ("" if sv is None else " | source = off: the source video isn't used" if not sv["on"] else
                f" | an edit of the source video at {w}x{h}: each piece starts from its own stretch of it, the mask's white is made again"
@@ -3302,7 +3330,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if (p["hold"], p["drop"]) != (PIN, 0) or ho != p["hold"]:
                 lo += ["hold", p["hold"], p["drop"]] + (["out", ho] if ho != p["hold"] else [])
         elif p["key"]:
-            lo += ["keystone", fps[0][0]] + ((["first frame shown"] + (["pasted"] if pastes(0) else [])) if pieces[0]["lead"] else [])
+            k = key_at[i]
+            lo += ["keystone", fps[k][0]] + ((["first frame shown"] + (["pasted"] if pastes(k) else [])) if pieces[k]["lead"] else [])
         if hushed(p):
             lo += ["quiet start"]
         lo = _fp(*lo)
@@ -3312,7 +3341,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if bridge:
                 hi += [fa[1], fb[1]]
             elif p["key"]:
-                hi += [fps[0][1]]
+                hi += [fps[key_at[i]][1]]
             hi = _fp(*hi)
         fps[i] = (lo, hi)
 
@@ -3672,18 +3701,25 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         """A picture as a one-frame latent the size of v."""
         return vae.encode(comfy.utils.common_upscale(x.movedim(-1, 1), v.shape[4] * 16, v.shape[3] * 16, "lanczos", "disabled").movedim(1, -1))
 
-    def keystone_of(stage):
-        """What the keystone locks: shot 1's first frame as it is seen, from this stage ("lo", "hi"). A shot 1 framed like a
-        place's picture starts on that picture, out of sight and with nobody in it: its first frame shown is cut from it."""
-        if not pieces[0]["lead"]:
-            return first[stage].unbind()[0]
-        if ("key", stage) not in rooms:
-            x = first["seen"].get(stage)
+    def keystone_of(k, stage):
+        """What piece k's keystone locks: that shot's first frame as it is seen, from this stage ("lo", "hi"). A shot with a
+        head handle starts out of sight (on a place's empty picture, say): its first frame shown is cut from it."""
+        src = made[k]
+        if not pieces[k]["lead"]:
+            return src[stage].unbind()[0]
+        if ("key", k, stage) not in rooms:
+            x = src["seen"].get(stage)
             if x is None:
-                x = nodes.VAEDecode().decode(vae, {"samples": first[stage]})[0].float().cpu()
-                x = (pasted(0, x) if pastes(0) else x)[pieces[0]["lead"]:][:1].clone()
-            rooms[("key", stage)] = one_frame(x[..., :3], first[stage].unbind()[0])
-        return rooms[("key", stage)]
+                x = nodes.VAEDecode().decode(vae, {"samples": src[stage]})[0].float().cpu()
+                x = (pasted(k, x) if pastes(k) else x)[pieces[k]["lead"]:][:1].clone()
+            rooms[("key", k, stage)] = one_frame(x[..., :3], src[stage].unbind()[0])
+        return rooms[("key", k, stage)]
+
+    def keep_first(k, shot, frames):
+        """A shot kept by for the keystones that come from it, with its first frame shown (keystone_of); a draft's frames
+        are scaled up here, so that one is cut from its own."""
+        made[k] = {"lo": shot["lo"], "hi": shot["hi"],
+                   "seen": {} if upscaler and shot["hi"] is None else {"lo" if shot["hi"] is None else "hi": frames[:1].clone()}}
 
     def opened(i, samples, mask=None):
         """A picture at the shot's start (pin ... start): the picture itself, cut to the film's shape, written into this
@@ -3713,7 +3749,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         ma[..., :k] = 0
         return NT((v, a)), NT((mv, ma))
 
-    first = {}
+    made = {}   # shot 1, and every shot a keystone comes from: see keep_first
 
     def pins(cond, a_lat, a_len, b_lat, bl, bridge_audio_t, lead=0, ends=(True, True)):
         """keyframe pins: the same latents passed as H3 keyframe guides; the bridge draws its own copy.
@@ -3765,7 +3801,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             cond = guided(i, cond, latent["samples"])
             start, mask = based(i, latent["samples"])
             if pieces[i]["key"]:
-                start, mask = keyed(start, keystone_of("lo"), mask)
+                start, mask = keyed(start, keystone_of(key_at[i], "lo"), mask)
             start, mask = hush(i, *opened(i, start, mask))
             start, mask = sounded(i, start, mask)
             lo = sample(cond, start, R(i)["sigmas"], s_lo, mask)
@@ -3787,7 +3823,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 cond = guided(i, cond, big)
                 big, mask = based(i, big, True)
                 if pieces[i]["key"]:
-                    big, mask = keyed(big, keystone_of("hi"), mask)
+                    big, mask = keyed(big, keystone_of(key_at[i], "hi"), mask)
                 big, mask = hush(i, *opened(i, big, mask))
                 big, mask = sounded(i, big, mask)
                 hi = polish(cond, big, s_hi, mask)
@@ -4026,12 +4062,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if p.get("draft") or (use_cache and fps[i] and cache_has(fps[i][1])):
                 continue
             near = (([i - 1] if p["hin"] else []) + ([after(pieces, i)] if p["hout"] else []) if p["kind"] == "bridge" else
-                    [0] if p["key"] and i else [])
+                    [key_at[i]] if p["key"] else [])
             k = next((k for k in near if pieces[k].get("draft")), None)
             if k is not None:
                 raise ValueError(f"{name(i)} is finished by the upscale pass and {name(k)} is a draft: "
                                  + ("a finished bridge is made from its shots' finished frames" if p["kind"] == "bridge" else
-                                    "the keystone is shot 1's finished first frame")
+                                    f"its keystone is {name(k)}'s finished first frame")
                                  + f". Take draft off {name(k)}, or put draft on {name(i)} as well")
     # every step the take will go through, for the page's progress line and its time left: which pieces render, which
     # have their words and references to read first, which bridges are eased; then each step is told as it starts
@@ -4052,10 +4088,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     prev = render_shot(0, enc_first)
     enc0.clear()
-    first.update(lo=prev["lo"], hi=prev["hi"])
     dec0 = decode(prev)
-    # its first frame shown, for the keystone (keystone_of); a draft's frames are scaled up here, so that one is cut from its own
-    first["seen"] = {} if upscaler and prev["hi"] is None else {"lo" if prev["hi"] is None else "hi": dec0[0][:1].clone()}
+    keep_first(0, prev, dec0[0])
     still = None
     if use_still:
         # always cut from the first stage, upscaled run or not: the later pieces are then handed the same
@@ -4105,7 +4139,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"] + ([P - 1] if pieces[-1].get("loop") else []):
         comfy.model_management.throw_exception_if_processing_interrupted()
         if pieces[i].get("loop"):   # the bridge back into shot 1, from the last shot's frames and shot 1's own
-            head = {"i": 0, "lo": first["lo"], "hi": first["hi"], "len": pieces[0]["frames"], "rlen": pieces[0]["render"], "lead": pieces[0]["lead"]}
+            head = {"i": 0, "lo": made[0]["lo"], "hi": made[0]["hi"], "len": pieces[0]["frames"], "rlen": pieces[0]["render"], "lead": pieces[0]["lead"]}
             br = render_bridge(i, lambda: get_enc(i), prev, head)
             br_dec = colorfix(i, decode(br, paste=False), loop_head) if color else decode(br, paste=False)
             if pastes(i):
@@ -4115,15 +4149,19 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             print(f"{tag} rendered {name(i)}, back into {name(0)}: the film loops")
             break
         shot = render_shot(i, lambda: get_enc(i))
+        cur_dec = None
+        if i in key_at.values():   # a later shot opens on its first frame
+            cur_dec = decode(shot)
+            keep_first(i, shot, cur_dec[0])
         if pieces[i - 1]["kind"] != "bridge":
-            place(i, shot)
+            place(i, shot, cur_dec)
             print(f"{tag} rendered {name(i)}/{N}, a hard cut from {name(i - 1)}")
             settle(starts[i + 1] if i < P - 1 else F)
             prev = shot
             continue
         br = render_bridge(i - 1, lambda: get_enc(i - 1), prev, shot)
         if color:
-            cur_dec = decode(shot)
+            cur_dec = cur_dec or decode(shot)
             jt = joint(i)  # the shot waits while its bridge is decoded and eased: held small, its seam frames as they are
             cur_dec = (st["sink"].hold(cur_dec[0], max(3, PIN, jt[0] if jt else 0)),) + tuple(cur_dec[1:])
             br_dec = colorfix(i - 1, decode(br, paste=False), cur_dec[0])
@@ -4135,7 +4173,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             del cur_dec
         else:
             place(i - 1, br)
-            place(i, shot)
+            place(i, shot, cur_dec)
         print(f"{tag} rendered {name(i)}/{N} + {name(i - 1)}")
         settle(starts[i + 1] if i < P - 1 else F)
         prev = shot
@@ -4182,7 +4220,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                             "loader_sounds": [n + 1 for n, (k, j) in enumerate(ref_sounds(shape))
                                                               if j in p["refs"][1 if k == "t" else 2]],
                                             "rendered": p["render"], "runup": p.get("lead", 0),
-                                            "keystone": bool(p.get("key"))},
+                                            "keystone": bool(p.get("key")), "keystone_from": p.get("key_from")},
                                    "pins": [{"frame": g["frame"], "sound": ("ref_audio", "ref_audio_2")[g["aud"]]} if "aud" in g else
                                             {"frame": g["frame"], "sound": f"audio {g['laud']}"} if "laud" in g else
                                             {"frame": g["frame"], "picture": g["slot"], **({"start": True} if g.get("start") else {})} if not g.get("clip") else

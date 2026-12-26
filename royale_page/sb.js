@@ -24,13 +24,14 @@
                  ["Arc", "The camera moves in a slow arc around the subject."], ["Tracking", "The camera follows the subject in a tracking shot."], ["Handheld", "The camera shakes slightly."]];
   // settings the page sets itself on every run, so they aren't on its settings page
   // words the storyboard text uses, which can't be a card's name (storyboard.RESERVED)
-  const RESERVED = new Set(["beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
+  const RESERVED = { has: (n) => WORDS_TAKEN.has(n) || /^keystone\d+$/.test(n) };   // keystone3: shot 3's keystone
+  const WORDS_TAKEN = new Set(["beat", "still", "place", "look", "person", "thing", "soundscape", "music", "summary", "task", "sound", "song", "image", "video", "audio", "take", "seed", "solo",
                             "hold", "redraw", "keystone", "pin", "copy", "roll", "mix", "source", "start", "keep", "first", "last", "frame", "is", "voice",
                             "steps", "sampler", "scheduler", "shift", "lora", "guide", "edit", "continue", "mask", "loop", "trim", "eta", "noise",
                             "speed", "freeze", "fade", "dissolve", "volume", "reverse", "mute", "draft", "colour", "anchor"]);
   const OWN = new Set(["name", "seed", "arms", "seeds_per_arm", "mode", "shots", "_arms_view", "_seed_after"]);
   // not on the settings page: the page's own, and what every block says for itself (length, hold, seed)
-  const HIDE = new Set([...OWN, "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed", "upscale_pass"]);
+  const HIDE = new Set([...OWN, "keystone", "shot_seconds", "bridge_seconds", "bridge_hold", "same_seed", "upscale_pass"]);
   // settings that change no piece (so a block rendered before stays rendered)
   const FREE = new Set([...OWN, "sound", "volume", "frame_labels", "bridge_color"]);
   // of those, the ones that change the clip a take is kept from (labels drawn on it, its sound, colour across a join):
@@ -187,10 +188,72 @@
     autoHolds();
     for (const s of P.shots) { s.frames = nearestLen(s.len + lead(s)); const j = s.join; if (j && j.kind === "flow") j.frames = nearestLen(armIn(j) + j.len + armOut(j)); }
   }
-  // the picture a shot is framed like, and whether it starts on the keystone: the film's switch leaves a shot framed like
-  // another picture than shot 1 on its own (storyboard.py, keystone_wins)
+  // the picture a shot is framed like
   const framePic = (sh) => ((sh.pins || []).find((p) => p.from || p.where === "start") || {}).file || null;
-  const keyed = (sh) => P.shots.indexOf(sh) > 0 && (sh.keystone === "on" || (sh.keystone === "film" && !!P.settings.keystone && [null, framePic(P.shots[0])].includes(framePic(sh))));
+  // A keystone: a shot's first frame, locked out of sight at the start of later shots, so they open the way it did. What a
+  // shot says of it (sh.keystone): "film", as the film's switch says (shot 1's; it leaves a shot framed like another picture
+  // than shot 1 on its own: storyboard.py, keystone_wins), "off", or the id of the shot before it that it opens like. It
+  // is a card in the list and on the timeline, called by its shot's number (P.keys: the shots made into one)
+  const isKeyId = (v) => !!v && !["film", "on", "off"].includes(v);
+  const keyFrom = (sh) => {   // the shot it opens like, or null
+    const k = P.shots.indexOf(sh), v = k > 0 ? sh.keystone : "off";
+    if (isKeyId(v)) { const j = P.shots.findIndex((s) => s.id === v); return j >= 0 && j < k ? P.shots[j] : null; }
+    return v === "on" || (v !== "off" && !!P.settings.keystone && [null, framePic(P.shots[0])].includes(framePic(sh))) ? P.shots[0] : null;
+  };
+  const keyed = (sh) => !!keyFrom(sh);
+  const keyNone = () => (P.settings.keystone ? "off" : "film");   // what a shot says when it is taken off one
+  const keyName = (s) => "keystone" + (P.shots.indexOf(s) + 1), keyNo = (n) => +(/^keystone(\d+)$/i.exec(n) || [])[1] || 0;
+  const keySrcs = () => { const on = new Set(P.shots.map(keyFrom)); return P.shots.filter((s) => on.has(s) || (P.keys || []).includes(s.id)); };
+  const setKey = (sh, src) => { sh.keystone = src.id; P.keys = [...new Set([...(P.keys || []), src.id])]; };
+  // one taken from elsewhere (an older take, a copy) that isn't before the shot in this film
+  const keySane = (sh) => { if (isKeyId(sh.keystone) && !keyFrom(sh)) sh.keystone = keyNone(); };
+  function putKey(id, shotIds) {   // onto shots after the one it comes from
+    const src = P.shots.find((s) => s.id === id), k = P.shots.indexOf(src), on = P.shots.filter((s, n) => n > k && shotIds.includes(s.id));
+    if (!src) return;
+    if (!on.length) return say(`A shot can only open like one before it: drop ${keyName(src)} on a shot after shot ${k + 1}.`, true);
+    return guarded(() => { for (const s of on) setKey(s, src); });
+  }
+  function removeKey(src) {
+    edit(() => { const on = P.shots.filter((s) => keyFrom(s) === src); if (src === P.shots[0]) P.settings.keystone = false;
+      for (const s of on) s.keystone = keyNone(); P.keys = (P.keys || []).filter((id) => id !== src.id); sel = { type: null, ids: [] }; });
+  }
+  function makeKey() {   // + New: from the shot that is selected (shot 1 with none), which draws its own opening
+    if (!P.shots.length) return say("Add a shot first.", true);
+    const s = (sel.type === "shot" && sel.ids.length === 1 && blockOf(sel.ids[0])) || P.shots[0];
+    edit(() => { P.keys = [...new Set([...(P.keys || []), s.id])]; if (keyed(s)) s.keystone = keyNone(); sel = { type: "key", ids: [s.id] }; });
+  }
+  // the shots a run of these (by number, from 0) has to have beside them: the ones they open like, and the ones those do
+  function keyNeeds(ks) {
+    const out = new Set(), go = (k) => { const s = P.shots[k] && keyFrom(P.shots[k]), j = s ? P.shots.indexOf(s) : -1; if (j >= 0 && !out.has(j)) { out.add(j); go(j); } };
+    ks.forEach(go); return out;
+  }
+  // its name typed in a shot's words puts it on that shot and deleted takes it off. It is nothing to see, so the word
+  // itself is never sent: out it comes, with the comma or full stop that was only there for it
+  const KEYW = "(?<![{\\w.<])keystone\\d+(?![\\w}>])";
+  const keyless = (t) => (!/keystone\d/i.test(t || "") ? t : t.split(QUOTED).map((x, n) => (n % 2 ? x : x.replace(new RegExp(`([,;:]?)([ \\t]*)${KEYW}([.,;:!?]?)([ \\t]*)`, "gi"), (m, a, s1, z, s2, i, all) => {
+    const before = all.slice(0, i), none = !n && !before.trim();
+    if (none || /\n[ \t]*$/.test(before)) return "";
+    if (!a && /[.!?]\s*$/.test(before)) return s1 || s2 ? " " : "";
+    return a && z ? z + s2 : a ? a + (s2 || s1) : z ? z + s2 : s1 && s2 ? " " : s1 + s2;
+  }))).join(""));
+  function tidyKeys() {
+    const at = new Map(P.shots.map((s, k) => [s.id, k]));
+    P.shots.forEach((s, k) => { if (!s.keystone) s.keystone = "film"; if (s.keystone === "on") { if (k) setKey(s, P.shots[0]); else s.keystone = "film"; } });
+    // the shot a keystone comes from is gone, or was moved past one that opens like it: the first of them draws the opening now
+    for (const id of new Set(P.shots.map((s) => s.keystone).filter(isKeyId))) {
+      const on = P.shots.filter((s) => s.keystone === id), k = at.get(id);
+      if (k != null && k < at.get(on[0].id)) continue;
+      const first = on.shift(); first.keystone = keyNone(); first.text = keyless(first.text);
+      if (k != null && P.shots[k] !== first) on.push(P.shots[k]);
+      for (const s of on) s.keystone = first.id;
+      P.keys = (P.keys || []).flatMap((x) => (x !== id ? [x] : on.length ? [first.id] : []));
+    }
+    if (P.keys) P.keys = [...new Set(P.keys)].filter((id) => at.has(id));
+    for (const s of P.shots) if (isKeyId(s.keystone) && /keystone\d/i.test(s.text || "")) {   // the word follows its shot's number
+      const n = keyName(keyFrom(s)), rx = new RegExp(KEYW, "gi"), bits = s.text.split(QUOTED);
+      if (!bits.some((t, k) => !(k % 2) && (t.match(rx) || []).some((w) => w.toLowerCase() === n))) s.text = bits.map((t, k) => (k % 2 ? t : t.replace(rx, n))).join("");
+    }
+  }
   const carryTail = (sh) => { const o = carriesOnAt(sh); return o ? +o.u.tail || 22 : 0; };
   const clipFrames = (c) => Math.round(((+c.t1 || c.dur || 0) - (+c.t0 || 0)) * FPS);
   function overruns(u) {   // a sound running along from its bar's start, past the end of its recording
@@ -577,9 +640,10 @@
     }
     return out;
   }
-  function nameRx(cards, looks = true) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
+  function nameRx(cards, looks = true, keys = false) {   // what can be seen: a sound's or a video's name ("rain") is a word like any other, unless in {braces}
     const names = [...new Set(cards.filter((c) => isSubject(c) || c.kind === "picture").flatMap((c) => [baseOf(c).name, looks && c.of && c.name ? cardName(c) : ""]))].filter(Boolean).sort((a, b) => b.length - a.length);
-    return names.length ? new RegExp(`(?<![{\\w.<])(${names.join("|").replace(/\./g, "\\.")})(?![\\w}>])`, "gi") : null;
+    const all = names.map((n) => n.replace(/\./g, "\\.")).concat(keys ? ["keystone\\d+"] : []);   // keys: and keystones
+    return all.length ? new RegExp(`(?<![{\\w.<])(${all.join("|")})(?![\\w}>])`, "gi") : null;
   }
   // cards that can be seen, named in a block's words (its quotes aside) with no bar on it. here: the cards with one
   const QUOTED = /("[^"\n]+"|“[^”\n]+”)/;
@@ -644,9 +708,9 @@
   // under a song with lyrics, the lines sung in the block follow its words, written as a sung line typed by hand
   // would be (sungText); from there on they are the block's words like any others
   function sendable(b, cards, info, marks, lead) {
-    const add = sungText(b, cards);
-    if (!add) return sendable0(b, cards, info, marks, lead);
-    const was = b.text; b.text = ((was || "").trim() ? stopped(was.trim()) + " " : "") + add;
+    const add = sungText(b, cards), was = b.text, bare = keyless(was);
+    if (!add && bare === was) return sendable0(b, cards, info, marks, lead);
+    b.text = !add ? bare : ((bare || "").trim() ? stopped(bare.trim()) + " " : "") + add;
     try { return sendable0(b, cards, info, marks, lead); } finally { b.text = was; }
   }
   function sendable0(b, cards, info, marks, lead) {
@@ -752,8 +816,8 @@
     return out.replace(/\{(look|music|task|summary|soundscape|beat)\}/gi, "$1").replace(/\{(\w+?)__l__(\w+)\}/g, "{$1.$2}");
   }
   function tintHTML(b, cards) {   // the same words with what the page understood coloured in; laid behind the box
-    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards);
-    const mark = (x) => { const c = meantBy(cards, x), hue = colOf(c); return `<mark class="${c.kind}"${hue ? ` style="background:${hue}55"` : ""}>${esc(x)}</mark>`; };
+    const esc = (t) => t.replace(/&/g, "&amp;").replace(/</g, "&lt;"), text = b.text || "", rx = nameRx(cards, true, true), key = keyFrom(b);
+    const mark = (x) => { if (keyNo(x)) return key && keyName(key) === x.toLowerCase() ? `<mark class="keystone">${esc(x)}</mark>` : esc(x); const c = meantBy(cards, x), hue = colOf(c); return `<mark class="${c.kind}"${hue ? ` style="background:${hue}55"` : ""}>${esc(x)}</mark>`; };
     const plain = (t) => (rx ? t.split(rx).map((x, k) => (k % 2 ? mark(x) : esc(x))).join("") : esc(t));
     let out = "", at = 0;
     for (const q of quotes(b, cards)) {
@@ -764,6 +828,7 @@
   }
   // a card's name in another card's words means that card, as it does in a shot's
   function wrapNames(t, self) {   // self: the card the words are on, whose own name is just a word there
+    t = keyless(t);
     const plus = /^\+[\w.]+\s+/.exec(t || ""), head = plus ? plus[0] : "", rx = nameRx(P.cards.filter((c) => c !== self), false);
     const body = (t || "").slice(head.length);
     return head + (rx ? body.replace(new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi"), "").replace(rx, (n) => `{${n.toLowerCase()}}`) : body);
@@ -928,8 +993,10 @@
       }
       return [cards, names.length ? " " + names.join(", ") : ""];
     };
+    keyNos = new Map();
     P.shots.forEach((sh, i) => {
       if (opt.only && !opt.only.has(i)) return;
+      keyNos.set(sh.id, keyNos.size + 1);
       if (prev >= 0 && prev === i - 1) {
         const before = P.shots[prev], j = before.join;
         if (j.kind === "flow") {
@@ -950,7 +1017,7 @@
       const [cards, names] = step(sref(sh));
       const cs = cmpSlot && cmpSlot.b === sh ? cmpSlot : {};
       const tok = [`${sh.frames}f`, `seed ${cs.seed || sh.seed}`];
-      if (refs.length && (cs.keystone || sh.keystone !== "film")) tok.push(`keystone ${cs.keystone || sh.keystone}`);
+      if (refs.length && (cs.keystone || sh.keystone !== "film")) { const s = keyFrom(sh); tok.push(`keystone ${cs.keystone || (s && keyNos.get(s.id)) || "off"}`); }
       tok.push(...ownTokens(sh));
       if (!opt.raw) tok.push(...postTokens(sh));   // done after rendering: written only where the film is put together
       if (opt.drafts && opt.drafts.has(sref(sh))) tok.push("draft");
@@ -1013,7 +1080,7 @@
   // The slots are filled per block by the node: the kind of job, the looks, soundscape and music that are on.
   // what the film is, as it goes to every block: its cards' names are the cards, as in a shot's words; quotes are only talk
   const aboutSent = () => { const rx = nameRx(P.cards), art = rx && new RegExp(`\\b(?:the|an?)\\s+(?=(?:${rx.source})(?:['’]s\\b|\\s*[^\\w\\s'’]|\\s*$))`, "gi");
-    return oneLine(P.about).split(QUOTED).map((t, k) => (k % 2 || !rx ? t : t.replace(art, "").replace(rx, (n) => `{${n.toLowerCase()}}`))).join(""); };
+    return oneLine(keyless(P.about)).split(QUOTED).map((t, k) => (k % 2 || !rx ? t : t.replace(art, "").replace(rx, (n) => `{${n.toLowerCase()}}`))).join(""); };
   const layoutText = () => ["subject_definitions:", "", "summary:", ["{task}", aboutSent() + (oneLine(P.about) && P.cards.some((c) => c.kind === "summary") && /[^.!?]$/.test(oneLine(P.about)) ? "." : ""), P.cards.some((c) => c.kind === "summary") ? "{summary}" : ""].filter(Boolean).join(" "), "", "retention_analysis:", "", "detailed_description:", "{look}", "[Shot 1] {beat}",
                             "", "overall_soundscape:", "{soundscape}", "", "non_diegetic_music:", "{music}"].join("\n");
   // a block's own settings, in place of the film's: steps, sampler, scheduler, shifts, LoRA strengths
@@ -1026,6 +1093,7 @@
   // while a comparison is written out: { b, own: {key: slot}, loras: {file: {strength, file, picture, sound, words, blocks: slot}},
   // keystone, hin, hout, frames, seed: slot }, that block's settings given as the run's slots
   let cmpSlot = null;
+  let keyNos = new Map();   // each shot's number in the storyboard written last (a run of a few of them counts its own)
   const refOf = (b) => { for (const s of P.shots) { if (s === b) return sref(s); if (s.join === b) return jref(s); } return null; };
   // a block's own LoRA settings, file by file: { strength, file (another in its place), picture, sound, words, blocks }
   function ownLoras(b, c) {
@@ -1132,8 +1200,8 @@
         const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k), ...looks(k),
           ...(p.refmods && p.refmods.length ? [p.refmods.map(([n, ch, w]) => [n, ch, w, stamp.get(n) || 0])] : [])]; };
         C.refs.forEach((ref, k) => { if (ref[0] === "s") {
-          const sh = shotOf(ref), key = keyed(sh);
-          out.set(ref, hash([own(k), k === 0, ...(k && headOf(k, (sh.pins || []).map((p) => pinWords(p, sh))) ? ["a quiet head handle"] : []), (key || still) && k > 0 ? out.get(first) : 0, ...(key && framePic(P.shots[0]) ? ["keystone, as shown"] : []), ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
+          const sh = shotOf(ref), key = keyFrom(sh), key1 = !!key && key === P.shots[0];
+          out.set(ref, hash([own(k), k === 0, ...(k && headOf(k, (sh.pins || []).map((p) => pinWords(p, sh))) ? ["a quiet head handle"] : []), (key1 || still) && k > 0 ? out.get(first) : 0, ...(key1 && framePic(P.shots[0]) ? ["keystone, as shown"] : []), ...(key && !key1 ? ["keystone", out.get(sref(key))] : []), ...(cuts && (cutA(sh) || cutB(sh)) ? [[cutA(sh), cutB(sh)]] : [])]));
         } });
         C.refs.forEach((ref, k) => { if (ref[0] === "j") out.set(ref, hash([own(k), out.get(C.refs[k - 1]), out.get(C.refs[k + 1] || C.refs[0])])); });
         return out;
@@ -1325,6 +1393,7 @@
       if (s.len == null) s.len = s.frames - lead(s);
       if (s.join.len == null) s.join.len = s.join.frames - armIn(s.join) - armOut(s.join);
     }
+    tidyKeys();
     derive();
     P.shots.forEach((s) => { tidyPins(s); if (s.join.pins) tidyPins(s.join); });
     const pos = posMap(), has = (id) => pos.has("s:" + id);
@@ -1414,7 +1483,7 @@
   const thumbOf = (c) => c.thumb || (c.pics || [])[0] || (c.of && ((cardOf(c.of) || {}).pics || [])[0]) || null;
   // the picture a card is shown by: its own, or its RefMod's preview from the library
   const thumbURL = (c) => { const p = thumbOf(c), m = !p && ((c.mod && c.mod.name) || (c.of && ((cardOf(c.of) || {}).mod || {}).name)); return p ? picURL(p, 240) : (m && modPic(m)) || null; };
-  const KIND1 = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music (described)", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" };
+  const KIND1 = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music (described)", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA", keystone: "Keystone" };
   let binFind = "", libFind = "", dragLib = null;
   const binTab = () => (lay.binTab === "lib" ? "lib" : lay.binTab === "lyr" && isMV() ? "lyr" : "film");
   const kindFolded = (tab, kind) => !!(lay.kfold || {})[tab + ":" + kind];
@@ -1440,6 +1509,21 @@
     const newBtn = el("button", { class: "newbtn", text: "+ New", title: "Make a card", onclick: (e) => { e.stopPropagation(); newMenu(newBtn); } });
     bin.append(el("div", { class: "bintop" }, findBox(() => binFind, (v) => { binFind = v; }, "Find a card"), newBtn));
     let shown = 0;
+    {   // keystones: no window to make one and nothing of theirs in the library, they are shots of this film
+      const all = keySrcs(), ks = all.filter((s) => !q || keyName(s).includes(q));
+      if (ks.length) {
+        shown += ks.length;
+        const [h, shut] = kindHead("film", "keystone", "Keystones", all.length); bin.append(h);
+        for (const s of shut ? [] : ks) {
+          const id = "key:" + s.id, d = el("div", { class: "card keystone" + (sel.type === "key" && sel.ids[0] === s.id ? " sel" : ""), "data-id": id, draggable: "true", title: "Drag onto a later shot to open it like this one" },
+            keyPic(s) || el("div", { class: "noimg", text: "no take" }), el("div", { class: "nm", text: keyName(s) }));
+          d.onclick = () => select("key", s.id);
+          d.ondragstart = (e) => { e.dataTransfer.setData("text/h3card", id); e.dataTransfer.effectAllowed = "copy"; dragCard = id; if (lay.lanes.keystone === "fold" || shy.has(id)) requestAnimationFrame(drawTimeline); };
+          d.ondragend = () => { const was = dragCard; dragCard = null; if (was) drawTimeline(); };
+          bin.append(d);
+        }
+      }
+    }
     for (const [kind, title] of KINDS) {
       const all = orderedCards().filter((c) => c.kind === kind), cards = all.filter((c) => hit(c) || (c.of && hit(cardOf(c.of) || {})) || all.some((v) => v.of === c.id && hit(v)));
       if (!cards.length) continue;
@@ -1472,7 +1556,8 @@
   function newMenu(btn, forLib) {   // + New: every kind of card, one click each
     const old = $("#newmenu"); if (old) { old.remove(); return; }
     const r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px` },
-      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).map(([k]) => el("div", { class: "it", "data-kind": k, onclick: () => { m.remove(); makeCard(k, { lib: forLib }); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
+      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).flatMap(([k]) => (k === "thing" && !forLib ? ["keystone", k] : [k])).map((k) => el("div", { class: "it", "data-kind": k, title: k === "keystone" ? "Later shots open like the selected shot" : null,
+        onclick: () => { m.remove(); if (k === "keystone") makeKey(); else makeCard(k, { lib: forLib }); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
     document.body.append(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
@@ -1632,6 +1717,7 @@
   const follows = (cardId) => { const c = cardOf(cardId); return c && isLora(c) && c.follows ? cardOf(c.follows) : null; };
   const followSay = (t) => say(`It goes with ${cardName(t)}. To drag it onto shots, set its Goes with to its own bars.`);
   function addUse(cardId, shotIds) {   // onto shots: each unbroken run is one bar, and it runs on over the flow after its last shot
+    if (String(cardId).startsWith("key:")) return putKey(cardId.slice(4), shotIds);
     if (follows(cardId)) { followSay(follows(cardId)); return; }
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
@@ -1643,7 +1729,7 @@
       for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]), ...freshUse(cardOf(cardId)) }); a = ks[k + 1]; }
     });
   }
-  const addUseAt = (cardId, ref) => (follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
+  const addUseAt = (cardId, ref) => (String(cardId).startsWith("key:") ? say("A keystone goes on a shot: drop it on one.", true) : follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
 
   // ---- a card goes on a shot as its name is typed in the words, and comes off as the name is deleted (the owner, 12-23).
   // What is in quotes is only talk, from the opening mark on. Names and bars stay two things: only typing and deleting a
@@ -1712,7 +1798,7 @@
   // the names of cards in a text. out: outside its quotes. maybe: past a quote mark whose other half isn't there yet, or not
   // typed to its end. caret: where typing is (null: it has stopped); edit: the stretch just typed. wait: a name to look at again
   function namesIn(text, caret, edit) {
-    const out = new Set(), maybe = new Set(), rx = nameRx(P.cards.filter((c) => c.name)); let at = 0, wait = false, open = false;
+    const out = new Set(), maybe = new Set(), rx = nameRx(P.cards.filter((c) => c.name), true, true); let at = 0, wait = false, open = false;
     if (rx) for (const line of text.split("\n")) {
       const said_ = [...line.matchAll(/"[^"]+"|“[^”]+”/g)].map((m) => [m.index, m.index + m[0].length]);
       const bare = said_.reduce((t, [a, z]) => t.slice(0, a) + " ".repeat(z - a) + t.slice(z), line);
@@ -1752,6 +1838,10 @@
       const base = P.cards.find((c) => !c.of && c.name === x.split(".")[0] && (isSubject(c) || c.kind === "picture")); if (!base) continue;
       const [c, says] = x.includes(".") ? [P.cards.find((v) => v.of === base.id && cardName(v) === x)] : lookFor(base, ref);
       if (c) { putOn(c, ref, says); put.push(c); moved = true; }
+    }
+    if (!isFlow(b)) {
+      const src = keyFrom(b); if (src && pref["sb.nameoff"] !== false && was.names.has(keyName(src)) && !names.has(keyName(src))) { b.keystone = keyNone(); moved = true; }
+      for (const x of names) if (keyNo(x) && !was.names.has(x)) { const s = P.shots[keyNo(x) - 1]; if (s && P.shots.indexOf(s) < P.shots.indexOf(b) && keyFrom(b) !== s) { setKey(b, s); moved = true; } }
     }
     namedAt.set(ref, { text: t, names });
     return { names, put, moved, wait: n.wait };
@@ -1912,10 +2002,66 @@
     strips_.push(paint); requestAnimationFrame(paint);   // once it is on the page
     return cv;
   }
+  // a keystone's picture: the first frame of its shot's picked take
+  const keyPics = new Set();
+  function keyPic(s, cls) {
+    const file = clipOf(sref(s)), url = file && pxOf(takeURL(file)); if (!url || thumbBad.has(url)) return null;
+    const cv = el("canvas", { class: cls || null }), key = url + "#0";
+    const paint = () => {
+      if (!cv.isConnected) { keyPics.delete(paint); return; }
+      const c = thumbs.get(key); if (c) { cv.width = c.width; cv.height = c.height; cv.getContext("2d").drawImage(c, 0, 0); keyPics.delete(paint); return; }
+      const w = thumbWant.get(key); if (w) w.cbs.add(paint); else thumbWant.set(key, { url, f: 0, cbs: new Set([paint]) }); thumbWork();
+    };
+    keyPics.add(paint); requestAnimationFrame(paint);
+    return cv;
+  }
+  // A keystone's row: a bar from the shot it comes from (hatched: that one draws the opening) over the shots after it
+  // that open like it, and one for each stretch further on. An end dragged puts shots on it or takes them off; a bar
+  // further on is dragged whole to other shots
+  const keyRuns = (src) => { const out = []; P.shots.forEach((s, k) => { if (keyFrom(s) !== src) return; const z = out[out.length - 1]; if (z && z[1] === k - 1) z[1] = k; else out.push([k, k]); }); return out; };
+  const shotsSaid = ([a, z]) => (a === z ? `Shot ${a + 1}` : `Shots ${a + 1}-${z + 1}`);
+  function keyRow(src, L, at, row, tick) {
+    const k0 = P.shots.indexOf(src), X = (k) => at.get(sref(P.shots[k])), runs = keyRuns(src);
+    if (runs.length && runs[0][0] === k0 + 1) runs[0][0] = k0; else runs.unshift([k0, k0]);
+    const place = (bar, [a, z]) => { const p = X(a), q = X(z); bar.style.left = p.x + "px"; bar.style.width = q.x + q.w - p.x - 2 + "px"; };
+    for (const [a, z] of runs) {
+      const own = a === k0, over = own ? (z > a ? [a + 1, z] : null) : [a, z];
+      const bar = el("div", { class: `bar keystone${tick ? " tick" : ""}${sel.type === "key" && sel.ids[0] === src.id ? " sel" : ""}${shy.has("key:" + src.id) ? " shy" : ""}`, "data-keystone": src.id,
+        title: (over ? `${shotsSaid(over)} open${over[0] === over[1] ? "s" : ""} like shot ${k0 + 1}` : `Drag its end over the shots that open like shot ${k0 + 1}`) });
+      place(bar, [a, z]); row.append(bar);
+      bar.onclick = () => { if (Date.now() - barMoved > 400) select("key", src.id); };
+      if (tick) continue;
+      if (own) bar.append(el("div", { class: "ksrc", style: `width:${X(k0).w - 2}px` }));
+      bar.append(el("span", { text: keyName(src) }));
+      const drag = (n, how) => { n.onpointerdown = (e) => {
+        if (e.button) return;
+        e.stopPropagation(); n.setPointerCapture(e.pointerId);
+        const last = P.shots.length - 1, i0 = blockAtX(L, tlX(e)).i; let to = [a, z], did = false;
+        n.onpointermove = (m) => {
+          if (!did && Math.abs(m.clientX - e.clientX) < 4) return;
+          did = true; const i = blockAtX(L, tlX(m)).i;
+          if (how === "l") to = [Math.max(k0 + 1, Math.min(i, z)), z]; else if (how === "r") to = [a, Math.max(a, i)];
+          else { const d = Math.max(k0 + 1 - a, Math.min(last - z, i - i0)); to = [a + d, z + d]; bar.classList.add("moving"); }
+          place(bar, to);
+        };
+        n.onpointerup = n.onpointercancel = (v) => {
+          n.onpointermove = n.onpointerup = n.onpointercancel = null; bar.classList.remove("moving");
+          if (!did) return;
+          barMoved = Date.now();
+          if (v.type !== "pointerup" || (to[0] === a && to[1] === z)) { place(bar, [a, z]); return; }
+          guarded(() => P.shots.forEach((s, k) => { const was = k >= a && k <= z && k > k0, now = k >= to[0] && k <= to[1] && k > k0;
+            if (now && !was) setKey(s, src); else if (was && !now) s.keystone = keyNone(); }));
+        };
+      }; return n; };
+      if (own) bar.onpointerdown = (e) => e.stopPropagation(); else { bar.append(drag(el("div", { class: "h l" }), "l")); drag(bar, "m"); }
+      bar.append(drag(el("div", { class: "h r" }), "r"));
+    }
+  }
   let stripsSoon = 0;
   $("#tlscroll").addEventListener("scroll", () => { clearTimeout(stripsSoon); stripsSoon = setTimeout(() => { for (const p of strips_) p(); }, 120); }, { passive: true });
   function drawTimeline() {
     derive();
+    for (const p of keyPics) requestAnimationFrame(p);
     thumbWant.clear(); strips_ = [];   // what the last drawing still wanted is asked for again by this one, if it is still in sight
     const view = tlView();
     const L = lastL = layout(), track = $("#track"), ruler = $("#ruler"), lanes = $("#lanes");
@@ -2018,6 +2164,10 @@
           if (!tk) ovr(bar, l.file, a, z);
           row.append(bar);
         } };
+      }
+      if (id.startsWith("key:")) {
+        const s = P.shots.find((x) => x.id === id.slice(4)); if (!s) return null;
+        return { name: keyName(s), onName: () => select("key", s.id), fill: (row, tk) => keyRow(s, L, at, row, tk) };
       }
       const c = cardOf(id); if (!c) return null;
       if (isLora(c) && c.follows) {   // its bars are where the card it goes with is seen: not dragged
@@ -2130,7 +2280,7 @@
     const picked = rowOrder.filter((id) => rowSel.has(id)), gs = new Set(T.rows.filter((r) => rowSel.has(r.id)).map((r) => r.group));
     const whole = gs.size === 1 && [...gs][0] && T.rows.filter((r) => r.group === [...gs][0]).every((r) => rowSel.has(r.id));
     if (picked.length >= 2 && !whole) headOf.get(picked[0]).append(btn("Group", "Group the selected rows", () => groupRows(picked)));
-    const nShy = [...shy].filter((id) => id.startsWith("film:") ? filmLoras().some((l) => "film:" + l.file === id) : P.cards.some((c) => c.id === id)).length;
+    const nShy = [...shy].filter((id) => id.startsWith("film:") ? filmLoras().some((l) => "film:" + l.file === id) : id.startsWith("key:") ? keySrcs().some((s) => "key:" + s.id === id) : P.cards.some((c) => c.id === id)).length;
     $("#bShy").textContent = lay.hideShy ? `Show shy rows (${nShy})` : "Hide shy rows";
     $("#bShy").disabled = !nShy && !lay.hideShy;
     drawStates();
@@ -2193,11 +2343,12 @@
   function tlRows() {
     const T = P.tl = Object.assign({ lanes: [], rows: [], groups: {} }, P.tl || {});
     for (const [k, t] of KINDS) if (!T.lanes.some((l) => l.home === k)) T.lanes.push({ id: k, home: k, name: t });
-    const ids = [...filmLoras().map((l) => "film:" + l.file), ...orderedCards().map((c) => c.id)], have = new Set(ids);
+    if (!T.lanes.some((l) => l.home === "keystone")) T.lanes.unshift({ id: "keystone", home: "keystone", name: "Keystones" });
+    const ids = [...keySrcs().map((s) => "key:" + s.id), ...filmLoras().map((l) => "film:" + l.file), ...orderedCards().map((c) => c.id)], have = new Set(ids);
     T.rows = T.rows.filter((r) => have.has(r.id) && T.lanes.some((l) => l.id === r.lane));
     const known = new Set(T.rows.map((r) => r.id));
     for (const id of ids) if (!known.has(id)) {
-      const c = cardOf(id), par = c && c.of && T.rows.find((r) => r.id === c.of), kind = c ? c.kind : "lora";
+      const c = cardOf(id), par = c && c.of && T.rows.find((r) => r.id === c.of), kind = c ? c.kind : id.startsWith("key:") ? "keystone" : "lora";
       const row = { id, lane: par ? par.lane : T.lanes.find((l) => l.home === kind).id, group: null };
       if (par) {
         if (!par.group) { par.group = uid(); T.groups[par.group] = { open: true }; }
@@ -2632,7 +2783,6 @@
     for (const [f, v] of Object.entries(own.lfile || {})) if (v) put(`LoRA ${loraShort(f)} as ${loraShort(v)}`, () => { delete b.own.lfile[f]; });
     for (const [f, m] of Object.entries(own.lside || {})) for (const [k, v] of Object.entries(m || {})) if (said(v))
       put(`LoRA ${loraShort(f)} ${k} ${v}`, () => { delete b.own.lside[f][k]; if (!Object.keys(b.own.lside[f]).length) delete b.own.lside[f]; });
-    if (ref[0] === "s" && P.shots.indexOf(b) > 0 && b.keystone && b.keystone !== "film") put(`keystone ${b.keystone}`, () => { b.keystone = "film"; });
     for (const [pid, v] of Object.entries(b.parts || {})) { put(`${partName(pid)}: ${v ? "changed" : "left out"} here`, () => { delete b.parts[pid]; }); out[out.length - 1].words = true; }
     if (b.prompt != null) { put("its own prompt, sent as written", () => { b.prompt = null; }); out[out.length - 1].words = true; }
     if (b.kind === "flow" && !KEYF() && !basic()) {   // holds and carry-through: full only
@@ -2825,6 +2975,7 @@
       const last = P.shots[P.shots.length - 1], sh = newShot();
       const picked = sel.type === "shot" ? P.shots.filter((s) => sel.ids.includes(sref(s))) : [], src = bare ? null : picked[picked.length - 1] || last;
       if (src) sh.len = rawOn(src);
+      if (src && isKeyId(src.keystone)) sh.keystone = src.keystone;
       const pos = posMap(), covers = (u, s) => !!s && pos.get(u.a) <= pos.get(sref(s)) && pos.get(sref(s)) <= pos.get(u.b);
       const song = songUse(), file = (u) => isFile(cardOf(u.card) || {}), loopEnd = last && P.loop ? jref(last) : null;
       const on = P.uses.filter((u) => (P.mv && u === song) || (covers(u, last) && (file(u) || covers(u, src))));   // bars that run on over it
@@ -2864,6 +3015,7 @@
     const at = screenAt(), id = sel.ids[0];
     if (sel.type === "shot" || (sel.type === "join" && blockOf(id).kind === "flow")) { player.seek(at.get(id)); return; }
     if (sel.type === "join") { const B = P.shots[P.shots.indexOf(shotOf(id)) + 1]; if (B) player.seek(at.get(sref(B))); return; }
+    if (sel.type === "key") { player.seek(at.get("s:" + id)); return; }   // the opening the others start on
     const c = sel.type === "card" ? cardOf(id) : sel.type === "use" ? cardOf((P.uses.find((u) => u.id === id) || {}).card) : null;
     if (!c) return;
     const prog = filmProgram(), F = player.frameNow(), on = (g) => onAtRef(g.ref).includes(c);
@@ -3049,6 +3201,10 @@
       }));
       if (same) for (const [o, r] of rm) if (c.takes[o]) { P.takes[r] = JSON.parse(JSON.stringify(c.takes[o])); P.picks[r] = c.picks[o]; }
       const edges = fill ? fillIn(runs, fill) : putIn(runs, t);
+      for (const s of runs.flat()) if (isKeyId(s.keystone) && !keyFrom(s)) {   // the shot it opens like isn't before it here: its copy, if that came along
+        const r = rm.get("s:" + s.keystone); if (r) s.keystone = r.slice(2);
+        keySane(s);
+      }
       for (const x of c.uses) {
         if (!cm.get(x.u.card)) continue;
         const u = swapIds(x.u, cmap); u.id = uid();
@@ -3098,6 +3254,7 @@
   function removeSelected() {
     if (!sel.type) return;
     if (sel.type === "shot") deleteShots(sel.ids.map((r) => r.slice(2)));
+    else if (sel.type === "key") removeKey(P.shots.find((s) => s.id === sel.ids[0]));
     else if (sel.type === "use") edit(() => { P.uses = P.uses.filter((u) => u.id !== sel.ids[0]); sel = { type: null, ids: [] }; });
     else if (sel.type === "join") edit(() => {   // a flow becomes a cut; a dissolve, a plain cut again
       for (const r of sel.ids) { const j = blockOf(r), B = P.shots[P.shots.indexOf(shotOf(r)) + 1]; if (j.kind === "cut" && B && disOf(B)) B.dis = null; j.kind = "cut"; }
@@ -3152,6 +3309,23 @@
   function chip(c, o = {}) {
     return el("span", { class: "chip" + (o.warn ? " warn" : ""), title: o.tip || null, onclick: o.onclick || (() => select("card", c.id)) }, el("i", { style: `background:${colOf(c) || kindHex(c.kind)}` }), cardName(c), o.held ? el("span", { class: "dim", text: " · exact framing" }) : null,
       o.more ? el("button", { class: "more", text: "▾", title: c.kind === "place" ? "Choose how it is used here" : "Choose a variant", onclick: (e) => { e.stopPropagation(); o.more(e.currentTarget); } }) : null);
+  }
+  function keyChip(b) {   // the keystone a shot is on
+    const s = keyFrom(b), k = P.shots.indexOf(b);
+    return el("span", { class: "chip", title: `It opens like shot ${P.shots.indexOf(s) + 1}`, onclick: () => select("key", s.id) }, el("i", { style: "background:var(--keystone)" }), keyName(s),
+      el("button", { class: "more", text: "▾", title: "Choose another, or take it off", onclick: (e) => { e.stopPropagation();
+        popMenu(e.currentTarget, [...keySrcs().filter((x) => P.shots.indexOf(x) < k).map((x) => [keyName(x) + (x === s ? " ✓" : ""), () => { if (x !== s) putKey(x.id, [b.id]); }, { dot: "var(--keystone)" }]),
+          ["Take it off", () => guarded(() => { b.keystone = keyNone(); })]]); } }));
+  }
+  function keyPanel(box, s) {
+    const n = P.shots.indexOf(s) + 1, runs = keyRuns(s), later = P.shots.slice(n);
+    box.append(phead(keyName(s), { left: keyPic(s, "th") || el("div", { class: "th nopic" }), kind: "Keystone" }),
+      el("div", { class: "note", text: `The shots it is on open like shot ${n}: the same place, framing and pose.` }),
+      part("On these shots", runs.length ? runs.map((r) => el("div", { class: "row sm setrow" }, el("span", { class: "grow", text: shotsSaid(r) }),
+        el("button", { text: "Take it off", onclick: () => guarded(() => { for (const x of P.shots.slice(r[0], r[1] + 1)) x.keystone = keyNone(); }) })))
+        : el("div", { class: "note", text: later.length ? `Drag it onto a later shot, or write ${keyName(s)} in the shot's words.` : `Add a shot after shot ${n} to put it on.` })),
+      el("div", { class: "row acts" }, el("button", { text: "Put it on every later shot", disabled: later.every((x) => keyFrom(x) === s), onclick: () => putKey(s.id, later.map((x) => x.id)) }), el("span", { class: "grow" }),
+        el("button", { text: "Remove", title: "Remove this keystone", onclick: () => removeKey(s) })));
   }
   // a tick with what it does beside it. on(checked); o.tip, o.tier, o.disabled
   function tk(text, checked, on, o = {}) {
@@ -3322,6 +3496,11 @@
         list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: `${c.name} is named here but isn't on this ${flow ? "bridge" : "shot"}${spoken ? `, so ${{ he: "he's", they: "they're" }[c.pron] || "she's"} heard, not seen` : ""}` }),
           el("button", { text: "Add", title: `Put ${c.name} on this ${flow ? "bridge" : "shot"}`, onclick: async () => { const on = barsAt(ref); await (flow ? addUseAt(c.id, jref(sh)) : addUse(c.id, [sh.id])); flyCards(ref, on); } })));
       }
+      for (const x of namesIn(b.text || "").out) if (keyNo(x)) {
+        const s = P.shots[keyNo(x) - 1], k = P.shots.indexOf(b); if (s && keyFrom(b) === s) continue;
+        list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: k < 0 ? "A keystone goes on a shot, not a bridge" : s && keyNo(x) - 1 < k ? `${x} is named here but isn't on this shot` : "A shot can only open like one before it" }),
+          k > 0 && s && keyNo(x) - 1 < k ? el("button", { text: "Add", title: `Open this shot like shot ${keyNo(x)}`, onclick: () => putKey(s.id, [b.id]) }) : null));
+      }
       // a variant's own name means nothing to H3 where the words don't name its card: offered, never guessed ("night")
       for (const v of bars) {
         const base = v.of && baseOf(v), said_ = unquoted(b, cards);
@@ -3338,7 +3517,8 @@
         chips.append(chip(c, still ? { more, held: true } : !info.unnamed.includes(c) || !oneLine(b.text) ? { more } : info.set.includes(c) ? { more, tip: "Not named in your words, so H3 is told the scene is set there." }
           : { more, warn: true, tip: `Your words don't say “${n}”, so H3 isn't told which part it plays. Write “${n}” where you mean it.` }));
       }
-      if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left, or write its name." }));
+      if (keyed(b)) chips.append(keyChip(b));
+      else if (!bars.length) chips.append(el("div", { class: "note", text: "No cards on it. Drag one onto it from the left, or write its name." }));
     };
     let was = namesAt(b, ref), later = 0;
     const show = () => { drawBin(); drawTimeline(); drawViewer(); if (ta.isConnected) { paint(); moved(); } else if (!$("#insp").contains(document.activeElement)) drawInspector(); };
@@ -3488,6 +3668,7 @@
         const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, auto: null, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
         if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
         if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
+        if (!isFlow(b)) keySane(b);
       }) })));
     row.append(el("button", { text: "New take", disabled: !!job, title: "Render a new take", onclick: () => rollTakes(ref, 1, true) }));
     row.append(el("button", { text: `Roll ${rollN()}`, disabled: !!job, title: `Render ${rollN()} new takes`, onclick: () => rollTakes(ref, rollN()) }));
@@ -3763,6 +3944,7 @@
   function drawInspector() {
     const box = $("#insp");
     const fold = (key) => advFold(box, key);
+    if (sel.type === "key" && !keySrcs().some((s) => s.id === sel.ids[0])) sel = { type: null, ids: [] };
     if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
     { const s = $("#sentpre"); if (s && sel.ids.length === 1 && sel.type + ":" + sel.ids[0] === shownFor) sentAt = { ref: sel.ids[0], top: s.scrollTop, panel: box.scrollTop }; }
     box.textContent = "";
@@ -3775,6 +3957,7 @@
     $("#toFilm").classList.toggle("on", !sel.type);
     $("#toFilm").title = sel.type ? "Show the film's own settings here (Esc)" : canGoBack() ? "Back to what was selected" : "";
     if (!sel.type) { filmPanel(box); return; }
+    if (sel.type === "key") { keyPanel(box, P.shots.find((s) => s.id === sel.ids[0])); return; }
     if (sel.type === "shot" && !one) {
       box.append(phead(`${sel.ids.length} shots`), el("div", { class: "note", text: "Drag a card onto one to put it on all. Delete removes them." }));
       return;
@@ -3869,9 +4052,9 @@
       else if (setPart) own.push(setPart);
       own.push(prow("Seed", field(b, "seed", "input", { type: "number", min: 0 }), { tip: "This clip's roll of the dice." }));
       if (isShot && n > 1) {
-        const k = el("select", {}, ...[["film", "as the film's settings say"], ["on", "on"], ["off", "off"]].map(([v, t]) => el("option", { value: v, text: t })));
-        k.value = b.keystone; k.onchange = () => edit(() => { b.keystone = k.value; });
-        own.push(prow("Keystone", k, { tip: "The same opening as shot 1." }));
+        const k = el("select", {}, ...[["film", "as the film's settings say"], ["off", "off"], ...P.shots.slice(0, n - 1).map((s, i) => [s.id, `opens like shot ${i + 1}`])].map(([v, t]) => el("option", { value: v, text: t })));
+        k.value = b.keystone; k.onchange = () => (isKeyId(k.value) ? putKey(k.value, [b.id]) : guarded(() => { b.keystone = k.value; }));
+        own.push(prow("Keystone", k, { tip: "The shot it opens like." }));
       }
       if (!isShot && !basic()) {
         // the same three amounts the flow's grips set, in H3's steps of 17 frames
@@ -4030,8 +4213,11 @@
       for (const side of SIDES) out.push(Object.assign({ id: `l${side[0]}:` + f, label: `${nm} ${side}`, type: "num", lo: 0, hi: 2, cur: said(x[side]) ? x[side] : said((src || {})[side]) ? +src[side] : 1 }, lo(side, (bb, v) => lside(bb, side, v))));
       out.push(Object.assign({ id: "lb:" + f, label: nm + " blocks", type: "blocks", cur: x.blocks || (src || {}).blocks || "all", slotVal: (v) => v.replace(/,/g, "+") }, lo("blocks", (bb, v) => lside(bb, "blocks", v))));
     }
-    if (isShot && k > 0) out.push({ id: "keystone", label: "keystone", type: "pick", opts: ["on", "off"], cur: b.keystone === "film" ? (P.settings.keystone ? "on" : "off") : b.keystone,
-      apply: (bb, v) => { bb.keystone = v; }, slot: (c, t) => { c.keystone = t; }, set: (st, v) => { st.keystone = v; } });
+    if (isShot && k > 0) {
+      const id = (v) => (v === "off" ? "off" : P.shots[+v.slice(5) - 1].id), say_ = (s) => `shot ${P.shots.indexOf(s) + 1}`;
+      out.push({ id: "keystone", label: "keystone", type: "pick", opts: ["off", ...P.shots.filter((s, i) => i < k && (!i || keySrcs().includes(s))).map(say_)], cur: keyed(b) ? say_(keyFrom(b)) : "off",
+        slotVal: (v) => (v === "off" ? "off" : String(keyNos.get(id(v)))), apply: (bb, v) => { bb.keystone = id(v); }, slot: (c, t) => { c.keystone = t; }, set: (st, v) => { st.keystone = id(v); } });
+    }
     if (!isShot && !KEYF()) {
       const holdOf = (key, label) => {
         const opts = [5, 22, 39, 56, 73].filter((v) => v === +b[key] || fits(() => { b[key] = v; b.auto = null; }));
@@ -5117,7 +5303,7 @@ void main() {
     dialog(el("h2", { text: "Use this frame" }), el("img", { src: URL.createObjectURL(blob), style: "max-width:100%;max-height:40vh;display:block;margin:0 auto 10px" }), el("div", { class: "dim sm", text: what }),
       next && !basic() ? el("div", { class: "row", style: "margin-top:10px" }, el("button", { text: `First frame of shot ${k + 2}`, onclick: async () => {
         const g = await save(); closeDialog();
-        if (keyed(next) && P.settings.lead_in === false && !framePic(next)) edit(() => { next.keystone = "off"; });   // the picture is what it opens on now, not shot 1's first frame
+        if (keyed(next) && P.settings.lead_in === false && !framePic(next)) edit(() => { next.keystone = keyNone(); });   // the picture is what it opens on now, not shot 1's first frame
         addPin(next, g, 0); select("shot", sref(next)); } })) : null,
       cards.length ? el("div", { class: "row", style: "margin-top:10px;gap:6px" }, el("span", { text: "Add it to the card" }), to, el("button", { text: "Add", onclick: async () => { const g = await save(), c = cardOf(to.value); closeDialog(); edit(() => { c.pics = c.kind === "picture" ? [g] : [...(c.pics || []), g]; }); } })) : null,
       el("div", { class: "row", style: "margin-top:14px" }, el("span", { class: "grow" }), el("button", { text: "Close", onclick: closeDialog })));
@@ -5138,13 +5324,9 @@ void main() {
     const opt = how.film ? { drafts: how.drafts } : { raw: true };
     if (ref && ref === jref(P.shots[P.shots.length - 1])) ref = null;   // the flow back into shot 1: with the whole film (the rest from the cache)
     if (ref) {
-      const i = P.shots.indexOf(shotOf(ref));
-      const needsFirst = P.settings.keystone || P.shots.some((s) => s.keystone === "on") || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join(""))
-        || !!(cmp && cmp.rows.some((r) => r.x.id === "keystone"));   // comparing it: the keystone is shot 1's, so shot 1 comes along
-      // these need shot 1 beside them; with a sound running along, everything before as well, or it would be the wrong stretch
-      const along = onAtRef(ref).uses.some((u) => timed(u) && u.a !== ref), upto = ref[0] === "s" ? i : i + 1;
-      if (needsFirst && i > 0) opt.only = new Set(along ? Array.from({ length: upto + 1 }, (_, k) => k) : ref[0] === "s" ? [0, i] : [0, i, i + 1]);
-      else opt.solo = ref;
+      const kr = cmp && cmp.rows.findIndex((r) => r.x.id === "keystone"), more = cmp && kr >= 0 ? cmp.combos.map((c) => +(/^shot (\d+)$/.exec(String(c.vals[kr])) || [])[1] - 1).filter((k) => k >= 0) : [];
+      const ks = besideOf(ref, more);   // comparing keystones: the shots they come from come along
+      if (ks) opt.only = new Set(ks); else opt.solo = ref;
     }
     let C = compile(opt), arms = "", name = P.name || "Storyboard";
     if (cmp) {   // one run of the block alone, an arm per combination: each setting a slot of the run, the first combination the baseline's
@@ -5184,13 +5366,18 @@ void main() {
     drawTimeline(); drawInspector();
     poll();
   }
-  // what a run of one block brings along: shot 1 (keystone, still), everything before it (a sound running along)
+  // the shots (by number, from 0) a run of one block is of, when it can't go alone: the shots it opens like, and shot 1 ahead
+  // of them (a keystone, a still); with a sound running along, everything before it, or it would be the wrong stretch
+  function besideOf(ref, more = []) {
+    const i = P.shots.indexOf(shotOf(ref)), mine = ref[0] === "s" ? [i] : [i, i + 1], keys = new Set([...more, ...keyNeeds([...mine, ...more])]);
+    if (i <= 0 || !(keys.size || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join("")))) return null;
+    const along = onAtRef(ref).uses.some((u) => timed(u) && u.a !== ref);
+    return along ? Array.from({ length: mine[mine.length - 1] + 1 }, (_, k) => k) : [...new Set([0, ...keys, ...mine])].sort((a, b) => a - b);
+  }
+  // what a run of one block brings along
   function scopeOf(ref) {
     if (!ref || ref === jref(P.shots[P.shots.length - 1])) return plan.refs.slice();
-    const i = P.shots.indexOf(shotOf(ref));
-    const needsFirst = P.settings.keystone || P.shots.some((s) => s.keystone === "on") || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join(""));
-    const along = onAtRef(ref).uses.some((u) => timed(u) && u.a !== ref), upto = ref[0] === "s" ? i : i + 1;
-    const ks = needsFirst && i > 0 ? (along ? Array.from({ length: upto + 1 }, (_, k) => k) : ref[0] === "s" ? [0, i] : [0, i, i + 1]) : null;
+    const i = P.shots.indexOf(shotOf(ref)), upto = ref[0] === "s" ? i : i + 1, ks = besideOf(ref);
     const out = new Set(ks ? ks.map((k) => sref(P.shots[k])) : []);
     if (ref[0] === "j") { const k = plan.refs.indexOf(ref); [plan.refs[k - 1], plan.refs[k + 1] || plan.refs[0]].forEach((r) => r && out.add(r)); }
     out.add(ref);
@@ -6061,6 +6248,8 @@ void main() {
     const [ab, abList] = aboutBox("Optional. Say it in a sentence: A woman waits on a pier at night."); abList.dataset.tier = 1;
     box.append(fld("What this film is", ab, { tip: "It opens every shot's prompt. A card's name here puts it on every shot.", tier: 1, cls: "draww about" }), abList);
     if (!isMV()) box.append(prow("Language", one("language", {}), { tip: "The language spoken lines are in.", tier: 1 }));
+    box.append(tk("Keystone: every shot opens like shot 1", !!P.settings.keystone, (on) => guarded(() => { P.settings.keystone = on; }),
+      { tier: 1, tip: "Shot 1's first frame is locked, out of sight, into the start of every later shot, so each one starts from the same place, framing and pose. Shots set by hand stay as they are. To open shots like another shot: + New, Keystone. (Geiru Keystone, from roycho87's Geiru Context Suite.)" }));
     const fp = Object.entries(P.parts || {});
     if (fp.length) box.append(part("Changed in the whole film", fp.map(([pid, v]) => el("div", { class: "fs-line" },
       el("span", { text: `${partName(pid)}${v ? "" : ": left out"}` }), el("button", { text: "Put back", onclick: () => { snap(); delete P.parts[pid]; changed(); draw(); } })))));
@@ -6279,7 +6468,7 @@ void main() {
           const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
           if (off) moved++;
           const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(unnoted(p.text), byName), headOf(shots.length, (p.pins || []).map((g) => g.where))), seed: p.seed || newSeed(),
-                                                keystone: p.keystone === true ? "on" : p.keystone === false ? "off" : "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
+                                                keystone: p.keystone == null ? "film" : p.keystone === false ? "off" : (shots[+p.keystone - 1] || {}).id || "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
                                                 trim: p.trim || null, speed: p.speed || null, rev: !!p.reverse, frz: p.freeze || null, fade: p.fade || null, dis: p.dissolve || null, vol: p.volume || null, mute: !!p.mute });
           shots.push(sh);
           made.push([sh, sh, unnoted(p.text), p, headOf(shots.length > 1, (p.pins || []).map((g) => g.where))]);
@@ -6362,7 +6551,7 @@ void main() {
     viewSig = sig; keepView(P.id, v, now);
   }
   setInterval(() => noteView(false), 2000);
-  const selOk = (v) => !!v && Array.isArray(v.ids) && v.ids.length > 0 && v.ids.every((id) => (v.type === "card" ? !!cardOf(id) : v.type === "use" ? P.uses.some((u) => u.id === id) : !!shotOf(id)));
+  const selOk = (v) => !!v && Array.isArray(v.ids) && v.ids.length > 0 && v.ids.every((id) => (v.type === "card" ? !!cardOf(id) : v.type === "key" ? P.shots.some((s) => s.id === id) : v.type === "use" ? P.uses.some((u) => u.id === id) : !!shotOf(id)));
   function restoreView() {   // after a film is opened and drawn
     const v = viewOf(P.id);
     if (selOk(v.sel)) { sel = { type: v.sel.type, ids: v.sel.ids.slice() }; draw(); }

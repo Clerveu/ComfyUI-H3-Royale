@@ -270,7 +270,7 @@ cached and reviewed exactly as in Part 1; this part is what is added.
   `-image N` (start / stop handing over `picture_N`, from this piece on), `video N` / `-video N` and `audio N` /
   `-audio N` (the same for the media loader's videos and sounds, by its numbers; a video brings its paired
   soundtrack, and `-audio N` on a paired soundtrack drops only the sound), `take N`, `seed N`, `solo`, `overlap 5` /
-  `overlap 22`, `overlap 5 22` (the way in, then the way out) and `overlap start` / `overlap end` (overlap one shot only, a hard cut on the other side) on a bridge, `keystone on` / `keystone off` on a shot after the first, and on a shot, pins
+  `overlap 22`, `overlap 5 22` (the way in, then the way out) and `overlap start` / `overlap end` (overlap one shot only, a hard cut on the other side) on a bridge, `keystone 3` (it opens on shot 3's first frame; any shot before it) / `keystone on` (shot 1's) / `keystone off` on a shot after the first, and on a shot, pins
   (`pin image 3 first`, `pin image 3 start` for a shot framed like a picture that isn't itself shown, `pin source first`, `pin audio 4 frame 48`), `copy audio 4` and `roll audio 4` (the loader's sound running along the take, each piece handed its stretch as a reference) and `mix audio 4 -8` (laid under the finished take's own sound, never handed to H3). Music: `copy audio N` above the first piece is the whole take's sound with the picture drawn to fit (a music video: the lyrics typed into the pieces their times fall in, `fully_copy` retention, soundscape "<Audio N> only, copied exactly as the complete final audio track"; a soundtrack: the same with "her mouth stays closed"); `mix` when anyone talks; `roll` makes H3 cover the song, so not for music to be heard (STORYBOARD_GUIDE.md, Music). **Cards**, above the first
   piece, name a thing once: `person zara: image 1, 2` (or `place`, or `thing` for a prop or creature, with or without a
   picture), with `is:` and `keep:` lines under it and, for a person, `voice: audio 3, hoarse` (a sample handed over only
@@ -326,7 +326,8 @@ Each shot is drawn fresh and has not seen the others, so a place that only exist
   say `{still}`.
   `{still N}`: `picture_N` stands in for it in shot 1 and is not handed over after that.
 - `keystone` (`settings`, or `keystone on` / `off` on one shot's line): shot 1's first frame is locked into the hidden
-  start of every later shot. It needs `lead_in` (the head handle) on to stay hidden.
+  start of every later shot. It needs `lead_in` (the head handle) on to stay hidden. `keystone 3` on a shot's line locks
+  shot 3's there instead, so a film can cut between two setups and back; changing shot 3 then renders that shot again.
   Where shot 1 has `pin image N start`, it is the first frame shown of shot 1. A later shot with the same pin starts on the
   keystone and is told picture N is its composition anchor; one with another picture keeps that picture unless its line
   says `keystone on`.
