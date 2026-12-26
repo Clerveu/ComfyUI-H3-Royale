@@ -829,6 +829,8 @@ In this order:
   resize, fold and are kept per browser; lanes in three heights with shy rows; anything set on a clip shows on it, with
   Put back. Then the left panel as two tabs (In this film with + New and a search; Library, searched, loaded by a click
   or a drag onto a shot) and a card made from any file dropped off a clip.
+  Built 12-26: a card is made in a window (+ New in either tab, a kind's +, + Variant, one picture dropped), so a
+  click elsewhere never loses what was typed; it is nowhere until Add to film or, from the Library tab, Save to library.
   Then the film in the details panel when nothing is selected: the whole film and the settings as folding sections
   (the Whole film window, the Settings page and their top-bar buttons gone), each row marked with its bucket.
   As built 12-20: Basic and Full in the top bar, asked on first open, kept per browser; basic folds each panel's tier 2

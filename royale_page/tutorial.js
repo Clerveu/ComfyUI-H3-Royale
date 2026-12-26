@@ -88,24 +88,30 @@ window.H3Tutorial = (page) => {
 
     if (!read.includes("hello") && !P.cards.length && !P.shots.length) return { n: 1, id: "hello", hello: true, say: [] };
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
-    // a card: + New, its kind, its name, its picture, and for someone how they are referred to. -> what is still to do of it, or null
-    const make = (n, kind, c, first) => {
+    // a card: + New, its kind, then in its window its name, its picture and for someone how they are referred to, and Add to film; one that is
+    // made already without them, on its panel. -> what is still to do of it, or null
+    const make = (n, kind, made, first) => {
+      const d = page.making(), mine = d && d.kind === kind && !d.of ? d : null, c = mine || made, at = mine ? "#dlg .making " : "#insp ", where = mine ? [] : ["insp"];
       const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
       if (!c && menu) return { n, id: kind + "kind", act: item, say: one ? ["These are all the kinds of card you can make. For a person or an animal, press ", b("Character"), "."] : ["This time, press ", b("Place"), "."] };
       if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, b("+ New"), "."] };
-      const name = () => $("#insp input[data-k=name]"), its = sel.type === "card" && sel.ids[0] === c.id, unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || take || typing(() => $("#insp textarea[data-k=is]")));
+      const name = () => $(at + "input[data-k=name]"), its = !!mine || (sel.type === "card" && sel.ids[0] === c.id), unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || take || typing(() => $(at + "textarea[data-k=is]")));
       const unsaid = one && !c.pron && !c.narrator && !read.includes("pron");   // "she" until they say: always asked, or "She stops talking." is written about a man
-      if (!unnamed && !unseen && !unsaid && !(its && typing(name))) return null;
+      if (!unnamed && !unseen && !unsaid && !(its && typing(name))) {
+        if (!mine) return null;
+        const add = () => $("#dlg .making .go");
+        return { n, id: kind + "add", act: add, show: () => click(add), say: ["That's all ", nameOf(c), " needs. Press ", b("Add to film"), "."] };
+      }
       if (!its) return { n, in: ["bin"], id: kind + "open", act: card(c), show: () => click(card(c)), say: ["Click ", nameOf(c), "'s card to open it."] };
-      if (unnamed || typing(name)) return { n, in: ["insp"], id: kind + "name" + unnamed, act: () => (unnamed || Date.now() - lastKey < 1200 ? name() : $("#tut .next")), next: unnamed ? null : "blur", show: unnamed ? () => type(name, PIC[kind]) : null,
+      if (unnamed || typing(name)) return { n, in: where, id: kind + "name" + unnamed, act: () => (unnamed || Date.now() - lastKey < 1200 ? name() : $("#tut .next")), next: unnamed ? null : "blur", show: unnamed ? () => type(name, PIC[kind]) : null,
         say: one ? ["Give them a name, in one word. Typing that name in a shot's prompt is what adds them to the shot."] : ["Give it a name, in one word."] };
       if (unseen) {
-        const box = () => $("#insp .add.wide") || $("#insp .pics .add"), pic = PIC[kind];
-        return { n, in: ["insp"], id: kind + "pic" + (saved === pic), act: box, show: () => click(box), offer: saved === pic ? null : pic,
+        const box = () => $(at + ".add.wide") || $(at + ".pics .add"), pic = PIC[kind];
+        return { n, in: where, id: kind + "pic" + (saved === pic), act: box, show: () => click(box), offer: saved === pic ? null : pic,
           say: saved === pic ? [`It's in your downloads as ${pic}.png. Press `, b("+ Pictures"), " and pick it."] : one ? ["Press ", b("+ Pictures of them"), " and pick a photo or a drawing from your computer, so they look the same in every shot."] : ["Give it a picture the same way: press ", b("+ Pictures of the place"), "."] };
       }
-      const row = () => { const p = $("#insp select[data-k=pron]"); return p && p.closest(".pr"); };
-      return { n, in: ["insp"], id: "pron", act: row, next: "pron", show: () => click(() => $("#insp select[data-k=pron]")), say: ["Set ", b("Referred to as"), " to she, he or they. If it's wrong, their dialogue can come out strange."] };
+      const row = () => { const p = $(at + "select[data-k=pron]"); return p && p.closest(".pr"); };
+      return { n, in: where, id: "pron", act: row, next: "pron", show: () => click(() => $(at + "select[data-k=pron]")), say: ["Set ", b("Referred to as"), " to she, he or they. If it's wrong, their dialogue can come out strange."] };
     };
     const a = make(1, "person", star, take ? ["First, someone to be in it. Press "] : P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
     if (a) return a;
@@ -257,7 +263,7 @@ window.H3Tutorial = (page) => {
     const veil = $("#veil").classList.contains("open"), over = $("#veil2").classList.contains("open");
     // up: a text box's name sits on its top edge, and is part of it
     for (const [k, find] of [["act", !inHand && s.act], ["also", !inHand && s.also], ["goal", s.goal], ["look", s.look]]) {
-      const n = (find && find()) || null, r = n && n.getBoundingClientRect(), hid = !r || !r.width || over || (veil && !$("#dlg").contains(n)) || running;
+      const n = (find && find()) || null, r = n && n.getBoundingClientRect(), hid = !r || !r.width || over || (veil && !$("#dlg").contains(n) && !strip.contains(n)) || running;
       let g = fx.querySelector(".ring." + k); if (!g) fx.append(g = el("i", { class: "ring " + k }));
       g.style.display = hid ? "none" : "";
       g.classList.toggle("on", inHand);

@@ -1,6 +1,7 @@
 /* The storyboard page's tutorial (tutorial.js): its strip, always the same height so nothing under it moves from line to line,
    and what is laid over the page to point at things. Over a window's veil too: what the window asks is part of a step */
 #app.tut { grid-template-rows:44px 92px minmax(0, 1fr) auto; }
+#app.tut ~ #veil { padding-top:136px; } #app.tut ~ #veil .dlg { max-height:calc(100vh - 152px); }   /* a window opens under the strip, never behind it */
 #tut { --gold:#ffce4a; grid-column:1 / 4; position:relative; z-index:25; display:flex; align-items:center; gap:12px; padding:0 12px 0 14px; min-width:0; overflow:hidden; background:#262319; border-bottom:1px solid #ffce4a66; }
 #tut .say { font-size:17px; line-height:1.4; max-width:1040px; animation:tutline .35s ease-out; } @keyframes tutline { from { opacity:0; transform:translateY(5px); } }
 #tut .say b { font-weight:600; color:var(--gold); } #tut .say b.person { color:#8fb2ff; } #tut .say b.place { color:#74d3ab; }
