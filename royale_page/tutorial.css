@@ -6,6 +6,8 @@
 #tut .say { font-size:17px; line-height:1.4; max-width:1040px; animation:tutline .35s ease-out; } @keyframes tutline { from { opacity:0; transform:translateY(5px); } }
 #tut .say b { font-weight:600; color:var(--gold); } #tut .say b.person { color:#8fb2ff; } #tut .say b.place { color:#74d3ab; }
 #tut .eg.long { font-size:14px; line-height:1.35; font-weight:500; }
+#tut .eg.brief { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; max-width:1040px; } /* it is read in the box it is pasted into */
+#tut .copy { padding:5px 16px; font-size:14px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; }
 #tut .eg mark { background:#ffce4a; color:#201a08; border-radius:3px; padding:0 3px; }
 #tut .eg { color:#fff; font-weight:600; user-select:text; } #tut .live { font-size:15px; color:var(--dim); min-height:21px; }
 #tut button { flex:none; } #tut .how, #tut .go { padding:5px 13px; font-size:14px; } #tut .how { background:transparent; border-color:#ffffff38; }
