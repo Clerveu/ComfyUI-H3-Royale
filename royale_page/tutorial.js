@@ -28,8 +28,8 @@ window.H3Tutorial = (page) => {
           { kind: "place", name: "beach", is: "a stony beach with two stools and a short table with a scythe stuck in the ground", pic: "beach", framing: "frame" }],
         shots: [
           { len: 124, seed: 326439009, text: "Zara walks on beach and stops right of center. Zara says \"Bridges automatically start on the last frame from their lead in shot.\"",
-            join: { len: 131, seed: 599618481, text: "Zara stands on beach and says \"Their last frame is forced to the start of your next shot, blending between them.\"" } },
-          { len: 124, seed: 528116486, text: "Zara stands on beach and says \"As long as H-3 can draw from shot 1 to 2, it should be smooth.\"" }] },
+            join: { len: 131, seed: 599618481, text: "Zara stands in front of a table on beach and says \"Their last frame is forced to the start of your next shot, blending between them.\"" } },
+          { len: 124, seed: 219738467, text: "Zara already stands in front of a table on beach and says \"As long as H-3 can draw from shot 1 to 2, it should be smooth.\"" }] },
       own: 0,
       begin: (P) => { P.shots = []; P.uses = []; delete P.cards.find((c) => c.kind === "place").framing; } },
     motion: { offer: "Keep one action going", what: "The same thing from shot to shot, with small changes", title: "Continuous motion", steps: 7,
@@ -300,15 +300,15 @@ window.H3Tutorial = (page) => {
     return { n: 6, id: "seen", bar: true, done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
   }
   // what is on a shot or a bridge, where it is, and a prompt copied from the line and pasted into it; words of their own do as well, once they put on
-  // what the step is there for (needs), and someone speaks where it asks for that (talk)
+  // what the step is there for (needs), and someone speaks where it asks for that (talk). lit: a word of it lit up; then: said under it
   function ways(P, read, sel) {
     const at = (x) => (P.shots.includes(x) ? "s:" : "j:") + x.id, use = (x, c) => page.onAtRef(at(x)).uses.find((u) => u.card === c.id), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`), open = (x) => !!sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x);
     const words = () => $("#insp .fld.words"), quiet = Date.now() - lastKey > 1200;
-    const paste = (n, x, eg, key, needs, opens, say, talk) => {
+    const paste = (n, x, eg, key, needs, opens, say, { talk, lit, then } = {}) => {
       const t = (x.text || "").trim(), given_ = t === eg.trim(), lacks = needs.find((c) => !use(x, c)), mute = talk && !page.quotes(x, page.onAtRef(at(x))).some((q) => q.speech), own = !!t && !given_ && !lacks && !mute;
       if ((given_ && !lacks) || (own && read.includes(key))) return null;
       if (!open(x)) return { n, in: ["tl"], id: "open" + key, act: spot(x), show: () => click(spot(x)), say: opens };
-      const s = { n, in: ["insp", "tl"], eg, copy: key, by: words };
+      const at_ = lit ? eg.indexOf(lit) : -1, s = { n, in: ["insp", "tl"], text: eg, eg: at_ < 0 ? eg : [eg.slice(0, at_), { text: lit, lit: true }, eg.slice(at_ + lit.length)], copy: key, by: words, then };
       if (own) return { ...s, id: key + "own", act: quiet ? nextOne : words, next: key, say };
       if (t && quiet) return { ...s, id: key + "lacks" + (lacks ? lacks.id : ""), act: words, say: lacks ? [nameOf(lacks), " isn't in it yet. Type the name in the prompt, or paste this one:"] : ["Now give them something to say, in quotes after \"says\". Try this:"] };
       return copied === key ? { ...s, id: key + "paste", act: words, say: ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] } : { ...s, id: key + "copy", act: () => $("#tutfx .copy"), say: [...say, " Press ", b("Copy"), "."] };
@@ -329,10 +329,11 @@ window.H3Tutorial = (page) => {
         say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That holds the background exactly as it's framed in your picture. Otherwise the picture is only a setting, each shot is seen from an angle of its own, and if the background shifts between them you risk a cut."] };
     }
     if (!one) return { n: 2, in: ["tl"], id: "shot", act: plus, show: () => click(plus), say: ["Now your first shot. Press ", b("+ shot"), "."] };
-    const a = paste(2, one, F[0].text, "one", [who, place], ["Click shot 1 to open it."], ["This is where the take starts. Wherever they are when this shot ends is where the next part picks them up."], true);
+    const a = paste(2, one, F[0].text, "one", [who, place], ["Click shot 1 to open it."], ["This is where the take starts. Wherever they are when this shot ends is where the next part picks them up."], { talk: true });
     if (a) return a;
     if (!two) return { n: 3, in: ["tl"], id: "second", act: plus, show: () => click(plus), say: ["Press ", b("+ shot"), " again. The same cards come along, and a grey block appears between your two shots. We'll do that one last."] };
-    const z = paste(3, two, F[1].text, "two", [who, place], ["Click shot 2 to open it."], ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts."], true);
+    const z = paste(3, two, F[1].text, "two", [who, place], ["Click shot 2 to open it."], ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts."],
+      { talk: true, lit: "already", then: ["H3 sometimes likes to have people walk into frame, so this says she's ", b("already"), " standing there. It doesn't work 100% of the time, but nothing in H3 does."] });
     if (z) return z;
     if (br.kind !== "flow") {
       const back = () => (open(br) ? [...document.querySelectorAll("#insp .jseg button")].find((x) => x.textContent === "Bridge") : spot(br)());
@@ -341,7 +342,7 @@ window.H3Tutorial = (page) => {
     if (!read.includes("bridge")) return !open(br) ? { n: 4, in: ["insp", "tl"], id: "openbridge", act: spot(br), show: () => click(spot(br)), say: ["The grey block between your shots is a ", b("bridge"), ". Click it."] }
       : { n: 4, in: ["insp", "tl"], id: "bridge", look: spot(br), next: "bridge",
         say: ["A bridge is a piece of film of its own, made after both shots. The end of shot 1 and the start of shot 2 are forced into its two ends, so all that's left to draw is the movement from one to the other. It fills itself in."] };
-    const x = paste(4, br, F[0].join.text, "across", [who, place], ["Click the bridge to open it."], ["Say what happens on the way from the end of shot 1 to the start of shot 2."], true);
+    const x = paste(4, br, F[0].join.text, "across", [who, place], ["Click the bridge to open it."], ["Say what happens on the way from the end of shot 1 to the start of shot 2."], { talk: true });
     if (x) return x;
     const all = one.len + br.len + two.len, edge = () => { const n = spot(br)(); return n && n.querySelector(".edge"); };
     if (all <= 362) return { n: 4, in: ["tl"], id: "longer", act: edge, by: spot(br), show: () => stretch(edge, spot(br), (131 - br.len) / 24 * (P.zoom || 40)), live: () => `The take is ${secs(page.P().shots.slice(0, 2).reduce((f, s, k) => f + s.len + (k ? 0 : s.join.len), 0))} seconds so far.`,
@@ -554,7 +555,7 @@ window.H3Tutorial = (page) => {
     const words = (q) => q.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text }))), eg = [s.eg || ""].flat();
     const said = [el("div", { class: "say" }, ...words(s.say)),
       s.eg ? el("div", { class: "eg" }, el("div", { class: s.copy ? "brief" : "" }, ...eg.map((x) => (x.lit ? el("mark", { text: x.text }) : x.text || x)))) : null, s.live ? el("div", { class: "live" }) : null];
-    const press = [s.copy ? el("button", { class: "copy", text: copied === s.copy ? "Copy again" : "Copy", onpointerdown: (e) => e.preventDefault(), onclick: () => copyOut(s.eg) }) : null,
+    const press = [s.copy ? el("button", { class: "copy", text: copied === s.copy ? "Copy again" : "Copy", onpointerdown: (e) => e.preventDefault(), onclick: () => copyOut(s.text || s.eg) }) : null,
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
       s.next && s.look ? gotIt(s) : s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
