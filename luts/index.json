@@ -336,6 +336,12 @@
 "by": "gmic"
 },
 {
+"file": "spektrafilm/film/fuji-400h.cube",
+"name": "Fuji 400H",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "gmic/film/fuji-800z.cube",
 "name": "Fuji 800Z",
 "kind": "film",
@@ -358,6 +364,12 @@
 "name": "Fuji Astia 100F",
 "kind": "film",
 "by": "t3mujinpack"
+},
+{
+"file": "spektrafilm/film/fuji-c200.cube",
+"name": "Fuji C200",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "t3mujinpack/film/fuji-fortia-sp-50.cube",
@@ -418,6 +430,12 @@
 "name": "Fuji Provia 100f",
 "kind": "film",
 "by": "gmic"
+},
+{
+"file": "spektrafilm/film/fuji-provia-100f.cube",
+"name": "Fuji Provia 100F",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "t3mujinpack/film/fuji-provia-100f.cube",
@@ -546,10 +564,22 @@
 "by": "gmic"
 },
 {
+"file": "spektrafilm/film/fuji-superia-x-tra-400.cube",
+"name": "Fuji Superia X-Tra 400",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "gmic/film/fuji-superia-x-tra-800.cube",
 "name": "Fuji Superia X-Tra 800",
 "kind": "film",
 "by": "gmic"
+},
+{
+"file": "spektrafilm/film/fuji-velvia-100.cube",
+"name": "Fuji Velvia 100",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "t3mujinpack/film/fuji-velvia-100.cube",
@@ -594,6 +624,12 @@
 "by": "gmic"
 },
 {
+"file": "spektrafilm/film/kodak-ektachrome-100.cube",
+"name": "Kodak Ektachrome 100",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "t3mujinpack/film/kodak-ektachrome-100-g.cube",
 "name": "Kodak Ektachrome 100 G",
 "kind": "film",
@@ -622,6 +658,12 @@
 "name": "Kodak Ektachrome 100 VS (generic)",
 "kind": "film",
 "by": "gmic"
+},
+{
+"file": "spektrafilm/film/kodak-ektar-100.cube",
+"name": "Kodak Ektar 100",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "t3mujinpack/film/kodak-ektar-100.cube",
@@ -672,6 +714,12 @@
 "by": "gmic"
 },
 {
+"file": "spektrafilm/film/kodak-gold-200.cube",
+"name": "Kodak Gold 200",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "t3mujinpack/film/kodak-gold-200.cube",
 "name": "Kodak Gold 200",
 "kind": "film",
@@ -708,6 +756,12 @@
 "by": "gmic"
 },
 {
+"file": "spektrafilm/film/kodak-kodachrome-64.cube",
+"name": "Kodak Kodachrome 64",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "t3mujinpack/film/kodak-kodachrome-64.cube",
 "name": "Kodak Kodachrome 64",
 "kind": "film",
@@ -718,6 +772,12 @@
 "name": "Kodak Portra 160",
 "kind": "film",
 "by": "gmic"
+},
+{
+"file": "spektrafilm/film/kodak-portra-160.cube",
+"name": "Kodak Portra 160",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "t3mujinpack/film/kodak-portra-160.cube",
@@ -754,6 +814,12 @@
 "name": "Kodak Portra 400",
 "kind": "film",
 "by": "gmic"
+},
+{
+"file": "spektrafilm/film/kodak-portra-400.cube",
+"name": "Kodak Portra 400",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "t3mujinpack/film/kodak-portra-400.cube",
@@ -804,16 +870,58 @@
 "by": "gmic"
 },
 {
+"file": "spektrafilm/film/kodak-portra-800.cube",
+"name": "Kodak Portra 800",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "t3mujinpack/film/kodak-portra-800.cube",
 "name": "Kodak Portra 800",
 "kind": "film",
 "by": "t3mujinpack"
 },
 {
+"file": "spektrafilm/film/kodak-ultra-max-400.cube",
+"name": "Kodak Ultra Max 400",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
 "file": "t3mujinpack/film/kodak-ultra-max-400.cube",
 "name": "Kodak Ultra Max 400",
 "kind": "film",
 "by": "t3mujinpack"
+},
+{
+"file": "spektrafilm/film/kodak-verita-200d.cube",
+"name": "Kodak Verita 200D",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
+"file": "spektrafilm/film/kodak-vision3-200t.cube",
+"name": "Kodak Vision3 200T",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
+"file": "spektrafilm/film/kodak-vision3-250d.cube",
+"name": "Kodak Vision3 250D",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
+"file": "spektrafilm/film/kodak-vision3-500t.cube",
+"name": "Kodak Vision3 500T",
+"kind": "film",
+"by": "spektrafilm"
+},
+{
+"file": "spektrafilm/film/kodak-vision3-50d.cube",
+"name": "Kodak Vision3 50D",
+"kind": "film",
+"by": "spektrafilm"
 },
 {
 "file": "gmic/film/lomography-redscale-100.cube",

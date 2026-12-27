@@ -739,7 +739,8 @@ In this order:
   Order in both: warmth, brightness, contrast, saturation, gamma, the LUT mixed with the frame before it at its
   strength, black and white. Trilinear in both: the engine through grid_sample, the page as a 2D texture of the blue
   slices (float where the browser has it), red and green by the texture's filter, blue blended by hand. Never sent.
-- **The library** (`luts/`, 224 files, 162 MB): the RawTherapee / G'MIC film simulation collection from
+- **The library** (`luts/`, 242 files): 18 stocks made with spektrafilm from the makers' published measurements
+  (12-27, `luts/spektrafilm/CHANGELOG.txt` says how), the RawTherapee / G'MIC film simulation collection from
   NatronGitHub/clut (CC BY-SA 4.0) and t3mujinpack (MIT), each in its own folder with its licence and credits, and
   `luts/THIRD_PARTY.md`. Converted from their Hald CLUTs to 33 steps a side, marked as converted. Left out of G'MIC's:
   its lighter, darker and alt strength variants of the instant and negative films, exact duplicates, and the print

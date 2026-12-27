@@ -1,8 +1,14 @@
 # Third-party LUTs
 
-The storyboard page's LUT library (this folder) holds two collections, each in its own folder with its own licence
-file and credits. Where a film stock is in both, both are kept; the page names whose each one is (G'MIC or
-t3mujinpack).
+The storyboard page's LUT library (this folder) holds three collections, each in its own folder with its own licence
+file and credits. Where a film stock is in more than one, each is kept; the page names whose each one is (spektrafilm,
+G'MIC or t3mujinpack).
+
+## spektrafilm/: made with spektrafilm
+Source: https://github.com/andreavolpato/spektrafilm, by Andrea Volpato: film stocks simulated from the makers' published
+measurements. Licence: Creative Commons Attribution-ShareAlike 4.0 International (CC BY-SA 4.0), in
+spektrafilm/SPEKTRAFILM_LICENSE.txt. The files here are derived from its film profiles and modified by the H3 Royale
+pack for finished video (spektrafilm/CHANGELOG.txt says how), licensed under CC BY-SA 4.0 as well.
 
 ## gmic/: the RawTherapee / G'MIC film simulation collection
 Source: github.com/NatronGitHub/clut. Authors: Pat David (black and white, instant, negative and slide films), Marc

@@ -1,0 +1,12 @@
+spektrafilm by Andrea Volpato, https://github.com/andreavolpato/spektrafilm. Licensed CC BY-SA 4.0 (SPEKTRAFILM_LICENSE.txt here).
+
+The .cube files in this folder were made by the H3 Royale pack with spektrafilm 0.3.4 from its film profiles, for
+finished sRGB video. What was set or changed:
+- Negative stocks are printed on the paper or print film their profile names (Kodak Portra Endura, Fujifilm Crystal
+  Archive Type II, Kodak 2383 for the movie stocks); slide stocks are viewed directly.
+- The scanner's white and black correction is on; the output's brightness roll-off is off; grain, halation and
+  everything else that isn't colour is off.
+- A finished picture already has a film-like contrast. The average contrast of these 18 stocks is taken out of it,
+  channel by channel, before the stock is applied, so that it isn't put in twice. How the stocks differ from each
+  other in contrast and colour is kept.
+- 33 steps a side.
