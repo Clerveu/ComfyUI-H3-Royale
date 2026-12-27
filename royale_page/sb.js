@@ -3662,15 +3662,57 @@
     e.oninput = () => { obj[key] = e.type === "number" ? +e.value : e.value; typedOn(obj); if (live) live(); };
     return e;
   }
+  // the names that mean one of these cards in a box's words, in their order
+  const saidNames = (cards) => [...new Set(cards.filter((c) => (isSubject(c) || c.kind === "picture") && c.name && baseOf(c).name).map(cardName))];
+  // The start of a card's name typed: the rest of it, faint, right after the cursor; Tab writes it. names(): what can be
+  // meant in this box, the likelier first; wrote(): after Tab. A text box can't make room for it, so while it is there the
+  // layer behind, which has the same text, is what shows the words. -> draw, for after that layer is drawn again
+  function nameAhead(ta, back, names, wrote) {
+    let at = -1, rest = "";   // at: where typing left the cursor; moved from there, nothing is offered
+    const find = () => {
+      const t = ta.value; if (at < 1 || document.activeElement !== ta || ta.selectionStart !== at || ta.selectionEnd !== at || /[\w}>]/.test(t[at] || "")) return "";
+      const line = t.slice(t.lastIndexOf("\n", at - 1) + 1, at), m = /(?<![{\w.<])[a-z_]\w*(?:\.\w+)?$/i.exec(line);
+      if (!m || /["“]/.test(line.replace(/"[^"]*"|“[^”]*”/g, ""))) return "";   // in quotes a name is only talk
+      const n = m[0].toLowerCase(), name = names().find((x) => x.length > n.length && x.startsWith(n) && (n.includes(".") || !x.includes(".")));
+      return name ? name.slice(n.length) : "";
+    };
+    const draw = () => {
+      const old = back.querySelector(".rest"); if (old) old.remove();
+      rest = find(); back.parentNode.classList.toggle("ahead", !!rest); ta.style.paddingBottom = "";
+      if (rest) {
+        const w = document.createTreeWalker(back, NodeFilter.SHOW_TEXT), r = document.createRange(), g = el("span", { class: "rest", text: rest }), h = back.scrollHeight; let k = at, n;
+        while ((n = w.nextNode()) && k > n.length) k -= n.length;
+        r.setStart(n, k); r.insertNode(g);
+        const more = back.scrollHeight - h; if (more > 0) ta.style.paddingBottom = `${6 + more}px`;   // it takes the words onto one more line
+        back.scrollTop = ta.scrollTop;
+        const low = g.getBoundingClientRect().bottom - ta.getBoundingClientRect().bottom; if (low > 0) ta.scrollTop += low + 6;
+      }
+      back.scrollTop = ta.scrollTop;
+    };
+    const soon = () => { if (rest) requestAnimationFrame(draw); };
+    ta.addEventListener("input", (e) => { at = e.isComposing ? -1 : ta.selectionStart; draw(); });
+    ta.addEventListener("keydown", (e) => {
+      if (e.key !== "Tab" || !rest || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) { soon(); return; }
+      e.preventDefault();
+      if (!document.execCommand("insertText", false, rest)) { ta.setRangeText(rest, at, at, "end"); ta.dispatchEvent(new Event("input", { bubbles: true })); }   // the first keeps the box's own Ctrl+Z
+      if (wrote) wrote();
+    });
+    for (const t of ["pointerdown", "pointerup", "blur"]) ta.addEventListener(t, soon);
+    return draw;
+  }
   // a block's words, and under them what the page made of them: who says each spoken line, the cards they don't name.
   // Returns the box, that list, and the cards on the block as chips; the list and the chips follow the words as typed
   function wordsBox(b, ref, attrs) {
     const { moved, ...rest } = attrs; attrs = rest;   // moved: what else to draw again when typing has moved a card
     const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" }), chips = el("div", { class: "chips" });
+    const hl = el("div", { class: "hl" }, back, ta), ahead = nameAhead(ta, back, () => {   // the cards on it first, then the film's, then the keystones it can open like
+      const k = P.shots.indexOf(b), on = barred(ref), key = keyFrom(b);
+      return [...saidNames([...on.map(baseOf), ...on, ...P.cards]), ...(key ? [keyName(key)] : []), ...keySrcs().filter((s) => P.shots.indexOf(s) < k).map(keyName)];
+    }, () => look(null));
     const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
     const paint = () => {
       const bars = barred(ref), cards = withAway(bars, b);   // as typed: who is on it, and who speaks from away, changes
-      back.innerHTML = tintHTML(b, cards); back.scrollTop = ta.scrollTop;
+      back.innerHTML = tintHTML(b, cards); ahead();
       list.textContent = ""; chips.textContent = "";
       const ppl = people(cards), info = {};
       sendable(b, cards, info);
@@ -3751,15 +3793,16 @@
     const typed = ta.oninput; ta.oninput = () => { typed(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
-    return [el("div", { class: "hl" }, back, ta), list, chips];
+    return [hl, list, chips];
   }
   // what the film is: its cards' names coloured in, and typed or deleted they move the cards on every shot (filmOn)
   function aboutBox(placeholder) {
     const back = el("div", { class: "back" }), ta = lineBox(P, "about", placeholder), list = el("div", { class: "said" }), film = P;
+    const hl = el("div", { class: "hl" }, back, ta), ahead = nameAhead(ta, back, () => saidNames(P.cards), () => look(null));
     const paint = () => {
       const rx = nameRx(P.cards), esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
       const mark = (x) => { const c = meantBy(P.cards, x) || nameBase(x.toLowerCase()), hue = colOf(c); return `<mark class="${c.kind}"${hue ? ` style="background:${hue}55"` : ""}>${esc(x)}</mark>`; };
-      back.innerHTML = (P.about || "").split(QUOTED).map((t, k) => (k % 2 || !rx ? esc(t) : t.split(rx).map((x, i) => (i % 2 ? mark(x) : esc(x))).join(""))).join("") + "\n "; back.scrollTop = ta.scrollTop;
+      back.innerHTML = (P.about || "").split(QUOTED).map((t, k) => (k % 2 || !rx ? esc(t) : t.split(rx).map((x, i) => (i % 2 ? mark(x) : esc(x))).join(""))).join("") + "\n "; ahead();
       list.textContent = "";
       for (const [c, name] of filmNames()) {
         const off = P.shots.filter((s) => !lookOn(c, sref(s))); if (!off.length) continue;
@@ -3793,7 +3836,7 @@
     const typed = ta.oninput; ta.oninput = () => { typed(); drawSent(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
-    return [el("div", { class: "hl" }, back, ta), list];
+    return [hl, list];
   }
   // a card with variants, on a block: the list that swaps it there for another of them
   function looksMenu(c, ref, bars) {
@@ -4217,7 +4260,7 @@
       const svb = el("button", { class: lay.sentView ? "on" : "", text: "What it is sent", title: `What H3 gets for this ${isShot ? "shot" : "bridge"}, part by part`, onclick: () => { lay.sentView = !lay.sentView; keepLay(); drawInspector(); } });
       const [words, said, chips] = wordsBox(b, ref, {
         moved: () => { const s = sungPart(b, ref, onAtRef(ref)) || el("span"), o = ownBox(b, ref, isShot); sungEl.replaceWith(s); ownEl.replaceWith(o); sungEl = s; ownEl = o; },
-        placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nWrite a card's name to put it on the shot, or drag it on. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
+        placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nWrite a card's name to put it on the shot (Tab finishes it), or drag it on. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
         live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } });
       box.append(fld(isShot ? "What happens" : "Across the bridge", words, { cls: "words", right: svb,
         tip: "Coloured = understood: a card's name, a spoken line. Words in quotation marks after “says” are spoken; after a spoken line the page adds “She stops talking.” where only one person speaks. If no one should talk, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }), said);
@@ -4722,13 +4765,13 @@
     const mine = job && job.place === c.id;
     const go = (more) => { if (!oneLine(c.drawWords)) { say("Describe the place to draw first.", true); return; } drawPlace(c, more); };
     const back = el("div", { class: "back" }), ta = field(c, "drawWords", "textarea", { placeholder: "Describe the place, the light and where the camera sits; name any card that should be in it." });
+    const hl = el("div", { class: "hl" }, back, ta), ahead = nameAhead(ta, back, () => saidNames(drawCards(c)));
     const paint = () => {   // the cards it names coloured in, as in a shot's words
       const cs = drawCards(c), rx = nameRx(cs), kind = new Map(cs.map((x) => [x.name, x.kind])), t = c.drawWords || "", esc = (x) => x.replace(/&/g, "&amp;").replace(/</g, "&lt;");
-      back.innerHTML = (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t)) + "\n ";
-      back.scrollTop = ta.scrollTop;
+      back.innerHTML = (rx ? t.split(rx).map((x, k) => (k % 2 ? `<mark class="${kind.get(x.toLowerCase())}">${esc(x)}</mark>` : esc(x))).join("") : esc(t)) + "\n "; ahead();
     };
     const typed = ta.oninput; ta.oninput = () => { typed(); paint(); }; ta.onscroll = () => { back.scrollTop = ta.scrollTop; }; paint();
-    const out = [fld("The place to draw", el("div", { class: "hl" }, back, ta), { cls: "draww" }),
+    const out = [fld("The place to draw", hl, { cls: "draww" }),
       el("div", { class: "row cbtns" }, el("button", { text: mine ? "Drawing…" : "Draw four", disabled: !!job, onclick: () => go(false) }),
         c.draws && c.draws.list.length ? el("button", { text: "Four more", disabled: !!job, onclick: () => go(true) }) : null)];
     if (c.draws && c.draws.list.length) {

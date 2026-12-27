@@ -129,6 +129,8 @@
   .hl .back { position:absolute; inset:0; border:1px solid transparent; border-radius:6px; background:var(--panel); color:transparent; overflow:hidden; pointer-events:none; }
   .hl textarea { position:relative; display:block; background:transparent; overflow-y:auto; }
   .hl mark { color:transparent; border-radius:3px; position:relative; }
+  /* the rest of a card's name, offered after the cursor: the layer behind shows the words while it is there */
+  .hl.ahead textarea { color:transparent; caret-color:var(--text); } .hl.ahead .back, .hl.ahead .back mark { color:var(--text); } .hl .back .rest { color:var(--dim); opacity:.75; }
   .hl mark.person { background:#5b8def55; } .hl mark.place { background:#4fb08a55; } .hl mark.thing { background:#d08a4a55; }
   .hl mark.sound { background:#e0c14e55; } .hl mark.video { background:#e07a5f55; } .hl mark.picture { background:#9ccf7a55; }
   .hl mark.keystone { background:#c9d1dc55; }
