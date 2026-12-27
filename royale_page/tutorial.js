@@ -59,8 +59,8 @@ window.H3Tutorial = (page) => {
           { len: 124, seed: 851519952, text: "zara stands in front of a closed door in magicforest while looking at the camera and smiling. She says \"Now we can stay here as long as we like with more bridges or shots!\" The camera moves with her as she begins to explore the magicforest. " }] },
       own: 1,
       begin: (P) => { const s = P.shots[0], at = "s:" + s.id; P.shots.length = 1; s.join.text = ""; P.uses = P.uses.filter((u) => u.a === at); for (const u of P.uses) u.b = at; } },
-    look: { offer: "Change what someone's wearing", what: "The same person, with a new look partway through", title: "Wardrobe change", steps: 6,
-      learn: ["How to give a character a second look", "How to pick which look a shot uses", "How to show the change happen in a bridge"],
+    look: { offer: "Change how something looks while it's on screen", what: "An outfit, a room, an object, with no cut", title: "Wardrobe change", steps: 6,
+      learn: ["How to give a character, a place or a thing a second look", "How to pick which look a shot uses", "How to use a bridge to keep it on screen through the change"],
       // the owner's own film (12-27), to the letter but for the names. of: whose variant it is
       film: { cards: [{ kind: "place", name: "castle", is: "a medieval castle with large window and weapon racks", pic: "castle", framing: "frame" },
           { kind: "person", name: "zara", is: "a clown woman in armor with a long red cloak", keep: "her appearance and clothing", pron: "she", voiceNote: "an old english accent spoken in a hoarse, tired tone", pic: "zaraknight", under: ["s0", "j0"] },
