@@ -4582,7 +4582,7 @@
   let lutLib = null, lutOpen = null;   // the library's list; the look whose library list is open
   let lutType = false, lutTried = null;   // the list's box takes the cursor when it is next drawn; puts back the LUT kept, while another is being tried
   const shutLuts = () => { if (lutTried) lutTried(); lutOpen = null; };
-  const LUT_KINDS = [["film", "Film stocks"], ["bw", "Black and white"], ["grade", "Grades"]], LUT_BY = { spektrafilm: "spektrafilm", gmic: "G'MIC", t3mujinpack: "t3mujinpack" };
+  const LUT_KINDS = [["film", "Film stocks"], ["bw", "Black and white"], ["grade", "Grades"]], LUT_BY = { spektrafilm: "spektrafilm", gmic: "G'MIC" };
   const lutList = () => lutLib || (lutLib = getJSON("/h3royale/luts").catch(() => { lutLib = null; return []; }));
   const lutsRead = new Map();          // file -> its table, as the engine reads it: Promise<{n, u16}>, or a refusal
   function lutData(file) {

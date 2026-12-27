@@ -739,12 +739,11 @@ In this order:
   Order in both: warmth, brightness, contrast, saturation, gamma, the LUT mixed with the frame before it at its
   strength, black and white. Trilinear in both: the engine through grid_sample, the page as a 2D texture of the blue
   slices (float where the browser has it), red and green by the texture's filter, blue blended by hand. Never sent.
-- **The library** (`luts/`, 242 files): 18 stocks made with spektrafilm from the makers' published measurements
-  (12-27, `luts/spektrafilm/CHANGELOG.txt` says how), the RawTherapee / G'MIC film simulation collection from
-  NatronGitHub/clut (CC BY-SA 4.0) and t3mujinpack (MIT), each in its own folder with its licence and credits, and
-  `luts/THIRD_PARTY.md`. Converted from their Hald CLUTs to 33 steps a side, marked as converted. Left out of G'MIC's:
-  its lighter, darker and alt strength variants of the instant and negative films, exact duplicates, and the print
-  films (made for log footage). Stocks in both kept, each named with whose it is.
+- **The library** (`luts/`, 176 files), one entry per film stock: 18 stocks made with spektrafilm from the makers'
+  published measurements (12-27; CC BY-SA 4.0; `luts/spektrafilm/CHANGELOG.txt` says how), and for everything else the
+  RawTherapee / G'MIC film simulation collection from NatronGitHub/clut (CC BY-SA 4.0), matched by eye by its authors.
+  Each in its own folder with its licence and credits, and `luts/THIRD_PARTY.md`. G'MIC's are converted from its Hald
+  CLUTs to 33 steps a side, marked as converted.
 - **Tested on the owner's Comfy, 12-19,** a two-shot test film with a bridge, test-pattern takes and a temporary
   readout (no film was in the cache under today's code: during the test a piece stood in for itself unsampled and
   nothing went into the cache). Page frame against exported frame, exact cell averages of the full frames: the

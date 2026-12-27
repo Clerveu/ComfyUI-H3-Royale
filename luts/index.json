@@ -6,22 +6,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/bw/agfa-apx-100.cube",
-"name": "Agfa APX 100",
-"kind": "bw",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/bw/agfa-apx-25.cube",
 "name": "Agfa APX 25",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/agfa-apx-25.cube",
-"name": "Agfa APX 25",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/black-and-white.cube",
@@ -54,28 +42,10 @@
 "by": "gmic"
 },
 {
-"file": "gmic/bw/fuji-ilford-delta-3200.cube",
-"name": "Fuji Ilford Delta 3200",
-"kind": "bw",
-"by": "gmic"
-},
-{
-"file": "gmic/bw/fuji-ilford-hp5.cube",
-"name": "Fuji Ilford HP5",
-"kind": "bw",
-"by": "gmic"
-},
-{
 "file": "gmic/bw/fuji-neopan-1600.cube",
 "name": "Fuji Neopan 1600",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/fuji-neopan-1600.cube",
-"name": "Fuji Neopan 1600",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/fuji-neopan-acros-100.cube",
@@ -84,22 +54,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/bw/fuji-neopan-acros-100.cube",
-"name": "Fuji Neopan Acros 100",
-"kind": "bw",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/bw/ilford-delta-100.cube",
 "name": "Ilford Delta 100",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/ilford-delta-100.cube",
-"name": "Ilford Delta 100",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/ilford-delta-3200.cube",
@@ -108,28 +66,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/bw/ilford-delta-3200.cube",
-"name": "Ilford Delta 3200",
-"kind": "bw",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/bw/ilford-delta-400.cube",
 "name": "Ilford Delta 400",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/ilford-delta-400.cube",
-"name": "Ilford Delta 400",
-"kind": "bw",
-"by": "t3mujinpack"
-},
-{
-"file": "t3mujinpack/bw/ilford-fp4-125.cube",
-"name": "Ilford FP4 125",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/ilford-fp4-plus-125.cube",
@@ -142,12 +82,6 @@
 "name": "Ilford HP5 Plus 400",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/ilford-hp5-plus-400.cube",
-"name": "Ilford HP5 Plus 400",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/ilford-hps-800.cube",
@@ -166,12 +100,6 @@
 "name": "Ilford XP2",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/ilford-xp2.cube",
-"name": "Ilford XP2",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/kodak-bw-400-cn.cube",
@@ -198,18 +126,6 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/bw/kodak-t-max-3200.cube",
-"name": "Kodak T-Max 3200",
-"kind": "bw",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/bw/kodak-t-max-3200-alt.cube",
-"name": "Kodak T-Max 3200 (alt)",
-"kind": "bw",
-"by": "gmic"
-},
-{
 "file": "gmic/bw/kodak-t-max-400.cube",
 "name": "Kodak T-Max 400",
 "kind": "bw",
@@ -220,12 +136,6 @@
 "name": "Kodak Tri-X 400",
 "kind": "bw",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/bw/kodak-tri-x-400.cube",
-"name": "Kodak Tri-X 400",
-"kind": "bw",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/bw/polaroid-664.cube",
@@ -300,38 +210,14 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/agfa-vista-100.cube",
-"name": "Agfa Vista 100",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/agfa-vista-200.cube",
 "name": "Agfa Vista 200",
 "kind": "film",
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/agfa-vista-200.cube",
-"name": "Agfa Vista 200",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "t3mujinpack/film/agfa-vista-400.cube",
-"name": "Agfa Vista 400",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-160c.cube",
 "name": "Fuji 160C",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "gmic/film/fuji-400h.cube",
-"name": "Fuji 400H",
 "kind": "film",
 "by": "gmic"
 },
@@ -348,22 +234,10 @@
 "by": "gmic"
 },
 {
-"file": "gmic/film/fuji-astia-100-generic.cube",
-"name": "Fuji Astia 100 (generic)",
-"kind": "film",
-"by": "gmic"
-},
-{
 "file": "gmic/film/fuji-astia-100f.cube",
 "name": "Fuji Astia 100f",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/fuji-astia-100f.cube",
-"name": "Fuji Astia 100F",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "spektrafilm/film/fuji-c200.cube",
@@ -372,20 +246,8 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/fuji-fortia-sp-50.cube",
-"name": "Fuji Fortia SP 50",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-fp-100c.cube",
 "name": "Fuji FP-100C",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "gmic/film/fuji-fp-100c-alt.cube",
-"name": "Fuji FP-100C (alt)",
 "kind": "film",
 "by": "gmic"
 },
@@ -402,46 +264,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/fuji-pro-160c.cube",
-"name": "Fuji Pro 160C",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "t3mujinpack/film/fuji-pro-400h.cube",
-"name": "Fuji Pro 400H",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "t3mujinpack/film/fuji-pro-800z.cube",
-"name": "Fuji Pro 800Z",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/fuji-provia-100-generic.cube",
-"name": "Fuji Provia 100 (generic)",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "gmic/film/fuji-provia-100f.cube",
-"name": "Fuji Provia 100f",
-"kind": "film",
-"by": "gmic"
-},
-{
 "file": "spektrafilm/film/fuji-provia-100f.cube",
 "name": "Fuji Provia 100F",
 "kind": "film",
 "by": "spektrafilm"
-},
-{
-"file": "t3mujinpack/film/fuji-provia-100f.cube",
-"name": "Fuji Provia 100F",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/fuji-provia-400f.cube",
@@ -450,22 +276,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/fuji-provia-400f.cube",
-"name": "Fuji Provia 400F",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-provia-400x.cube",
 "name": "Fuji Provia 400x",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/fuji-provia-400x.cube",
-"name": "Fuji Provia 400X",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/fuji-sensia-100.cube",
@@ -474,22 +288,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/fuji-sensia-100.cube",
-"name": "Fuji Sensia 100",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-superia-100.cube",
 "name": "Fuji Superia 100",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/fuji-superia-100.cube",
-"name": "Fuji Superia 100",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/fuji-superia-1600.cube",
@@ -498,22 +300,10 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/fuji-superia-1600.cube",
-"name": "Fuji Superia 1600",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-superia-200.cube",
 "name": "Fuji Superia 200",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/fuji-superia-200.cube",
-"name": "Fuji Superia 200",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/fuji-superia-200-cross-processed.cube",
@@ -528,34 +318,16 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/fuji-superia-400.cube",
-"name": "Fuji Superia 400",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-superia-800.cube",
 "name": "Fuji Superia 800",
 "kind": "film",
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/fuji-superia-800.cube",
-"name": "Fuji Superia 800",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/fuji-superia-hg-1600.cube",
 "name": "Fuji Superia HG 1600",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/fuji-superia-hg-1600.cube",
-"name": "Fuji Superia HG 1600",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/fuji-superia-reala-100.cube",
@@ -582,40 +354,10 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/fuji-velvia-100.cube",
-"name": "Fuji Velvia 100",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/fuji-velvia-100-generic.cube",
-"name": "Fuji Velvia 100 (generic)",
-"kind": "film",
-"by": "gmic"
-},
-{
 "file": "gmic/film/fuji-velvia-50.cube",
 "name": "Fuji Velvia 50",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/fuji-velvia-50.cube",
-"name": "Fuji Velvia 50",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/kodachrome-64-generic.cube",
-"name": "Kodachrome 64 (generic)",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-colorplus-200.cube",
-"name": "Kodak ColorPlus 200",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/kodak-e-100gx-ektachrome-100.cube",
@@ -630,32 +372,8 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/kodak-ektachrome-100-g.cube",
-"name": "Kodak Ektachrome 100 G",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "t3mujinpack/film/kodak-ektachrome-100-gx.cube",
-"name": "Kodak Ektachrome 100 GX",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/kodak-ektachrome-100-vs.cube",
 "name": "Kodak Ektachrome 100 VS",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-ektachrome-100-vs.cube",
-"name": "Kodak Ektachrome 100 VS",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/kodak-ektachrome-100-vs-generic.cube",
-"name": "Kodak Ektachrome 100 VS (generic)",
 "kind": "film",
 "by": "gmic"
 },
@@ -664,12 +382,6 @@
 "name": "Kodak Ektar 100",
 "kind": "film",
 "by": "spektrafilm"
-},
-{
-"file": "t3mujinpack/film/kodak-ektar-100.cube",
-"name": "Kodak Ektar 100",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/kodak-elite-100-cross-processed.cube",
@@ -688,12 +400,6 @@
 "name": "Kodak Elite Chrome 400",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-elite-chrome-400.cube",
-"name": "Kodak Elite Chrome 400",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/kodak-elite-color-200.cube",
@@ -720,38 +426,14 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/kodak-gold-200.cube",
-"name": "Kodak Gold 200",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/kodak-kodachrome-200.cube",
 "name": "Kodak Kodachrome 200",
 "kind": "film",
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/kodak-kodachrome-200.cube",
-"name": "Kodak Kodachrome 200",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/kodak-kodachrome-25.cube",
 "name": "Kodak Kodachrome 25",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-kodachrome-25.cube",
-"name": "Kodak Kodachrome 25",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/kodak-kodachrome-64.cube",
-"name": "Kodak Kodachrome 64",
 "kind": "film",
 "by": "gmic"
 },
@@ -762,28 +444,10 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/kodak-kodachrome-64.cube",
-"name": "Kodak Kodachrome 64",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/kodak-portra-160.cube",
-"name": "Kodak Portra 160",
-"kind": "film",
-"by": "gmic"
-},
-{
 "file": "spektrafilm/film/kodak-portra-160.cube",
 "name": "Kodak Portra 160",
 "kind": "film",
 "by": "spektrafilm"
-},
-{
-"file": "t3mujinpack/film/kodak-portra-160.cube",
-"name": "Kodak Portra 160",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/kodak-portra-160-nc.cube",
@@ -792,26 +456,8 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/kodak-portra-160-nc.cube",
-"name": "Kodak Portra 160 NC",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/kodak-portra-160-vc.cube",
 "name": "Kodak Portra 160 VC",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-portra-160-vc.cube",
-"name": "Kodak Portra 160 VC",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/kodak-portra-400.cube",
-"name": "Kodak Portra 400",
 "kind": "film",
 "by": "gmic"
 },
@@ -822,22 +468,10 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/kodak-portra-400.cube",
-"name": "Kodak Portra 400",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/kodak-portra-400-nc.cube",
 "name": "Kodak Portra 400 NC",
 "kind": "film",
 "by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-portra-400-nc.cube",
-"name": "Kodak Portra 400 NC",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "gmic/film/kodak-portra-400-uc.cube",
@@ -846,26 +480,8 @@
 "by": "gmic"
 },
 {
-"file": "t3mujinpack/film/kodak-portra-400-uc.cube",
-"name": "Kodak Portra 400 UC",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "gmic/film/kodak-portra-400-vc.cube",
 "name": "Kodak Portra 400 VC",
-"kind": "film",
-"by": "gmic"
-},
-{
-"file": "t3mujinpack/film/kodak-portra-400-vc.cube",
-"name": "Kodak Portra 400 VC",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
-"file": "gmic/film/kodak-portra-800.cube",
-"name": "Kodak Portra 800",
 "kind": "film",
 "by": "gmic"
 },
@@ -876,22 +492,10 @@
 "by": "spektrafilm"
 },
 {
-"file": "t3mujinpack/film/kodak-portra-800.cube",
-"name": "Kodak Portra 800",
-"kind": "film",
-"by": "t3mujinpack"
-},
-{
 "file": "spektrafilm/film/kodak-ultra-max-400.cube",
 "name": "Kodak Ultra Max 400",
 "kind": "film",
 "by": "spektrafilm"
-},
-{
-"file": "t3mujinpack/film/kodak-ultra-max-400.cube",
-"name": "Kodak Ultra Max 400",
-"kind": "film",
-"by": "t3mujinpack"
 },
 {
 "file": "spektrafilm/film/kodak-verita-200d.cube",
