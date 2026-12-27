@@ -10,9 +10,9 @@
 #tut .copy { padding:5px 16px; font-size:14px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; }
 #tut .eg mark { background:#ffce4a; color:#201a08; border-radius:3px; padding:0 3px; }
 #tut .eg { color:#fff; font-weight:600; user-select:text; } #tut .live { font-size:15px; color:var(--dim); min-height:21px; }
-#tut button { flex:none; } #tut .how, #tut .go { padding:5px 13px; font-size:14px; } #tut .how { background:transparent; border-color:#ffffff38; }
+#tut button, #tutfx .press button { flex:none; } #tut .how, #tut .go, #tutfx .how, #tutfx .go { padding:5px 13px; font-size:14px; } #tut .how, #tutfx .how { background:transparent; border-color:#ffffff38; }
 #tut .grow { flex:1; } #tut .x { background:transparent; border-color:transparent; color:var(--dim); } #tut .x:hover { color:var(--text); border-color:var(--line); }
-#tut .offer { display:flex; align-items:center; gap:9px; margin-left:10px; padding:3px 12px 3px 4px; background:transparent; border-color:#ffffff2e; color:var(--dim); } #tut .offer:hover { color:var(--text); } #tut .offer img { height:42px; border-radius:4px; display:block; }
+#tut .offer, #tutfx .offer { display:flex; align-items:center; gap:9px; margin-left:10px; padding:3px 12px 3px 4px; background:transparent; border-color:#ffffff2e; color:var(--dim); } #tut .offer:hover, #tutfx .offer:hover { color:var(--text); } #tut .offer img, #tutfx .offer img { height:42px; border-radius:4px; display:block; }
 #tut .dots { display:flex; gap:5px; flex:none; } #tut .dots i { width:7px; height:7px; border-radius:50%; background:#ffffff26; } #tut .dots i.past { background:#ffce4a88; } #tut .dots i.now { background:var(--gold); }
 #tutfx > * { position:fixed; z-index:45; pointer-events:none; }
 #tutfx .ring { border-radius:9px; }
@@ -25,13 +25,15 @@
 #tutfx .note { z-index:47; pointer-events:auto; width:min(430px, calc(100vw - 24px)); padding:18px 20px; border:2px solid #ffce4a; border-radius:12px; background:#262319; box-shadow:0 12px 40px #000c; animation:tutline .3s ease-out; }
 #tutfx .note .say { font-size:19px; line-height:1.45; color:#fff; } #tutfx .note .say b { font-weight:600; color:#ffce4a; }
 #tutfx .note .rows { margin-top:12px; font-size:16px; line-height:1.4; } #tutfx .note .rows div { display:flex; gap:10px; padding:5px 0; border-top:1px solid #ffffff1c; } #tutfx .note .then { margin-top:14px; } #tutfx .note .rows b { flex:0 0 150px; font-weight:600; color:#ffce4a; }
+#tutfx .note .eg { margin-top:12px; padding:10px 13px; border-radius:7px; background:#0006; color:#fff; font-size:16px; line-height:1.45; user-select:text; } #tutfx .note .eg mark { background:#ffce4a; color:#201a08; border-radius:3px; padding:0 3px; }
+#tutfx .note .live { margin-top:10px; font-size:15px; color:var(--dim); min-height:21px; }
+#tutfx .note .press { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:16px; } #tutfx .note .offer { margin-left:0; } #tutfx .note .gotit { margin-top:0; } #tutfx .note .next.now { animation:tutring 1.2s ease-in-out infinite; }
 #tutfx .note::after { content:""; position:absolute; width:18px; height:18px; background:#262319; border:solid #ffce4a; border-width:2px 2px 0 0; }
-#tutfx .note[data-side=""]::after { display:none; } #tutfx .note[data-side=left]::after { right:-11px; top:var(--at); margin-top:-9px; transform:rotate(45deg); } #tutfx .note[data-side=over]::after { bottom:-11px; left:var(--at); margin-left:-9px; transform:rotate(135deg); }
+#tutfx .note[data-side=""]::after { display:none; } #tutfx .note[data-side=left]::after { right:-11px; top:var(--at); margin-top:-9px; transform:rotate(45deg); } #tutfx .note[data-side=right]::after { left:-11px; top:var(--at); margin-top:-9px; transform:rotate(225deg); } #tutfx .note[data-side=under]::after { top:-11px; left:var(--at); margin-left:-9px; transform:rotate(-45deg); }
+#tutfx .note[data-side=over]::after { bottom:-11px; left:var(--at); margin-left:-9px; transform:rotate(135deg); }
 #tutfx .gotit { pointer-events:auto; display:flex; align-items:center; gap:10px; margin-top:16px; padding:9px 18px 9px 13px; font-size:17px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; border-radius:8px; animation:tutring 1.2s ease-in-out infinite; }
 #tutfx .gotit i { width:18px; height:18px; flex:none; border:2px solid #201a08; border-radius:4px; background:#fff6da; position:relative; } #tutfx .gotit.on { animation:none; } #tutfx .gotit.on i::after { content:""; position:absolute; left:4px; top:0; width:5px; height:10px; border:solid #201a08; border-width:0 3px 3px 0; transform:rotate(42deg); }
 #tutfx .further { z-index:46; pointer-events:auto; padding:6px 14px; font-size:14px; font-weight:600; color:#201a08; background:#ffce4a; border-color:#ffce4a; border-radius:16px; box-shadow:0 4px 14px #000a; }
-#tutfx .call { z-index:47; display:flex; align-items:center; gap:12px; color:#ffce4a; font-size:20px; font-weight:700; white-space:nowrap; text-shadow:0 2px 6px #000; animation:tutcall .8s ease-in-out infinite alternate; } @keyframes tutcall { to { transform:translateX(14px); } }
-#tutfx .call svg { filter:drop-shadow(0 3px 8px #000a); flex:none; }
 #tutfx .hit { border-radius:8px; box-shadow:0 0 0 4px #ffce4a, inset 0 0 0 99px #ffce4a2e; }
 #tutfx .hand { width:26px; height:30px; margin:-2px 0 0 -3px; transform-origin:3px 2px; z-index:47; filter:drop-shadow(0 2px 4px #000c);
   background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 26 30'%3E%3Cpath d='M3 2v21l5.4-5 3.6 9 4.4-1.8-3.6-8.8H20z' fill='%23ffce4a' stroke='%23201a08' stroke-width='1.8' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat; }
