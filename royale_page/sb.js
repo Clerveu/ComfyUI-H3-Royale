@@ -490,7 +490,7 @@
     return cards;
   }
   // someone set as a narrator on their card is only heard, on every bar that doesn't say otherwise
-  function narratorCard(c) { if (!c || c.kind !== "person") return false; const base = c.of ? cardOf(c.of) || c : c; return !!base.narrator; }
+  function narratorCard(c) { if (!c || c.kind !== "person") return false; return !!(parentOf(c) || c).narrator; }
   function heardUse(u) { return u.voice != null ? !!u.voice : narratorCard(cardOf(u.card)); }
   function setHeard(u, v) { if (v === narratorCard(cardOf(u.card))) delete u.voice; else u.voice = v; }
   const heardOnly = (cards, c) => !!cards.heard && (cards.heard.has(c.id) || (!c.look && !cards.includes(c) && P.cards.some((v) => v.of === c.id && cards.heard.has(v.id))));
@@ -1408,18 +1408,31 @@
     if ((making || sel.type === "lib") && undo[undo.length - 1] === frozen()) { undo.pop(); redo = redoWas; if (making) makePaint(); else { libSoon(); draw(); } return; }
     tidy(); changed(); draw(); if (making) makePaint();
   }
-  let making = null;   // the card being made in its window (makeCard): { c, lib: for the library, was: as it started, busy: files on their way }
-  const libCard = () => (sel.type === "lib" ? (lib[sel.ids[0]] || { cards: [] }).cards[0] : null);
+  // the card being made in its window (makeCard): { c, parent: the card it is a variant of, kids: its own variants, up: the window it was
+  // opened from, edit: the variant there it is a copy of, lib: for the library, was: as it started, busy: files on their way }
+  let making = null;
+  // the library's card that is selected: its key, and for one of its variants that one's id too
+  const libCard = () => { const e = sel.type === "lib" && lib[sel.ids[0]]; return e ? (sel.ids[1] && e.cards.find((x) => x.id === sel.ids[1])) || e.cards[0] : null; };
+  const entryOf = (c) => Object.values(lib).find((e) => e.cards.includes(c));
+  // the card a variant is of. A card loaded from the library or saved to it can have the same id in both, so it is looked for where the variant is
+  function parentOf(c) {
+    if (!c || !c.of) return null;
+    if (making && making.c === c) return making.parent;
+    if (making && making.kids.includes(c)) return making.c;
+    const e = P.cards.includes(c) ? null : entryOf(c);
+    return (e ? e.cards.find((x) => x.id === c.of) : cardOf(c.of)) || null;
+  }
   const its = (c, obj) => !!c && (obj === c || obj === c.start);
-  const inFilm = (obj) => !(making && its(making.c, obj)) && !its(libCard(), obj);
+  const beingMade = (obj) => { for (let m = making; m; m = m.up) if (its(m.c, obj)) return m; return null; };
+  const inFilm = (obj) => !beingMade(obj) && !its(libCard(), obj);
   const typedOn = (obj) => { if (inFilm(obj)) changed(); else if (its(libCard(), obj)) libSoon(); };
   function changed() { sungMemo = null; save(); replan(); if (sel.type === "lib") libSoon(); }
   let libTimer = 0, libKey = null;
-  function libSoon() { clearTimeout(libTimer); libKey = sel.ids[0]; libTimer = setTimeout(libNow, 600); }
+  function libSoon() { clearTimeout(libTimer); if (sel.type === "lib") libKey = sel.ids[0]; libTimer = setTimeout(libNow, 600); }
   async function libNow() {
     clearTimeout(libTimer); libTimer = 0;
     const k = libKey, e = lib[k];   // its key follows its name
-    if (e) { const r = e.cards[0], nk = `${r.kind}:${r.name}`; e.name = r.name; e.saved = Date.now(); if (nk !== k && !lib[nk]) { lib[nk] = e; delete lib[k]; if (sel.type === "lib" && sel.ids[0] === k) sel.ids = [nk]; } }
+    if (e) { const r = e.cards[0], nk = `${r.kind}:${r.name}`; e.name = r.name; e.saved = Date.now(); if (nk !== k && !lib[nk]) { lib[nk] = e; delete lib[k]; if (sel.type === "lib" && sel.ids[0] === k) sel.ids = [nk, ...sel.ids.slice(1)]; } }
     try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); }
     drawBin();
   }
@@ -1554,13 +1567,13 @@
   // ---- the left panel: two tabs. In this film: + New, a search, the film's cards by kind (each kind folds). Library:
   // the saved cards by kind, with a search; click one, or drag it onto a shot, to load it into the film
   // a card's own colour (a variant without one has its card's), else its kind's; the ink that reads on it
-  const colOf = (c) => (c && (c.color || (c.of && (cardOf(c.of) || {}).color))) || null;
+  const colOf = (c) => (c && (c.color || (parentOf(c) || {}).color)) || null;
   const kindHex = (k) => getComputedStyle(document.documentElement).getPropertyValue("--" + k).trim() || "#888888";
   const inkOn = (h) => { const n = parseInt(h.slice(1), 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 140 ? "#0b0d10" : "#f4f5f7"; };
   const tintStyle = (c) => { const h = colOf(c); return h ? `background:${h};color:${inkOn(h)};` : ""; };
-  const thumbOf = (c) => c.thumb || (c.pics || [])[0] || (c.of && ((cardOf(c.of) || {}).pics || [])[0]) || null;
+  const thumbOf = (c) => c.thumb || (c.pics || [])[0] || ((parentOf(c) || {}).pics || [])[0] || null;
   // the picture a card is shown by: its own, or its RefMod's preview from the library
-  const thumbURL = (c) => { const p = thumbOf(c), m = !p && ((c.mod && c.mod.name) || (c.of && ((cardOf(c.of) || {}).mod || {}).name)); return p ? picURL(p, 240) : (m && modPic(m)) || null; };
+  const thumbURL = (c) => { const p = thumbOf(c), m = !p && ((c.mod && c.mod.name) || ((parentOf(c) || {}).mod || {}).name); return p ? picURL(p, 240) : (m && modPic(m)) || null; };
   const KIND1 = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music (described)", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA", keystone: "Keystone" };
   let binFind = "", libFind = "", dragLib = null;
   const binTab = () => (lay.binTab === "lib" ? "lib" : lay.binTab === "lyr" && isMV() ? "lyr" : "film");
@@ -1654,16 +1667,15 @@
     if (!all.length) { bin.append(el("div", { class: "note bnote", text: "Keep cards here for any film. Start with + New, or press Save to library on a card of this film." })); return; }
     let shown = 0;
     for (const [kind, title] of KINDS) {
-      const items = all.filter(([, e]) => e.kind === kind).sort((a, b) => a[1].cards[0].name.localeCompare(b[1].cards[0].name)), hits = items.filter(([, e]) => !q || e.cards[0].name.toLowerCase().includes(q) || (e.cards[0].is || "").toLowerCase().includes(q));
+      const items = all.filter(([, e]) => e.kind === kind).sort((a, b) => a[1].cards[0].name.localeCompare(b[1].cards[0].name)), hits = items.filter(([, e]) => !q || e.cards.some((x, k) => (!k || x.of) && (x.name.toLowerCase().includes(q) || (x.is || "").toLowerCase().includes(q))));
       if (!hits.length) continue;
       shown += hits.length;
       const [h, shut] = kindHead("lib", kind, title, items.length);
       bin.append(h);
       if (shut) continue;
       for (const [key, e] of hits) {
-        const r = e.cards[0], pic = r.thumb || (r.pics || [])[0], vs = e.cards.filter((x) => x.of).length, ls = e.cards.slice(1).filter(isLora).map((x) => x.name);
-        const with_ = [vs ? `${vs} variant${vs > 1 ? "s" : ""}` : "", ...ls.map((n) => `LoRA ${n}`)].filter(Boolean).join(", ");
-        const d = el("div", { class: `card ${kind}${sel.type === "lib" && sel.ids[0] === key ? " sel" : ""}`, draggable: "true", title: "Click to see or change it; drag it onto a shot to put it in this film there", style: r.color ? `border-left-color:${r.color}` : null },
+        const r = e.cards[0], pic = r.thumb || (r.pics || [])[0], with_ = e.cards.slice(1).filter(isLora).map((x) => `LoRA ${x.name}`).join(", "), on = sel.type === "lib" && sel.ids[0] === key ? libCard() : null;
+        const d = el("div", { class: `card ${kind}${on === r ? " sel" : ""}`, draggable: "true", title: "Click to see or change it; drag it onto a shot to put it in this film there", style: r.color ? `border-left-color:${r.color}` : null },
           pic ? el("img", { src: picURL(pic, 240), draggable: "false" }) : isWords(r) || isLora(r) ? null : el("div", { class: "noimg", text: isFile(r) ? (r.kind === "sound" ? "♪" : "▶") : "no pic" }),
           el("div", { class: "nm" }, el("div", { text: r.name }), with_ || names.has(key) ? el("div", { class: "dim sm", text: [with_ ? "with " + with_ : "", names.has(key) ? "in this film" : ""].filter(Boolean).join(" · ") }) : null),
           el("button", { class: "x", text: "+", title: "Add it to this film", onclick: (ev) => { ev.stopPropagation(); loadFromLib(e); } }),
@@ -1678,16 +1690,37 @@
         d.ondragstart = (ev) => { ev.dataTransfer.setData("text/h3lib", key); ev.dataTransfer.effectAllowed = "copy"; dragLib = key; };
         d.ondragend = () => { dragLib = null; };
         bin.append(d);
+        for (const v of e.cards.filter((x) => x.of)) {   // under it, as in the film
+          const vd = variantRow(v, { on: on === v, draggable: "true", title: "Click to see or change it; drag it onto a shot to put it in this film there", open: () => select("lib", [key, v.id]), tip: "Remove it from the library", drop: () => dropLibVariant(v) });
+          vd.ondragstart = (ev) => { dragLib = key + " " + v.id; ev.dataTransfer.setData("text/h3lib", dragLib); ev.dataTransfer.effectAllowed = "copy"; };
+          vd.ondragend = () => { dragLib = null; };
+          bin.append(vd);
+        }
       }
     }
     if (!shown) bin.append(el("div", { class: "note bnote", text: "No card with that name." }));
   }
-  // a card dragged from the library onto a block: loaded into the film, then put there
-  const libDropped = (e) => { const k = (e.dataTransfer && e.dataTransfer.getData("text/h3lib")) || dragLib; return k && lib[k] ? loadFromLib(lib[k]) : null; };
+  // a variant in a list: its picture, its name, and a way to take it out
+  function variantRow(v, o) {
+    const pic = thumbURL(v), col = colOf(v);
+    return el("div", { class: `card ${v.kind} variant${o.on ? " sel" : ""}`, title: o.title, draggable: o.draggable || null, style: col ? `border-left-color:${col}` : null, onclick: o.open },
+      pic ? el("img", { src: pic, draggable: "false" }) : el("div", { class: "noimg", text: (v.clips || []).length ? "▶" : v.mod ? "RefMod" : "no pic" }), el("div", { class: "nm", text: v.name }),
+      el("button", { class: "x", text: "✕", title: o.tip, onclick: (e) => { e.stopPropagation(); o.drop(); } }));
+  }
+  async function dropLibVariant(v) {   // a LoRA that goes with it goes too
+    const e = entryOf(v), ls = e.cards.filter((x) => isLora(x) && x.follows === v.id);
+    if (!await ask(`Remove “${e.cards[0].name}.${v.name}”${ls.length ? ` and its LoRA ${ls.map((x) => x.name).join(", ")}` : ""} from the library?`, { yes: "Remove" })) return;
+    e.cards = e.cards.filter((x) => x !== v && !ls.includes(x));
+    if (sel.type === "lib" && sel.ids[1] === v.id) sel.ids = [sel.ids[0]];
+    libSoon(); draw();
+  }
+  // a card dragged from the library onto a block: loaded into the film, then put there; a variant of one, with its card
+  const libDropped = (e) => { const [k, v] = ((e.dataTransfer && e.dataTransfer.getData("text/h3lib")) || dragLib || "").split(" "); return k && lib[k] ? loadFromLib(lib[k], v) : null; };
   let dragCard = null;
   const oneWord = (t) => t.toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[0-9_]+/, "");
   function freeName(c, inLib) {   // a card's name as it is, or the next one free where it is kept: "look" becomes "look2", none "person1"
-    const taken = (n) => n.length < 2 || RESERVED.has(n) || (inLib ? Object.values(lib).some((e) => e.cards[0] !== c && e.kind === c.kind && e.cards[0].name === n) : P.cards.some((x) => x !== c && x.name === n && (x.of || null) === (c.of || null)));   // a name is one card's, whatever its kind
+    const kin = !c.of ? null : making && making.c === c && making.up ? making.up.kids.filter((x) => x !== making.edit) : inLib ? (entryOf(parentOf(c)) || { cards: [] }).cards.filter((x) => x.of) : null;   // the variants beside it, where they aren't the film's
+    const taken = (n) => n.length < 2 || RESERVED.has(n) || (kin ? kin.some((x) => x !== c && x.name === n) : inLib ? Object.values(lib).some((e) => e.cards[0] !== c && e.kind === c.kind && e.cards[0].name === n) : P.cards.some((x) => x !== c && x.name === n && (x.of || null) === (c.of || null)));   // a name is one card's, whatever its kind
     if (c.name && !taken(c.name)) return c.name;
     let n = c.name ? 2 : 1, base = c.name.length > 1 ? c.name : c.of ? "variant" : { soundscape: "sounds", music: "score", camera: "cam", summary: "about", sound: "track", video: "clip", picture: "pic" }[c.kind] || c.kind;
     while (taken(base + n)) n++;
@@ -1698,30 +1731,40 @@
   // Everything that changes how it is sent or used is in it (the owner, 12-26: no second place to go and set it). What
   // takes a render (a place drawn by H3) is on the card's panel, open once it is made
   const NAME_EG = { person: "nell", place: "kitchen", thing: "guitar", look: "noir", camera: "handheld", summary: "keynote", soundscape: "harbour", music: "piano", sound: "interview", video: "dance", picture: "palette", lora: "grain" };
-  function makeCard(kind, o = {}) {   // o.of: a variant of that card; o.lib: for the library; o.pics, o.name: what it starts with
-    const c = { id: uid(), kind, name: o.name || "", pics: o.pics || [], is: "", keep: "", of: o.of || null, voice: null, voiceNote: "", ...(kind === "lora" ? { file: "", strength: 1, follows: null } : {}) };
+  const madeSo = (m) => JSON.stringify([m.c, m.kids]);
+  const callIt = (c) => c.name || "the " + KIND1[c.kind].toLowerCase();
+  const variantTip = (c) => "The same " + (c.kind === "person" ? "character" : c.kind) + " looking different (soaked, in a coat, at night)";
+  // o.parent: a variant of that card; o.up: made from that card's own window, o.edit: one made there, opened again; o.lib: for the
+  // library; o.pics, o.name: what it starts with
+  function makeCard(kind, o = {}) {
+    const c = o.edit ? copyOf(o.edit) : { id: uid(), kind, name: o.name || "", pics: o.pics || [], is: "", keep: "", of: o.parent ? o.parent.id : null, voice: null, voiceNote: "", ...(kind === "lora" ? { file: "", strength: 1, follows: null } : {}) };
     if (isFile(c)) startOf(c);
-    making = { c, lib: !!o.lib, was: JSON.stringify(c), busy: 0 };
-    showMaking();
+    if (o.up) o.up.top = $("#dlg").scrollTop;
+    making = { c, parent: o.parent || null, kids: [], up: o.up || null, edit: o.edit || null, lib: !!o.lib, busy: 0 };
+    making.was = madeSo(making);
+    showMaking(); $("#dlg").scrollTop = 0;
     const nm = $("#dlg .making input[data-k=name]"); nm.focus(); nm.select();
   }
   const makingShown = () => !!making && $("#veil").classList.contains("open") && !!$("#dlg .making");   // and not a picker opened from it
   function showMaking() {
-    const m = making, { c, lib: inLib } = m, parent = c.of ? cardOf(c.of) : null, parts = cardParts(c, { inLib, parent, making: true });
+    const m = making, { c, lib: inLib, parent } = m, parts = cardParts(c, { inLib, parent, making: true });
     const of = (...ks) => ks.flatMap((k) => parts.filter(([x]) => x === k).flatMap(([, ...els]) => els)), it = c.kind === "person" ? "them" : "it";
     const nm = el("input", { type: "text", "data-k": "name", placeholder: `Type a name: ${parent ? "soaked" : NAME_EG[c.kind]}` });
     nm.value = c.name; nm.oninput = () => { nm.value = c.name = oneWord(nm.value); };
     nm.onblur = () => { if (c.name) nm.value = c.name = freeName(c, inLib); };
     nm.onkeydown = (e) => { if (e.key === "Enter") nm.blur(); };
     const pics = of("pics"), look = c.kind === "person" ? "they look" : "it looks";
-    const go = el("button", { class: "go", onclick: madeCard }); m.go = () => { go.disabled = m.busy > 0; go.textContent = m.busy > 0 ? "Adding the file…" : inLib ? "Save to library" : "Add to film"; }; m.go();
+    const go = el("button", { class: "go", onclick: madeCard }); m.go = () => { go.disabled = m.busy > 0; go.textContent = m.busy > 0 ? "Adding the file…" : m.edit ? "Done" : m.up ? "Add variant" : inLib ? "Save to library" : "Add to film"; }; m.go();
     m.drawing = true;
     const win = el("div", { class: "making" + (c.kind === "look" ? " look" : "") },
-      dlgHead((parent ? `New variant of ${parent.name}` : `New ${c.kind === "lora" ? "LoRA" : KIND1[c.kind].toLowerCase()}`) + (inLib ? " for the library" : ""), dropMaking),
-      el("div", { class: "does", text: parent ? `Changes how ${parent.name} looks, on the shots you choose.` : H3Cards.DOES[c.kind].does }),
+      dlgHead((parent ? `${m.edit ? "Variant" : "New variant"} of ${callIt(parent)}` : `New ${c.kind === "lora" ? "LoRA" : KIND1[c.kind].toLowerCase()}`) + (inLib && !m.up ? " for the library" : ""), dropMaking),
+      el("div", { class: "does", text: parent ? `Changes how ${callIt(parent)} looks, on the shots you choose.` : H3Cards.DOES[c.kind].does }),
       fld("Name", nm, { cls: "cf" }), el("div", { class: "note", text: parent ? "Give this variant a name, in one word." : `Give ${it} a name, in one word.` + (isSubject(c) ? ` Typing it in a shot's prompt adds ${it} to the shot.` : "") }),
       pics.length && isSubject(c) ? part("Pictures", [parent ? null : el("div", { class: "note", text: `Provide a photo or a drawing, so ${look} the same in every shot.` }), ...pics]) : null, ...(isSubject(c) ? [] : pics),
-      ...of("file", "is", "colour", "pron", "they", "keep", "used", "start", "voice"));
+      ...of("file", "is", "colour", "pron", "they", "keep", "used", "start", "voice"),
+      isSubject(c) && !parent ? part("Variants", [el("div", { class: "note", text: `Changes how ${look}, on the shots you choose.` }),
+        ...m.kids.map((v) => variantRow(v, { title: "Click to change it", open: () => makeCard(v.kind, { parent: c, up: m, edit: v, lib: inLib }), tip: "Remove this variant", drop: () => edit(() => { m.kids = m.kids.filter((x) => x !== v); }) })),
+        el("button", { class: "addvar", text: "+ Variant", title: variantTip(c), onclick: () => makeCard(c.kind, { parent: c, up: m, lib: inLib }) })]) : null);
     advFold(win, "make:" + c.kind);
     win.append(dlgFoot(null, el("button", { text: "Cancel", onclick: dropMaking }), go)); dialog(win);
     m.drawing = false; dlgBack = null;
@@ -1733,21 +1776,32 @@
     showMaking(); d.scrollTop = top;
     const n = k && $(`#dlg .making [data-k="${k}"]`); if (n) { n.focus({ preventScroll: true }); if (at != null && n.setSelectionRange) try { n.setSelectionRange(at, end); } catch (e) { /* a list has none */ } }
   }
-  function endMaking() { making = null; dlgBack = null; closeDialog(); }
+  function endMaking() {   // one opened from its card's window goes back to it
+    const up = making.up; making = up; dlgBack = null;
+    if (up) { showMaking(); $("#dlg").scrollTop = up.top; } else closeDialog();
+  }
   async function dropMaking() {
     const m = making; if (!m) return;
-    if ((JSON.stringify(m.c) !== m.was || m.busy) && !await ask("Discard this card?", { yes: "Discard", no: "Keep editing" })) return;
+    if ((madeSo(m) !== m.was || m.busy) && !await ask(m.edit ? "Discard the changes to this variant?" : m.parent ? "Discard this variant?" : "Discard this card?", { yes: "Discard", no: "Keep editing" })) return;
     if (making === m) endMaking();
   }
   async function madeCard() {
     const m = making, c = m && m.c; if (!m || m.busy || m.saving) return;
     c.name = freeName(c, m.lib);
+    if (m.up) {
+      const { kids } = m.up; if (m.edit) kids[kids.indexOf(m.edit)] = c; else kids.push(c);
+      endMaking(); return;
+    }
+    if (m.lib && m.parent) {   // beside its card in the library, before the LoRAs that go with it
+      const e = entryOf(m.parent), n = e.cards.filter((x) => !isLora(x)).length;
+      e.cards.splice(n, 0, c); endMaking(); sel = { type: "lib", ids: [sel.ids[0], c.id] }; libSoon(); draw(); return;
+    }
     if (m.lib) {
-      m.saving = true; const ok = await saveToLib(c); m.saving = false; if (!ok) return;
+      m.saving = true; const ok = await saveToLib(c, m.kids); m.saving = false; if (!ok) return;
       endMaking(); sel = { type: "lib", ids: [`${c.kind}:${c.name}`] }; draw(); return;
     }
     endMaking(); if (binTab() === "lib") { lay.binTab = "film"; keepLay(); }
-    edit(() => { P.cards.push(c); sel = { type: "card", ids: [c.id] }; });
+    edit(() => { P.cards.push(c, ...m.kids); sel = { type: "card", ids: [c.id] }; });
   }
   function dropOnMaking(e) {   // files let go anywhere on the window
     const { c } = making, files = [...(e.dataTransfer.files || [])]; if (!files.length) return;
@@ -1756,7 +1810,7 @@
     if (got.length) into.take(into.multi ? got : got.slice(0, 1)); else say(into.not, true);
   }
   // files on their way to the card being made: its last button waits for them
-  const onWay = (c, n) => { if (making && making.c === c) { making.busy += n; if (makingShown()) making.go(); } };
+  const onWay = (c, n) => { const m = beingMade(c); if (m) { m.busy += n; if (m === making && makingShown()) m.go(); } };
   // ---- the library: cards kept outside any film, for every film on this Comfy (beside the saved settings). A card
   // goes with its variants and the LoRA cards that go with it; loading makes a copy in the film
   const LIB_FILE = "h3_royale_cards.json";
@@ -1768,23 +1822,24 @@
   }
   const writeLib = (all) => getJSON(`/api/userdata/${LIB_FILE}?overwrite=true`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cards: all }, null, 1) });
   const copyOf = (x) => JSON.parse(JSON.stringify(x));
-  function bundleOf(c) {   // a LoRA card saved by itself goes with nothing; a variant is saved as the card it is a variant of
+  function bundleOf(c, kids) {   // a LoRA card saved by itself goes with nothing; a variant is saved as the card it is a variant of. kids: the variants of one that isn't in the film
     if (isLora(c)) return [Object.assign(copyOf(c), { follows: null })];
-    const root = baseOf(c), vs = P.cards.filter((v) => v.of === root.id), ids = new Set([root.id, ...vs.map((v) => v.id)]);
-    return [root, ...vs, ...P.cards.filter((x) => isLora(x) && ids.has(x.follows))].map(copyOf).map((x) => { if (x.start) delete x.start.who; return x; });
+    const root = baseOf(c), from = kids || P.cards, vs = from.filter((v) => v.of === root.id), ids = new Set([root.id, ...vs.map((v) => v.id)]);
+    return [root, ...vs, ...from.filter((x) => isLora(x) && ids.has(x.follows))].map(copyOf).map((x) => { if (x.start) delete x.start.who; return x; });
   }
-  async function saveToLib(c) {
-    const cards = bundleOf(c), root = cards[0], key = `${root.kind}:${root.name}`, title = (KINDS.find((k) => k[0] === root.kind) || [])[1];
+  async function saveToLib(c, kids) {
+    const cards = bundleOf(c, kids), root = cards[0], key = `${root.kind}:${root.name}`, title = (KINDS.find((k) => k[0] === root.kind) || [])[1];
     const all = { ...(await readLib()) };   // a copy: a save that fails leaves the library as it is
-    if (all[key] && !await ask(`The library's ${title} already have one called “${root.name}”. Replace it?`, { yes: "Replace" })) return false;
+    const lost = ((all[key] || {}).cards || []).filter((v) => v.of && !cards.some((x) => x.of && x.name === v.name)).map((v) => v.name);
+    if (all[key] && !await ask(`The library's ${title} already have one called “${root.name}”${lost.length ? `, with ${lost.length > 1 ? "variants" : "a variant"} this one doesn't have (${lost.join(", ")})` : ""}. Replace it?`, { yes: "Replace" })) return false;
     all[key] = { kind: root.kind, name: root.name, saved: Date.now(), cards };
     let ok = false;
     try { await writeLib(all); lib = all; ok = true; say(`${root.name} is in the library.`); } catch (e) { say("Couldn't save it to the library: " + e.message, true); }
     drawBin();
     return ok;
   }
-  function loadFromLib(e) {   // a copy, with new ids; a name the film already has becomes the next free one
-    const ids = new Map(e.cards.map((x) => [x.id, uid()]));
+  function loadFromLib(e, vid) {   // a copy, with new ids; a name the film already has becomes the next free one. vid: the variant of it that was meant
+    const ids = new Map(e.cards.map((x) => [x.id, uid()])), got = ids.get(vid) || ids.get(e.cards[0].id);
     edit(() => {
       for (const x of e.cards) {
         const c = Object.assign(copyOf(x), { id: ids.get(x.id), of: x.of ? ids.get(x.of) || null : null });
@@ -1796,10 +1851,10 @@
         }
         P.cards.push(c);
       }
-      sel = { type: "card", ids: [ids.get(e.cards[0].id)] };
+      sel = { type: "card", ids: [got] };
     });
-    say(`${cardOf(ids.get(e.cards[0].id)).name} is in this film's cards.`);
-    return ids.get(e.cards[0].id);
+    say(`${cardName(cardOf(got))} is in this film's cards.`);
+    return got;
   }
 
   const follows = (cardId) => { const c = cardOf(cardId); return c && isLora(c) && c.follows ? cardOf(c.follows) : null; };
@@ -3209,7 +3264,7 @@
     if (!(type === "card" && rowSel.has(id))) rowSel = new Set();
     shutLuts();
     if (add && sel.type === type) sel.ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
-    else sel = { type, ids: [id] };
+    else sel = { type, ids: [id].flat() };
     if (!sel.ids.length) sel.type = null;
     draw();
     if (!add) toMarker();
@@ -4146,7 +4201,7 @@
       const pk = () => pickFiles(c, "media"), cm = () => fromComfy("picture", true, (got) => applyFiles(c, "pics", got));
       const tip = "Pictures, or a video they are in (say which one they are under it: “the man in the blue shirt”).";
       const md = inLib || c.mod ? null : () => fromMods("look", (m) => setLook(c, m));
-      if (!has) { if (!heard) put("pics", addTile(parent ? `+ Its own pictures (none: the same as ${parent.name}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md, drop: cardFiles(c, "media") })); }
+      if (!has) { if (!heard) put("pics", addTile(parent ? `+ Its own pictures (none: the same as ${callIt(parent)}'s)` : { person: "+ Pictures of them, or a video they are in", place: "+ Pictures of the place", thing: "+ Pictures of it" }[c.kind], pk, cm, { wide: true, tip, mod: md, drop: cardFiles(c, "media") })); }
       else {
         const pics = el("div", { class: "pics" });
         (c.pics || []).forEach((f, k) => pics.append(el("div", { class: "p" }, el("img", { src: picURL(f, 240), title: "Crop, turn or size it", onclick: () => editPicture(f, (r) => edit(() => { c.pics[k] = r; })) }), el("button", { text: "✕", title: "Remove this picture", onclick: () => edit(() => { c.pics.splice(k, 1); }) }))));
@@ -4189,7 +4244,7 @@
           const vs = refSet(c.voice).trim; if (vs) v.push(el("div", { class: "note", text: `H3 is handed ${clock(vs.start)} to ${vs.end ? clock(vs.end) : "its end"}` }));
         } else if (c.vmod) { v.push(el("div", { class: "pics" }, modTile(c, "vmod"))); if (voiceMod(c)) v.push(modStrength(c, "vmod")); }
         else v.push(addTile("Provide a clear 4-6 second voice sample starting and ending on a pause.", () => pickFiles(c, "voice"), () => fromComfy("sound", false, (got) => applyFiles(c, "voice", got)),
-          { wide: true, drop: cardFiles(c, "voice"), tip: parent ? `None: the same voice as ${parent.name}'s.` : null, mod: inLib ? null : () => fromMods("voice", (m) => setVoice(c, m)) }));
+          { wide: true, drop: cardFiles(c, "voice"), tip: parent ? `None: the same voice as ${callIt(parent)}'s.` : null, mod: inLib ? null : () => fromMods("voice", (m) => setVoice(c, m)) }));
         v.push(cf("Their voice", textBox("voiceNote", "Describe their voice: a hoarse voice with a Scottish accent", { tag: "input" })));
         put("voice", sec("card:voice", "Voice", v, { open: true, force: making }));
       }
@@ -4336,10 +4391,10 @@
       return;
     }
     const inLib = sel.type === "lib";
-    const c = inLib ? (lib[one] || { cards: [] }).cards[0] : sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
+    const c = inLib ? libCard() : sel.type === "card" ? cardOf(one) : cardOf((P.uses.find((u) => u.id === one) || {}).card);
     if (!c) return;
     const kindName = { person: "Character", place: "Place", thing: "Thing", look: "Look", camera: "Camera", summary: "Summary", soundscape: "Soundscape", music: "Music", sound: "Sound file", video: "Video", picture: "Picture", lora: "LoRA" }[c.kind];
-    const parent = c.of ? cardOf(c.of) : null, plain = isWords(c) || isLora(c) || isFile(c);
+    const parent = parentOf(c), plain = isWords(c) || isLora(c) || isFile(c);
     // the heading: its thumbnail, its name, what kind it is, its colour on this page
     const nm = field(c, "name", "input", { type: "text", class: "ttl", title: plain && !isFile(c) ? "One word." : `One word. Write it in a shot's words to mean this ${c.kind === "person" ? "character" : c.kind}.`,
       live: () => { nm.value = c.name = oneWord(nm.value); drawBin(); drawTimeline(); } });
@@ -4359,7 +4414,7 @@
     let liveCol = false;
     pick.oninput = () => { if (!liveCol) { snap(); liveCol = true; } c.color = pick.value; sw.style.background = pick.value; drawBin(); drawTimeline(); };
     pick.onchange = () => { liveCol = false; typedOn(c); draw(); };
-    box.append(phead(nm, { left: thumb, kind: kindName + (inLib ? " · in the library" : parent ? " · variant of " + parent.name : ""),
+    box.append(phead(nm, { left: thumb, kind: kindName + (parent ? " · variant of " + parent.name : "") + (inLib ? " · in the library" : ""),
       right: [c.color ? ibtn("↺", "Back to its kind's colour", () => edit(() => { delete c.color; })) : null, sw] }));
     if (inLib) box.append(el("div", { class: "note", text: "Changes here are kept in the library, not in this film." }));
     if (sel.type === "use") {   // the bar's own controls, then the card's
@@ -4370,11 +4425,12 @@
     }
     for (const [, ...els] of cardParts(c, { inLib, use: sel.type === "use", parent })) box.append(...els);
     // last, what is done with the card itself
+    const more = isSubject(c) && !c.of ? el("button", { text: "+ Variant", title: variantTip(c), onclick: () => makeCard(c.kind, { parent: c, lib: inLib }) }) : null;
     box.append(inLib
-      ? el("div", { class: "row acts" }, el("button", { class: "go", text: "Add to this film", onclick: () => loadFromLib(lib[sel.ids[0]]) }), el("span", { class: "grow" }),
-        el("button", { text: "Remove from the library", onclick: async () => { if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } }))
+      ? el("div", { class: "row acts" }, el("button", { class: "go", text: "Add to this film", title: parent ? `Adds ${parent.name} with all its variants` : null, onclick: () => loadFromLib(lib[sel.ids[0]], c.id) }), more, el("span", { class: "grow" }),
+        el("button", { text: "Remove from the library", onclick: async () => { if (parent) { dropLibVariant(c); return; } if (!await ask(`Remove “${c.name}” from the library?`, { yes: "Remove" })) return; clearTimeout(libTimer); libTimer = 0; delete lib[sel.ids[0]]; sel = { type: null, ids: [] }; try { await writeLib(lib); } catch (er) { say("Couldn't change the library: " + er.message, true); } draw(); } }))
       : el("div", { class: "row acts" },
-        isSubject(c) && !c.of ? el("button", { text: "+ Variant", title: "The same " + c.kind + " looking different (soaked, in a coat, at night)", onclick: () => makeCard(c.kind, { of: c.id }) }) : null,
+        more,
         el("button", { text: "Save to library", title: c.of ? `Saves ${parent.name} with all its variants, for use in any film` : "For use in any film", onclick: () => saveToLib(c) }), el("span", { class: "grow" }),
         el("button", { text: "Remove", title: "Remove this card", onclick: () => { sel = { type: "card", ids: [c.id] }; removeSelected(); } })));
     fold((sel.type === "use" ? "use:" : "card:") + c.kind);
@@ -6626,7 +6682,7 @@ void main() {
   function upName(v) {   // what is selected, as its tab says it
     const id = v.ids[0], many = v.ids.length > 1;
     if (v.type === "key") return keyName(P.shots.find((s) => s.id === id));
-    if (v.type === "lib") return lib[id].cards[0].name;
+    if (v.type === "lib") { const [r, ...xs] = lib[id].cards, x = v.ids[1] && xs.find((y) => y.id === v.ids[1]); return x ? `${r.name}.${x.name}` : r.name; }
     if (v.type === "card" || v.type === "use") return cardName(cardOf(v.type === "use" ? P.uses.find((u) => u.id === id).card : id));
     if (many) return `${v.ids.length} ${v.type === "shot" ? "shots" : "joins"}`;
     const n = P.shots.indexOf(shotOf(id)) + 1;

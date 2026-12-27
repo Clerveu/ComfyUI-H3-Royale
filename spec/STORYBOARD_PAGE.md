@@ -619,6 +619,8 @@ last  the music video page  rebuilt around this one, only after 6 (the owner, 12
   library has one of that kind. A card goes with its variants and its LoRA cards (a variant saves the card it is a
   variant of; a LoRA card saved alone goes with nothing); not its bars. Loading makes a copy; a name the film has
   becomes the next free one. One library for every film, `h3_royale_cards.json` beside the templates; paths, not copies.
+  Variants (the owner, 12-27) are made wherever their card is: in the window it is made in, on its panel in the film,
+  and on its panel in the Library tab, where they are listed under it, opened, dragged and removed as in the film.
 
 **The timeline shows each clip as long as it is on screen, by whose words made each frame (decided with the owner
 and built, 12-17).** A first build drew a bridge from where its render starts; the frames it holds of the shot before

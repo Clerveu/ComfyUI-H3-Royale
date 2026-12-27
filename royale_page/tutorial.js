@@ -202,6 +202,7 @@ window.H3Tutorial = (page) => {
     // made already without them, on its panel. -> what is still to do of it, or null
     const make = (n, kind, made, first) => {
       const d = page.making(), mine = d && d.kind === kind && !d.of ? d : null, c = mine || made, at = mine ? "#dlg .making " : "#insp ", where = mine ? [] : ["insp"];
+      if (d && d.of) { const go = () => $("#dlg .making .go"); return { n, id: "variant", act: go, say: ["Press ", b(go() ? go().textContent : "Add variant"), " when this variant is how you want it."] }; }
       const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
       if (!c && menu) return { n, id: kind + "kind", act: item, say: one ? ["These are all the kinds of card you can make. For a person or an animal, press ", b("Character"), "."] : ["This time, press ", b("Place"), "."] };
       if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, b("+ New"), "."] };

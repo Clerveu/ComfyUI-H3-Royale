@@ -9,6 +9,7 @@
 .lookset .lookpic canvas { display:block; width:100%; border-radius:6px; } .lookset .lookpic { min-height:60px; margin:6px 0 10px; }
 .making .lookset { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:20px; } .making .lookset .lookpic { position:sticky; top:0; align-self:start; } .making .lookset .lutlist { max-height:220px; }
 .making .fld + .sec, .making .sec + .sec { margin-top:14px; }
+.making .card.variant { margin:8px 0 0; cursor:pointer; background:var(--bg); } .making .addvar { margin-top:8px; }
 #cardguide { position:fixed; inset:0; z-index:28; overflow-y:auto; background:var(--bg); font-size:15px; line-height:1.5; } #cardguide .wrap { max-width:940px; margin:0 auto; padding:26px 28px 80px; }
 body:has(#cardguide) #tutfx { display:none; }
 #cardguide .top { display:flex; align-items:center; position:sticky; top:0; z-index:2; margin:-26px 0 8px; padding:20px 0 10px; background:var(--bg); } #cardguide h2 { flex:1; margin:0; font-size:26px; } #cardguide .top button { padding:7px 16px; }
