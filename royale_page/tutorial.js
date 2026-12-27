@@ -59,6 +59,17 @@ window.H3Tutorial = (page) => {
           { len: 124, seed: 851519952, text: "zara stands in front of a closed door in magicforest while looking at the camera and smiling. She says \"Now we can stay here as long as we like with more bridges or shots!\" The camera moves with her as she begins to explore the magicforest. " }] },
       own: 1,
       begin: (P) => { const s = P.shots[0], at = "s:" + s.id; P.shots.length = 1; s.join.text = ""; P.uses = P.uses.filter((u) => u.a === at); for (const u of P.uses) u.b = at; } },
+    look: { offer: "Change what someone's wearing", what: "The same person, with a new look partway through", title: "Wardrobe change", steps: 6,
+      learn: ["How to give a character a second look", "How to pick which look a shot uses", "How to show the change happen in a bridge"],
+      // the owner's own film (12-27), to the letter but for the names. of: whose variant it is
+      film: { cards: [{ kind: "place", name: "castle", is: "a medieval castle with large window and weapon racks", pic: "castle", framing: "frame" },
+          { kind: "person", name: "zara", is: "a clown woman in armor with a long red cloak", keep: "her appearance and clothing", pron: "she", voiceNote: "an old english accent spoken in a hoarse, tired tone", pic: "zaraknight", under: ["s0", "j0"] },
+          { kind: "person", name: "burnt", of: "zara", is: "a clown woman with scorched and burnt armor and cloak", pic: "zaraburnt", under: ["j0", "s1"] }],
+        shots: [
+          { len: 141, seed: 677785987, text: "zara stands in castle and says \"Bridges let you transition smoothly between versions of cards.\" ",
+            join: { len: 250, seed: 385542579, text: "zara says \"Just prompt the change in the bridge and use the new reference in the next shot\". A dragon enters frame right, only it's massive head in frame. It breathes a torrential jet of fire all over Zara. Zara screams as she is engulfed in flames. The dragon stops breathing fire and leaves the shot, leaving zara standing alone, her armor and cloak now scorched and burnt, tendrils of smoke rising off of her. She stares at the camera with an annoyed look on her face." } },
+          { len: 124, seed: 3451139, text: "zara stands in castle with tendrils of smoke rising off of her and says. \"Jesus Christ, are you serious?\" before storming off the left side of the screen. " }] },
+      begin: (P) => { const v = P.cards.find((c) => c.of), z = "s:" + P.shots[1].id; P.cards = P.cards.filter((c) => c !== v); P.uses = P.uses.filter((u) => u.card !== v.id); for (const u of P.uses) u.b = z; } },
   };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -123,7 +134,7 @@ window.H3Tutorial = (page) => {
     ready(T, T.begin, pics);
     if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
     saved = copied = null; played = tried = false;
-    keep({ which: id, read: [], over: false, back }); setTut(id, { film: page.P().id });
+    keep({ which: id, read: [], over: false, back, pics }); setTut(id, { film: page.P().id });
     page.save(); page.draw();
   }
   // a copy of what one comes to, opened as a saved film is (the owner, 12-26): in place of the one that is open, whose changes are asked
@@ -187,6 +198,7 @@ window.H3Tutorial = (page) => {
     page.given(() => {
       P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = "16:9 (Widescreen)";   // the shape of its picture
       P.cards = F.cards.map(({ pic, under, ...c }) => ({ id: page.uid(), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...c }));
+      for (const c of P.cards) if (c.of) c.of = P.cards.find((x) => x.name === c.of).id;
       P.shots = F.shots.map(({ join, ...s }) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); return n; });
       const all = ["s0", "s" + (P.shots.length - 1)], ref = (r) => (r[0] === "j" ? "j:" + P.shots[+r[1]].join.id : "s:" + P.shots[+r[1]].id);
       P.uses = P.cards.map((c, k) => ({ id: page.uid(), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}) }));   // named in what the film is
@@ -204,7 +216,7 @@ window.H3Tutorial = (page) => {
   //   look: something to read about, with nothing to do to it: it keeps still, and Got it is under the line; rows: under the line; then: what to do, said last
   //   dim: the rest of the page is dark. Never after a step that did something to the page: what they did has to be seen to happen (the owner, 12-27)
   //   in: the panels it needs; eg: a prompt to copy, on a line of its own; copy: with a button that copies it (the owner, 12-27: wherever a prompt goes in, but where typing one is what is taught), and only its first lines, as it is read in the box it goes into;
-  //   seen: kept as read as soon as it is shown; letGo: the cursor is out of the box, so Ctrl+Z is the page's; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
+  //   seen: kept as read as soon as it is shown; fill: what the tutorial puts in a window as it opens; letGo: the cursor is out of the box, so Ctrl+Z is the page's; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const nextOne = () => $("#tutfx .note .next");
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
@@ -222,6 +234,7 @@ window.H3Tutorial = (page) => {
     if (which() === "take") return long(P, read, sel);
     if (which() === "motion") return motion(P, read, sel, star, place);
     if (which() === "move") return crossing(P, read, sel);
+    if (which() === "look") return wardrobe(P, read, sel);
 
     if (!read.includes("hello") && !P.cards.length && !P.shots.length) return { n: 1, id: "hello", hello: true, say: [] };
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", by: () => $("#dlg"), say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
@@ -421,6 +434,44 @@ window.H3Tutorial = (page) => {
     return finish(P, 8, [b("Render")], { busy: "Your film is rendering: both shots first, then the bridge between them.", end: (s) => `That's ${s} seconds, from the office to the forest. Press play to watch it.`,
       seen: ["To stay in the forest, press ", b("+ shot"), " and it comes along."] });
   }
+  // Wardrobe change: a variant of the person, on the shot after the change, and both of their looks on the bridge it happens in. The film is given
+  // with its prompts; the variant, which look shot 2 has and the bar over the bridge are theirs to do
+  function wardrobe(P, read, sel) {
+    if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
+    const F = TUTS.look.film, NEW = F.cards.find((c) => c.of), [one, two] = P.shots, br = one && one.join, who = P.cards.find((c) => c.kind === "person" && !c.of && c.name === "zara"), look = who && P.cards.find((c) => c.of === who.id), { use, spot, open, words } = ways(P, read, sel);
+    if (!two || !who || br.kind !== "flow" || !use(one, who)) return { n: 1, id: "broken", by: () => $("#tl"), say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
+    if (!read.includes("start")) return { n: 1, in: ["tl"], id: "start", look: spot(one), next: "start", say: ["Shot 1 has ", nameOf(who), " in clean armor. By shot 2 a dragon has set fire to her, so she needs a second look."] };
+    // the variant, in its window: a name, what it looks like, and its picture there already
+    if (!look) {
+      const d = page.making(), mine = d && d.of === who.id ? d : null, at = "#dlg .making ", name = () => $(at + "input[data-k=name]"), said = () => $(at + "textarea[data-k=is]"), quiet = Date.now() - lastKey > 1200;
+      if (!mine) return sel.type === "card" && sel.ids[0] === who.id ? { n: 2, in: ["insp"], id: "variant", act: () => [...document.querySelectorAll("#insp button")].find((x) => x.textContent === "+ Variant"), say: ["A ", b("variant"), " is the same character with a different look, for the shots you choose. Press ", b("+ Variant"), "."] }
+        : { n: 2, in: ["bin"], id: "openwho", act: card(who), show: () => click(card(who)), say: ["Click ", nameOf(who), "'s card to open it."] };
+      if (!mine.name || typing(name)) return { n: 2, id: "lookname" + !mine.name, by: name, act: () => (mine.name && quiet ? nextOne() : name()), next: mine.name ? "blur" : null, show: mine.name ? null : () => type(name, NEW.name),
+        fill: () => { const p = (mark().pics || {})[NEW.pic]; if (p && !(mine.pics || []).length) page.edit(() => { mine.pics = [p]; }); }, say: ["The picture of her new look is already in here. Give it a name in one word, like ", b(NEW.name), "."] };
+      const is = (mine.is || "").trim();
+      if (!is || (is !== NEW.is && typing(said))) return { n: 2, id: "lookis" + (is ? "own" : copied === "look" ? "paste" : "copy"), by: said, eg: NEW.is, copy: "look", act: () => (is && quiet ? nextOne() : is || copied === "look" ? said() : $("#tutfx .copy")), next: is ? "blur" : null,
+        say: !is && copied === "look" ? ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] : ["Under ", b("Who this is"), ", describe her the way she looks now. Press ", b("Copy"), "."] };
+      const add = () => $(at + ".go");
+      return { n: 2, id: "lookadd", act: add, show: () => click(add), say: ["That's her second look. Press ", b("Add to film"), "."] };
+    }
+    if (use(two, look) && use(two, who)) return { n: 3, id: "twice", by: spot(two), say: ["Both of her looks are on shot 2, so there would be two of her in it. Press ", b("Ctrl+Z"), " to take that back."] };
+    if (!use(two, look)) {
+      if (!open(two)) return { n: 3, in: ["tl"], id: "opentwo", act: spot(two), show: () => click(spot(two)), say: ["Shot 2 still has her in clean armor. Click it."] };
+      const chip = () => [...document.querySelectorAll("#insp .chips .chip")].find((x) => x.textContent.startsWith(who.name)), more = () => { const x = chip(); return x && x.querySelector(".more"); }, item = () => [...document.querySelectorAll("#newmenu .it")].find((x) => x.textContent.startsWith(`${who.name}.${look.name}`));
+      return { n: 3, in: ["insp"], id: "swap", by: chip, act: () => item() || more(), say: ["Her name stays the same in the prompt. Press the arrow beside ", nameOf(who), " under the prompt, and pick ", b(`${who.name}.${look.name}`), "."] };
+    }
+    // both looks on the bridge, and the new one nowhere before it
+    const bar = (x, c) => () => $(`#lanes .bar[data-use="${use(x, c).id}"]`), end = (x, c, k) => () => { const n = bar(x, c)(); return n && n.querySelector(".h." + k); };
+    const pull_ = (id, x, c, k, say) => ({ n: 4, in: ["tl"], id, by: bar(x, c), act: end(x, c, k), goal: spot(br), show: () => stretch(end(x, c, k), bar(x, c), (k === "l" ? -1 : 1) * spot(br)().getBoundingClientRect().width), say });
+    if (use(one, look)) return { ...pull_("toofar", one, look, "l", ["That's over shot 1 too. Pull it back to where the bridge starts."]), show: null };
+    if (!use(br, look)) return pull_("over", two, look, "l", ["Shot 2 has her burnt now, but the bridge still only has her clean. It needs both, so it knows what she's changing into. Pull the left end of this bar over the bridge."]);
+    if (!use(br, who)) return pull_("under", one, who, "r", ["The bridge needs her first look as well. Pull the right end of this bar over the bridge."]);
+    if (!read.includes("way")) return !open(br) ? { n: 5, in: ["tl"], id: "openway", act: spot(br), show: () => click(spot(br)), say: ["Now the bridge has both of her looks. Click it to see its prompt."] }
+      : { n: 5, in: ["insp"], id: "way", look: words, next: "way", say: ["The change happens in the bridge, so its prompt says what does it, and how she looks afterwards."],
+        rows: (br.text || "").trim() === F.shots[0].join.text.trim() ? [["What does it", "A dragon breathes fire all over her."], ["How she looks afterwards", "Her armor and cloak are scorched and burnt, with smoke rising off of her. That's how shot 2 starts."]] : null };
+    return finish(P, 6, [b("Render")], { busy: "Your film is rendering: both shots first, then the bridge between them.", end: (s) => `That's ${s} seconds, from clean armor to burnt. Press play to watch it.`,
+      seen: ["Places and things can have variants too, like a room with the lights off."] });
+  }
   // several things looked at as one
   const around = (...ns) => { const q = ns.filter(Boolean).map((n) => n.getBoundingClientRect()); if (!q.length) return null;
     const l = Math.min(...q.map((r) => r.left)), t_ = Math.min(...q.map((r) => r.top)), r_ = Math.max(...q.map((r) => r.right)), m = Math.max(...q.map((r) => r.bottom)); return { matches: () => false, getBoundingClientRect: () => new DOMRect(l, t_, r_ - l, m - t_) }; };
@@ -547,7 +598,7 @@ window.H3Tutorial = (page) => {
     n.style.maxWidth = side === "left" ? edge - 40 + "px" : side === "right" ? room + "px" : "";
     const w = n.offsetWidth, h = n.offsetHeight, level = r && keepIn(r.top - 4, 54, innerHeight - h - 12);
     const [x, y] = { "": () => [(innerWidth - w) / 2, (innerHeight - h) / 2], left: () => [edge - w - 28, level], right: () => [past + 22, inside("#lanes") ? keepIn(r.top + r.height / 2 - h / 2, 54, innerHeight - h - 8) : level], under: () => [list.left, Math.min(list.bottom + 20, innerHeight - h - 8)],
-      over: () => [keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), Math.max(54, r.top - h - 28)] }[side]();
+      over: () => [keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), Math.max(54, (inside("#lanes") ? Math.min(r.top, $("#track").getBoundingClientRect().top) : r.top) - h - 28)] }[side]();
     n.dataset.side = side; Object.assign(n.style, { left: x + "px", top: y + "px" });
     if (r) n.style.setProperty("--at", (side === "left" || side === "right" ? keepIn(r.top + Math.min(r.height / 2, 40) - y, 18, h - 18) : keepIn((list || r).left + (list || r).width / 2 - x, 24, w - 24)) + "px");
   }
@@ -581,6 +632,7 @@ window.H3Tutorial = (page) => {
       // a panel this step needs never stays folded; with a new line, everything folded meanwhile is open again
       if ((k !== drawn || (step.in || []).some((x) => lay[x])) && unfold()) { page.applyLay(); page.draw(); step = now(); }
       if (k !== drawn && step.letGo && document.activeElement.matches("#insp textarea")) document.activeElement.blur();
+      if (k !== drawn && step.fill) step.fill();
       if (k !== drawn) { drawn = k; stop(); theirs_ = false; went = 0; paint(step); }
       const l = step.live && $("#tut .live, #tutfx .note .live"); if (l && l.textContent !== step.live()) l.textContent = step.live();
       rings(step); requestAnimationFrame(tick);
@@ -627,7 +679,7 @@ window.H3Tutorial = (page) => {
     const n = find(), w = whole(); if (!n || !w) return;
     const q = w.getBoundingClientRect(); await go(mid(n), 750); await move(running.hand, [{ scale: 1 }, { scale: 0.72 }], 160);
     const g = put(el("i", { class: "hit", style: `left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px` })); fx.append(running.hand);
-    await Promise.all([go({ x: running.x + px, y: running.y }, 1300), move(g, [{ width: q.width + "px" }, { width: q.width + px + "px" }], 1300)]);
+    await Promise.all([go({ x: running.x + px, y: running.y }, 1300), move(g, [{ left: q.left + "px", width: q.width + "px" }, { left: q.left + Math.min(0, px) + "px", width: q.width + Math.abs(px) + "px" }], 1300)]);
     await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160); await move(g, [{ opacity: 1 }, { opacity: 0 }], 450);
   }
   async function type(find, text) {
