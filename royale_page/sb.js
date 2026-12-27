@@ -630,6 +630,11 @@
   // they stand as a sentence of their own; not when a writing word does (writes "EXIT" on the door). What the page
   // decided is tinted in the box as it is typed, and a block's own say-so (b.said, by the quoted words) overrules it.
   const SAY = /\b(says?|said|asks?|asked|repl(?:y|ies|ied)|answers?|shouts?|yells?|whispers?|mutters?|murmurs?|mumbles?|calls(?: out)?|cries|screams?|sings?|adds?|continues?|announces?|declares?|exclaims?|tells?|states?|repeats?|snaps?|growls?|stammers?|begs?|pleads?|greets?|responds?|speaks?|laughs?|sighs?|groans?|chants?|recites?|narrates?)\b/i;
+  // the same words as "saying", "whispering": only where none of the above leads in ("zara says while ben is laughing" is zara's line).
+  // Not when the quote is a thing's own words (whispering under the "Open" sign), and those that are as often something
+  // else (adding, laughing) only right ahead of the quote or with a comma or a colon before it
+  const SAYING = new RegExp("\\b(?:(?:saying|asking|replying|answering|shouting|yelling|whispering|muttering|murmuring|mumbling|calling out|screaming|singing|announcing|declaring|exclaiming|telling|stating|repeating|stammering|begging|pleading|greeting|responding|chanting|reciting|narrating)\\b(?![\\s\\S]*\\b(?:the|an?)\\s*$)"
+    + "|(?:calling|crying|adding|continuing|snapping|growling|speaking|laughing|sighing|groaning)\\b(?=(?:[\\s\\S]*[,:]|(?:\\s+\\w+ly)*)\\s*$))", "i");
   const SING = /\b(?:sings?|singing)\b/i;
   const NOT = /\b(writes?|written|wrote|writing|reads?|label(?:led|ed)|titled|called|named|spell(?:s|ed)?|printed|engraved|painted|carved|tattooed|nicknamed)\b/i;
   // a thing that carries words: what it "says" is writing, unless someone is named between it and the quote
@@ -688,9 +693,11 @@
       const a = m.index, z = a + m[0].length, inner = raw.slice(a + 1, z - 1).trim(), before = text.slice(prev, a);
       const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
       const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
-      const say = lastOf(SAY, lead), thing = lastOf(THING, lead.replace(/\boff-screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
+      let say = lastOf(SAY, lead), verb = SAY;   // verb: which of the two led in
+      const thing = lastOf(THING, lead.replace(/\boff-screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
       const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + nameRxOf(cards, p)).join("")})\\b`, "i");
       const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) ? lead.length : -1);
+      if (say <= not) { const i = lastOf(SAYING, lead); if (i >= 0 && (i > not || say < 0)) { say = i; verb = SAYING; } }
       const sing = !!cards.song && lastOf(SING, lead) >= 0 && lastOf(SING, lead) >= say;   // a line of the copied song
       const speech = o.speech != null ? o.speech : sing || say > not || (say < 0 && not < 0 && (!lead.trim() || SAY.test(after)));
       let who = null;
@@ -702,7 +709,7 @@
       }
       // a voiceover: said so in the words or on its row, or by someone who is only heard here
       const vo = speech && !sing && !!who && (heardOnly(cards, who) || (o.vo != null ? o.vo : /\bvoice-?\s?over\b/i.test(lead)));
-      out.push({ a, z, inner, speech, who, sing: sing && speech, vo, unsure: speech && !who && !o.who && ppl.length > 1 });
+      out.push({ a, z, inner, speech, who, verb, sing: sing && speech, vo, unsure: speech && !who && !o.who && ppl.length > 1 });
       prev = z;
     }
     return out;
@@ -803,21 +810,23 @@
         const me = `{${tagOf(q.who.name)}}`, sk = q.sing ? "" : ` (S${order.indexOf(q.who) + 1})`;
         const cut = Math.max(...[".", "!", "?", "\n"].map((ch) => lead.lastIndexOf(ch))) + 1;
         let sent = lead.slice(cut);
+        if (q.verb === SAYING) sent = sent.replace(/(\}|\b(?:she|he))['’]s(?=\s+(?:\w+ly\s+)?\w+ing\b)/gi, "$1 is").replace(/\b(they)['’]re(?=\s+(?:\w+ly\s+)?\w+ing\b)/gi, "$1 are");   // "she's saying"
         const i = sent.lastIndexOf(me);
         if (i >= 0) { const e = i + me.length; if (!/^ \(S\d+\)/.test(sent.slice(e))) sent = sent.slice(0, e) + sk + sent.slice(e); }
         else if (/\b(she|he|they)\b/i.test(sent)) sent = sent.replace(/\b(she|he|they)\b/i, me + sk);
         else if (!sent.trim()) sent += me + sk + " says";
-        else if (q.vo && lastOf(SAY, sent) >= 0) { const v = lastOf(SAY, sent); sent = sent.slice(0, v) + me + sk + " " + sent.slice(v); }   // "a calm woman's voiceover says"
+        else if (q.vo && lastOf(q.verb, sent) >= 0) { const v = lastOf(q.verb, sent); sent = sent.slice(0, v) + me + sk + " " + sent.slice(v); }   // "a calm woman's voiceover says"
         else if (q.vo || q.sing) sent = sent.trimEnd() + " " + me + sk;
         if (q.vo || q.sing) {   // H3's own phrase for a voiceover; the music videos' for a sung line
-          const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : SAY, q.sing ? rest : rest.replace(/\bin\s+(?:(?:an?|his|her|their)\s+)?(?:(?!and\b)[\w-]+\s+){0,2}?(?:whisper|murmur|shout|sigh|laugh|scream|growl|chant)\b/gi, (x) => "_".repeat(x.length)));   // "in a low whisper" is how, not the verb
+          const e = sent.lastIndexOf(me + sk) + (me + sk).length, rest = sent.slice(e), v = lastOf(q.sing ? SING : q.verb, q.sing ? rest : rest.replace(/\bin\s+(?:(?:an?|his|her|their)\s+)?(?:(?!and\b)[\w-]+\s+){0,2}?(?:whisper|murmur|shout|sigh|laugh|scream|growl|chant)\b/gi, (x) => "_".repeat(x.length)));   // "in a low whisper" is how, not the verb
           const VO = /,?\s*\b(?:(?:in|as)\s+)?(?:an?\s+|(?:his|her|their)\s+)?(?:off-?screen\s+)?voice-?\s?over\b,?/i, at0 = e - (me + sk).length;
           let pre = (v >= 0 ? rest.slice(0, v) : rest).replace(VO, "").replace(/[,:\s]+$/, ""), head = q.sing ? sent.slice(0, at0) : sent.slice(0, at0).replace(new RegExp(VO.source + "\\s*", "i"), (m0, i) => (i || /^\s/.test(m0) ? " " : ""));
           let how = "";   // how they say it: "calmly" ahead of the verb, "in a whisper" after it
           if (q.vo) {
-            const verb = v >= 0 && /^sa(?:ys?|id)\b/i.exec(rest.slice(v)), after = verb ? rest.slice(v + verb[0].length).replace(VO, "").replace(/^[,:\s]+|[,:\s]+$/g, "") : "";
+            const verb = v >= 0 && /^sa(?:ys?|id|ying)\b/i.exec(rest.slice(v)), after = verb ? rest.slice(v + verb[0].length).replace(VO, "").replace(/^[,:\s]+|[,:\s]+$/g, "") : "";
             if (after) how = " " + after;
             pre = pre.replace(/^['’]s\b(?:\s+[\w-]+){0,4}$/, "");   // "zara's calm voice"
+            if (q.verb === SAYING) pre = pre.replace(/\s*\b(?:is|are|was|were|keeps|starts|begins)(?=(?:\s+\w+ly)?\s*$)/i, "");   // "is saying", "is softly saying"
             pre = pre.slice(0, introAt(pre, true)).trimEnd();
             if (/^[,\s]*\w+ly$/i.test(pre)) { how = " " + pre.replace(/^[,\s]+/, "") + " says" + how; pre = ""; } else how = " says" + how;
           }
@@ -833,7 +842,7 @@
         }
         // their voice, at their first line in the block, straight after the verb: "says in a hoarse voice," (H3's guide)
         const note = !q.vo && !q.sing && !voiced.has(q.who) && voiceOf(cards, q.who);
-        if (note) { voiced.add(q.who); const v = lastOf(SAY, sent), m = v >= 0 && new RegExp(SAY.source, "i").exec(sent.slice(v)); if (m) sent = sent.slice(0, v + m[0].length) + " in " + note + sent.slice(v + m[0].length); }
+        if (note) { voiced.add(q.who); const v = lastOf(q.verb, sent), m = v >= 0 && new RegExp(q.verb.source, "i").exec(sent.slice(v)); if (m) sent = sent.slice(0, v + m[0].length) + " in " + note + sent.slice(v + m[0].length); }
         lead = lead.slice(0, cut) + sent;
       }
       lead = lead.replace(/\s+$/, "");
