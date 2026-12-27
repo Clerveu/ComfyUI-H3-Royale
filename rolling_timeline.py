@@ -99,13 +99,14 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     "ends": (p.get("ends") or "both") if kind == "bridge" else None,
                     # None: as the run's switch says; False: none; a number: the shot whose first frame it starts on
                     "key_set": None if kind != "shot" or i == 0 or p.get("keystone") is None else int(p["keystone"]) or False,
-                    # {"audio": N, "from": "take" | "shot"}: the media loader's sound N is this piece's sound (see "copy")
-                    "copy": p.get("copy"),
+                    # [{"audio": N, "from": "take" | "shot", "origin": the piece it started on, "at": from which frame of it,
+                    # "db"}]: the media loader's sounds that are this piece's sound (see "copy" in the run)
+                    "copy": [p["copy"]] if isinstance(p.get("copy"), dict) else p.get("copy") or None,
                     # [[loader sound index, "take" or the index of the shot it started on, its number]]: the sounds
                     # this piece is handed a stretch of, not the whole (see "roll" in the run)
                     "roll": p.get("roll"),
                     # [[loader sound index, its number, "start" | "level" | "stop", dB, "take" or None]]: a sound laid
-                    # under the finished take's own sound from this piece (see mix_under)
+                    # under the finished take's own sound from this piece (see mix_under). A sixth: the frame of it it starts on
                     "mix": p.get("mix"),
                     # {"loras": {file: strength}, "steps", "sampler", "scheduler", "shift", "audio_shift", "eta", "s_noise",
                     # "pin_hold", "pin_hold_sound"}: what this
@@ -2372,10 +2373,11 @@ def check_sound_words(pieces, roles, sounds, has_video, n_pics, runup, shape=Non
 
 def gated_db(wf, sr):
     """How loud a sound is, in dB, from its 400 ms blocks louder than -50 dB (the quiet gaps left out): the measure
-    the mix sets a song's level by, so a level means the same against a busy scene and a quiet one. None: silent."""
+    the mix sets a song's level by, so a level means the same against a busy scene and a quiet one. A sound shorter
+    than a block (a click, a slam) is one block. None: silent."""
     x = wf.float().reshape(-1, wf.shape[-1]).pow(2).mean(0)
-    n = int(0.4 * sr)
-    if x.shape[-1] < n:
+    n = min(int(0.4 * sr), x.shape[-1])
+    if n < 1:
         return None
     blocks = x[: x.shape[-1] // n * n].reshape(-1, n).mean(-1)
     loud = blocks[blocks > 10 ** (-50 / 10)]
@@ -2390,10 +2392,10 @@ def mix_events(pieces, starts):
     events = {}
     plan, _ = shown_plan(pieces, starts)
     for i, p in enumerate(pieces):
-        for j, n, what, db, where in p.get("mix") or ():
-            at = 0 if where == "take" else plan[i]["at"]
+        for j, n, what, db, where, *more in p.get("mix") or ():
+            at = 0 if where == "take" else plan[i]["at"] + (more[0] if more else 0)
             glide = at
-            if where != "take" and i and pieces[i - 1]["kind"] == "bridge":   # from the bridge's first frame, the ones it holds of the shot before included
+            if where != "take" and what != "start" and i and pieces[i - 1]["kind"] == "bridge":   # from the bridge's first frame, the ones it holds of the shot before included
                 glide = max(plan[i - 2]["at"] if i > 1 else 0, plan[i - 1]["at"] - pieces[i - 1]["hin"])
             events.setdefault((j, n), []).append((what, db, glide, at))
     return events
@@ -2621,6 +2623,43 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     _T[0] = 0.0
     _mark("start")
 
+    def placed_sounds(i, p, own):
+        """The copied sounds of a piece where there are several, or one that starts partway or at another level: laid
+        into one sound the piece long, each from its own frame of the film, and p["locks"], the frames of the render
+        they fill. Those are held (sounded) and H3 makes the sound of the rest. Past full scale where they add up, the
+        peaks are rounded off. A shot's hidden start is held silent up to what plays there, as it is without them."""
+        import torchaudio
+        at = []
+        for c in own:
+            snd, o = ref_sound(c["audio"], p["name"]), c.get("origin", i)
+            f = (0 if c.get("from") == "take" else starts[o] + (pieces[o]["hin"] if pieces[o]["kind"] == "bridge" else 0)) + int(c.get("at") or 0) - p["astart"]
+            n = snd["waveform"].shape[-1] / snd["sample_rate"] * FPS
+            if f < p["render"] and f + n > 0.5:
+                at.append((snd, f, n, float(c.get("db") or 0)))
+        p["cat"], p["locks"] = 0, []
+        if not at:   # none of them sounds here: H3 makes all of this piece's
+            p["cps"], p["cpid"] = None, None
+            return
+        sr = max(int(snd["sample_rate"]) for snd, *_ in at)
+        buf = torch.zeros(1, 2, math.ceil((p["render"] + 4) / FPS * sr))   # a little past the end: fitted fills out whole latents
+        for snd, f, n, db in at:
+            wf = snd["waveform"][:1].float()
+            if int(snd["sample_rate"]) != sr:
+                wf = torchaudio.functional.resample(wf, int(snd["sample_rate"]), sr)
+            wf = wf[:, :2] if wf.shape[1] >= 2 else wf.expand(-1, 2, -1)
+            s0 = round(f / FPS * sr)
+            a, b = max(0, s0), min(buf.shape[-1], s0 + wf.shape[-1])
+            if b > a:
+                buf[..., a:b] += wf[..., a - s0:b - s0] * 10 ** (db / 20)
+            p["locks"].append((max(0.0, f), min(float(p["render"]), f + n)))
+        if len(at) > 1 or at[0][3] > 0:   # a recording alone, at its own level or under it, is left exactly as it is
+            over = buf.abs() > 0.95
+            buf[over] = torch.sign(buf[over]) * (0.95 + 0.05 * torch.tanh((buf[over].abs() - 0.95) / 0.05))
+        if p["lead"] and p["kind"] == "shot":
+            p["locks"].append((0.0, float(p["lead"])))
+        p["cps"] = {"waveform": buf, "sample_rate": sr}
+        p["cpid"] = [[snd_key(snd), f, db] for snd, f, _, db in at] + [["placed", p["lead"]]]
+
     # Run-up. H3 doesn't always start a clip in motion: the first few frames of a shot can hesitate (a held
     # frame at 0->1, sometimes again at 5->6), which nobody sees at the head of a standalone clip but which
     # is exactly what a bridge is asked to arrive on. With a run-up, each shot after the first renders that
@@ -2644,13 +2683,19 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # sound copied by setting, along the timeline; or a sound out of the media loader that the storyboard
         # copies, along the whole take the same way ("take") or into one shot from the sound's own start ("shot",
         # the shot's hidden run-up left silent ahead of it)
-        p["cps"], p["cat"], p["cpid"] = copied, p["astart"], None
+        p["cps"], p["cat"], p["cpid"], p["locks"] = copied, p["astart"], None, None
         own = p.get("copy")
         if own:   # under model kind = image too: a copied sound is held, not handed over as a reference
             if copied is not None:
-                raise ValueError(f"{p['name']}: the storyboard copies audio {own['audio']} into it, and "
+                raise ValueError(f"{p['name']}: the storyboard copies audio {own[0]['audio']} into it, and "
                                  + ("a sound is already copied by the audio setting" if cp is not None else
                                     "an edit already holds the source video's own sound") + ": a piece has one sound")
+            if len(own) > 1 or own[0].get("at") or own[0].get("db") or (own[0].get("from") != "take" and pieces[own[0].get("origin", i)]["kind"] == "bridge"):
+                placed_sounds(i, p, own)
+                p["snd"] = sound_slice(p["cps"], 0, p["render"]) if p["cps"] is not None else None
+                own = None
+        if own:   # one sound from a shot's first frame, or the take's
+            own = own[0]
             snd = ref_sound(own["audio"], p["name"])
             if own.get("from") == "take":
                 p["cps"], p["cpid"] = snd, [snd_key(snd), "take"]
@@ -2662,7 +2707,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                 p["cps"] = {"waveform": torch.cat([quiet, snd["waveform"]], -1), "sample_rate": snd["sample_rate"]}
                 p["cat"] = p["astart"] - pieces[o]["astart"]
                 p["cpid"] = [snd_key(snd), "shot", lead_o]
-        p["snd"] = sound_slice(p["cps"], p["cat"], p["render"]) if p["cps"] is not None else None
+        if p["locks"] is None:
+            p["snd"] = sound_slice(p["cps"], p["cat"], p["render"]) if p["cps"] is not None else None
         # roll: a loader sound running along the take from the take's start or from the shot that named it. This
         # piece is handed the stretch that goes with the frames it renders, its run-up and held frames included,
         # in place of the whole sound: a plain reference, which the words say what to do with. From a shot, the
@@ -3166,8 +3212,12 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             row += (f" | a remake of its stretch of video {pe['n']}: " + (f"all but \"{pe['track']}\"" if pe.get("invert") else f"\"{pe['track']}\"")
                     + " made again, the rest the video's own" + (f" (grown {pe.get('grow', 16)} px" + (f", feather {pe['feather']}" if pe.get("feather") else "") + ")")
                     + (f"; hidden in what H3 is shown ({pe['hide']})" if pe.get("hide", "off") != "off" else ""))
-        if p.get("copy") and p["cps"] is not None:
-            row += f" | audio {p['copy']['audio']} is copied into it" + (", along the take" if p["copy"].get("from") == "take" else ", from its start" if p["copy"].get("origin", i) == i else f", running on from {name(p['copy']['origin'])}")
+        if p.get("copy") and p["locks"] is not None:
+            row += " | copied into it: " + (", ".join(f"audio {c['audio']}" for c in p["copy"]) if p["locks"] else "nothing, its sounds don't reach here")
+            if p["locks"]:
+                row += " (held " + ", ".join(f"{a / FPS:.2f}-{b / FPS:.2f}s" for a, b in sorted(p["locks"])) + " of the render, H3 makes the rest)"
+        elif p.get("copy") and p["cps"] is not None:
+            row += f" | audio {p['copy'][0]['audio']} is copied into it" + (", along the take" if p["copy"][0].get("from") == "take" else ", from its start" if p["copy"][0].get("origin", i) == i else f", running on from {name(p['copy'][0]['origin'])}")
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
             row += (" | the copied sound " if cp is not None or p.get("copy") else " | the source video's sound ") + ("has ended: H3 makes this piece's" if p["snd"] is None else
                                              f"ends {p['snd']['waveform'].shape[-1] / p['cps']['sample_rate']:.2f}s into this piece: H3 makes the rest")
@@ -3671,6 +3721,16 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if mask is not None:
             src["noise_mask"] = mask
         z = p["snd_lat"]
+        if p["locks"]:   # held where they play, each on whole latents; the rest is as it was, H3's or its neighbours'
+            v, a = [t.clone() for t in samples.unbind()[:2]]
+            mv, ma = (torch.ones_like(v), torch.ones_like(a)) if mask is None else [t.clone() for t in mask.unbind()[:2]]
+            hold = torch.zeros(a.shape[-1], dtype=torch.bool)
+            for f0, f1 in p["locks"]:
+                hold[math.floor(f0 * FRAME_RESCALE + 1e-6):math.ceil(f1 * FRAME_RESCALE - 1e-6)] = True
+            k = hold[:z.shape[-1]].nonzero()[:, 0]
+            a[..., k.to(a.device)] = z[..., k.to(z.device)].to(a)
+            ma[..., k.to(ma.device)] = 0
+            return NT((v, a)), NT((mv, ma))
         out = LTXVConcatAVLatent.execute(video_latent=src, audio_latent={"samples": z, "noise_mask": torch.zeros_like(z)}).args[0]
         was_a = samples.unbind()[1]
         if mask is not None and z.shape[-1] < was_a.shape[-1]:

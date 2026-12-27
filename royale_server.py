@@ -618,7 +618,7 @@ def register(routes):
         for p in built["pieces"]:   # a copied sound's tag, by its number in the media loader like every other tag here
             if not p.get("copy"):
                 continue
-            tag = f"<Audio {p['copy']['audio']}>"
+            tag = f"<Audio {p['copy'][0]['audio']}>"
             p["prompt"] = p["prompt"].replace(storyboard.COPIED, tag)
             if p.get("marked"):
                 p["marked"] = p["marked"].replace(storyboard.COPIED, tag)

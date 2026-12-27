@@ -39,6 +39,11 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              picture drawn to fit it. It runs on through the pieces after it, bridges included,
                              until it ends (H3 makes the rest) or -audio 4 stops it; trim it in the loader to fit
                              one shot. Above the first piece, on a line of its own: from the take's first frame
+     copy audio 4 frame 48 -6     ... from frame 48 of this shot (or bridge: from the first frame it draws itself),
+                             6 dB quieter than it is; either can be left out, and the level has its sign. Copied
+                             sounds play together, overlapping or not, each until it ends. While one plays it is
+                             all the sound there is; H3 makes the sound of the rest
+     copied in part          on a piece whose copied sounds leave some of it to H3: its words then say so
      roll audio 4            the media loader's sound 4 runs along the take from this shot's first frame on: every piece from
                              here is handed its own stretch of it as <Audio 4>, a plain reference (the prompt says
                              what it is for), the stretch going with the frames the piece renders. Above the first
@@ -48,7 +53,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              shot on, 8 dB below it (the number is optional: -8 when left out). H3 never hears
                              it. On a later shot, mix audio 4 -4 changes its level, gliding across the bridge
                              before that shot; -audio 4 stops it the same way. Above the first piece, on a line
-                             of its own: from the take's first frame
+                             of its own: from the take's first frame. mix audio 4 frame 48 -8 starts it on frame 48
+                             of this shot or bridge as it is shown
    A pin holds one frame. A picture that is only pinned, on no card, is not handed over as a reference: "image 3"
    on a line hands it over from there, as any picture.
    Done to the film after rendering (the shot renders the same; the film is put together again from the cache):
@@ -166,6 +172,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
    twice, with a card each: main.copy and main.under; {main} in the words is whichever is on.
    song main: audio 1, sung by zara (her), ben (him): the retention and soundscape lines of a copied song are written
    for each piece, by who of them is on it. "sung by nobody": a soundtrack no one in the scene sings.
+   song door: audio 3, as it is: a copied recording of anything else (talk, effects). H3 is told it is copied and
+   nothing about what is in it: that is for the shot's words. copy door frame 48 -6 starts it partway.
    A picture or sound that is on a card is handed over only where the card is on. Anything without a card goes
    by its number, as in 3 above.
    A RefMod on a card ("refmod:" under a person, place, thing, picture, sound or video card; twice for a look from one
@@ -214,12 +222,13 @@ MARK = re.compile(r"(?m)(?:^[ \t]*|(?<=[ \t]))([>~])(?=[ \t\r\n]|$)|^[ \t]*([>~]
 SETTINGS = [
     ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|start|frame\s+-?\d+)\]?(?=[\s,]|$)")),
     ("anchor", re.compile(r"\[?anchor\s+(?:image\s+(\d+)|off)\]?(?=[\s,]|$)")),
-    ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)\]?(?=[\s,]|$)")),
+    ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
+    ("part", re.compile(r"\[?copied\s+in\s+part\]?(?=[\s,]|$)")),
     ("roll", re.compile(r"\[?roll\s+(audio|video)\s+(\d+)\]?(?=[\s,]|$)")),
     ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("edit", re.compile(r"\[?edit\s+video\s+(\d+)\]?(?=[\s,]|$)")),
     ("continue", re.compile(r"\[?continue\s+video\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
-    ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
+    ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]?\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("steps", re.compile(r"\[?steps\s+(\d+)\]?(?=[\s,]|$)")),
     ("sampler", re.compile(r"\[?sampler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
     ("scheduler", re.compile(r"\[?scheduler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
@@ -486,6 +495,7 @@ FILES = ("sound", "song", "video", "picture")  # cards that are a file, with the
 MOVE_LINE = re.compile(r"(?i)^\s*move\s*:\s*(.*)$")                          # under a camera: its framing and movement
 FILE_LINE = re.compile(r"(?i)^\s*(job|summary|soundscape)\s*:\s*(.*)$")     # under a file card
 SUNG = re.compile(r"(?i)^sung by\s+(.+)$")
+AS_IS = re.compile(r"(?i)^as it is$")   # a copied recording nothing is said of: talk, effects, anything
 LEVELS = ("fully_preserved", "partially_preserved", "attribute_transfer", "weak_reference")
 LEVEL = re.compile(rf"({'|'.join(LEVELS)})\b\s*(?:-\s*(.*))?$", re.S)
 # the kinds of job, in the order they are written on the summary's label
@@ -551,7 +561,7 @@ def parse(text):
             if name in cards:
                 notes.append(f"{kind} {name} is written twice; the second one counts")
             cur = cards[name] = {"kind": kind, "name": name, "images": [], "desc": "", "keep": None, "voice": None, "voice_note": "", "heard": "", "audio": None, "video": None,
-                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "lora": None, "mask": "", "mask_shape": None, "guide": "edges, people free", "size": None, "refmod": {}}
+                                 "clips": [], "move": "", "job": "", "sum": "", "amb": "", "sung": None, "plain": False, "lora": None, "mask": "", "mask_shape": None, "guide": "edges, people free", "size": None, "refmod": {}}
             last = "desc"
             if kind == "lora":   # lora grimy: grimy_v2.safetensors, 0.8 (a LoRA of its own, on the pieces that name it)
                 a = re.match(r'^"?(.+?)"?\s*(?:,\s*([+-]?\d+(?:\.\d+)?))?$', rest)
@@ -575,6 +585,8 @@ def parse(text):
                     cur["sung"] = [] if by.group(1).strip().lower() == "nobody" else [
                         (n.lower(), (w or "them").lower()) for n, w in re.findall(r"([A-Za-z][\w.]*)(?:\s*\((her|him|them)\))?", by.group(1))]
                     cur["job"] = "audio reuse"
+                elif kind == "song" and AS_IS.match((a.group(2) or "").strip()):
+                    cur["plain"], cur["job"] = True, "audio reuse"
             else:
                 a = re.match(r"(?i)(?:images?\s+(\d+(?:\s*,\s*(?:images?\s+)?\d+)*))?\s*,?\s*(?:videos?\s+(\d+(?:\s*,\s*(?:videos?\s+)?\d+)*))?\s*(.*)$", rest)
                 cur["images"] = [int(n) for n in re.findall(r"\d+", a.group(1) or "")]
@@ -775,7 +787,7 @@ def parse(text):
                     p.setdefault("refs", []).append(("video", c["video"], on))
                 elif c["kind"] == "song":
                     if on:
-                        p["copy"] = c["audio"]
+                        p.setdefault("copy", []).append((c["audio"], 0, 0.0))
                     else:
                         p.setdefault("refs", []).append(("audio", c["audio"], False))
                 else:
@@ -783,7 +795,7 @@ def parse(text):
                 body = body[s.end():]
                 continue
             for key, rx in SETTINGS:
-                if key in ("reverse", "mute", "draft", "anchor") and not first_line:   # bare words: on the piece's own line only, never in its words
+                if key in ("reverse", "mute", "draft", "anchor", "part") and not first_line:   # bare words: on the piece's own line only, never in its words
                     continue
                 s = rx.match(body)
                 if not s:
@@ -802,8 +814,10 @@ def parse(text):
                     p["loop"] = True
                 elif key == "trim":
                     p["trim"] = [int(s.group(1)), int(s.group(2))]
-                elif key in ("reverse", "mute", "draft"):
+                elif key in ("reverse", "mute", "draft", "part"):
                     p[key] = True
+                elif key == "copy":   # (number, the frame of this piece it starts on, dB)
+                    p.setdefault("copy", []).append((int(s.group(1)), int(s.group(2) or 0), float(s.group(3) or 0)))
                 elif key == "speed":
                     p["speed"] = float(s.group(1))
                 elif key in ("freeze", "fade"):
@@ -819,7 +833,7 @@ def parse(text):
                 elif key == "continue":
                     p.setdefault("pins", []).append({"what": f"video {int(s.group(1))}", "tail": int(s.group(2) or 22), "where": "first"})
                 elif key == "mix":
-                    p.setdefault("mix", []).append((int(s.group(1)), float(s.group(2)) if s.group(2) else None))
+                    p.setdefault("mix", []).append((int(s.group(1)), float(s.group(3)) if s.group(3) else None, int(s.group(2) or 0)))
                 elif key == "hold":
                     h_in, h_out = int(s.group(1)), int(s.group(2) or s.group(1))
                     p["hold"] = [h_in, p.get("redraw", 0), h_out]   # way in, what it re-makes of the shot before, way out
@@ -857,7 +871,7 @@ def parse(text):
     for c in cards.values():   # what a video, sound or song card says of itself: its lines, with <Video> / <Audio> for its tag
         for word in ("video", "audio"):
             if c[word] is not None and (c["desc"] or c["keep"] or c["job"] or c["sum"] or c["amb"] or c["sung"] is not None):
-                described[word][c[word]] = {k: c[k] for k in ("desc", "keep", "job", "sum", "amb", "sung")}
+                described[word][c[word]] = {k: c[k] for k in ("desc", "keep", "job", "sum", "amb", "sung", "plain")}
     return {"images": images, "videos": described["video"], "audios": described["audio"], "start": start, "cards": cards,
             "start_refs": start_refs if start is not None else None, "copy": copy_take, "roll": roll_take, "mix": mix_take, "pieces": pieces, "notes": notes,
             "parts": parts}
@@ -1103,12 +1117,12 @@ def _level(kept, unsaid, shown):
     return f"{level} - {kept}" + (f" from {shown}" if shown else "")
 
 
-def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=None, marks=False, parts=None, info=None, mod_files=(), opens=None, anchor=None):
+def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=(), part=False, marks=False, parts=None, info=None, mod_files=(), opens=None, anchor=None):
     """The words one piece is sent. have = the picture slots this piece is handed, in order. refs: the media
     loader's videos and sounds this piece is handed, {"video": [n], "audio": [n], "all": (videos, sounds),
     "videos": described, "audios": described}; their tags stay as the loader numbers them, and the engine rewrites
-    them to what H3 calls each in the piece (rolling_timeline.all_sound_words, video_words). copied: the number of
-    the loader sound that is this piece's own sound (copy), or None. A card marked "offscreen" is a person who is
+    them to what H3 calls each in the piece (rolling_timeline.all_sound_words, video_words). copied: the numbers of
+    the loader sounds that are this piece's own sound (copy). part: they leave some of it for H3 to make. A card marked "offscreen" is a person who is
     heard and not seen: no subject, no pictures, their description ahead of the speaker label instead.
     marks: each part marked with where it came from (mk); parts: {part: words} put in place of those parts (marks
     only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}.
@@ -1145,7 +1159,7 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
     active = []  # the sounds and videos this piece has, with what their cards say: (word, number, card, tag)
     for kind, word in (("video", "Video"), ("audio", "Audio")) if refs else ():
         mine = refs[kind]
-        for n in mine + ([copied] if kind == "audio" and copied is not None and copied not in mine else []):
+        for n in mine + ([c for c in copied if c not in mine] if kind == "audio" else []):
             tag = f"<{word} {n}>" if n in mine else COPIED
             if refs[kind + "s"].get(n):
                 nm = next((x for x, c in (all_cards or {}).items() if c["kind"] in FILES and c[kind] == n), f"{kind}{n}")
@@ -1193,7 +1207,15 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
                 names = [w for w, _ in here]
                 line += f"; its singing voices belong to {', '.join(names[:-1])} and {names[-1]}, and the music is the band behind them."
             sung[n] = line
-    beds = [d.get("amb") or (f"{tag} only, copied exactly as the complete final audio track." if n in sung else "")
+    # recordings nothing is said of (talk, effects): one line for all of them, H3's guide's own for a copied track. What is
+    # heard in them is for the shot's words. In part: the guide's marker for it, which it gives no sentence for
+    if not sung and not any(d["keep"] for kind, n, d, tag in active if kind == "audio" and n in copied):
+        for kind, n, d, tag in active:
+            if d.get("plain") and n in copied:
+                sung[n] = (f"partially_copy - {tag} is reused 1:1 as part of the target video's final audio track." if part else
+                           f"fully_copy - {tag} is reused 1:1 as the target video's complete final audio track.")
+                break
+    beds = [d.get("amb") or (f"{tag} only, copied exactly as the complete final audio track." if n in sung and kind == "audio" and not part else "")
             for kind, n, d, tag in active]
     beds = [W("bed:" + d["_name"], put_names(b, True).replace("<Video>", tag).replace("<Audio>", tracks.get(n, tag) if kind == "video" else tag))
             for b, (kind, n, d, tag) in zip(beds, active) if b]
@@ -1621,7 +1643,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                              "with its video. Set the video's sound to \"alone\" in the loader to roll it on its own")
     # mix audio N: laid under the finished take's sound, never handed to H3. Events go on the piece they happen at:
     # [loader sound index, its number, "start" | "level" | "stop", dB or None, "take" above the first piece]
-    mixed = {n for n, _ in sb["mix"]} | {n for p in raw for n, _ in p.get("mix") or ()}
+    mixed = {n for n, _ in sb["mix"]} | {n for p in raw for n, _, _ in p.get("mix") or ()}
     for n in mixed:
         if not 1 <= n <= there["audio"]:
             raise ValueError(f"mix audio {n}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
@@ -1631,8 +1653,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     have_refs["audio"] -= mixed
     mixing, mix_first = {}, []
     # copy audio N: above the first piece, from the take's first frame; on a shot's line, from that shot on. Either
-    # runs through the pieces after it until the sound ends or "-audio N" stops it. (number, the shot it started on)
-    copying = (sb["copy"], "take") if sb["copy"] is not None else None
+    # runs through the pieces after it until the sound ends or "-audio N" stops it, beside any other that is on.
+    # number -> (the piece it started on, from which frame of it, dB)
+    copying = {sb["copy"]: ("take", 0, 0.0)} if sb["copy"] is not None else {}
     for n, db in sb["mix"]:
         mixing[n] = MIX_LEVEL if db is None else db
         mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"])
@@ -1730,15 +1753,13 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             b = c["name"].split(".")[0]
             meant[b] = b if c["name"] == b else meant.get(b, c["name"])
         p = dict(p, text=narrated(p["text"]))
-        if copying is not None and any(k == "audio" and n == copying[0] and not on for k, n, on in p.get("refs") or ()):
-            copying = None   # -audio N stops a copied sound from this piece on
-        if p.get("copy") is not None:
-            if p["kind"] != "shot":
-                notes.append(f"{where}: copy audio {p['copy']} goes on a shot (>), or above the first piece for the whole take; on a bridge it does nothing")
-            else:
-                copying = (p["copy"], i)
+        for k, n, on in p.get("refs") or ():
+            if k == "audio" and not on:
+                copying.pop(n, None)   # -audio N stops a copied sound from this piece on
+        for n, at, db in p.get("copy") or ():
+            copying[n] = (i, at, db)
         # a recording that is the whole of the sound by its own card: no voice sample goes along with it
-        whole = copying is not None and "audio reuse" in (sb["audios"].get(copying[0]) or {}).get("job", "")
+        whole = not p.get("part") and any("audio reuse" in (sb["audios"].get(n) or {}).get("job", "") for n in copying)
         # a person speaks in this piece when the words give them a speaker label ahead of a line: {zara} (S1) ... <d>
         raw_words = (prompt or "") + "\n" + (p["text"] or beat or "")
         for k, c in enumerate(mine_cards):
@@ -1840,9 +1861,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                     else:
                         del mixing[n]
                         my_mix.append([ref_items[n - 1][1], n, "stop", None, None])
-        for n, db in p.get("mix") or ():
-            if p["kind"] != "shot":
-                notes.append(f"{where}: mix audio {n} goes on a shot (>), or above the first piece; on a bridge it does nothing")
+        for n, db, at in p.get("mix") or ():
+            if n in mixing and p["kind"] != "shot":
+                notes.append(f"{where}: mix audio {n} is playing already, and its level changes on a shot (>); on a bridge it does nothing")
                 continue
             if n in mixing:
                 if db is not None:
@@ -1850,7 +1871,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                     my_mix.append([ref_items[n - 1][1], n, "level", db, None])
             else:
                 mixing[n] = MIX_LEVEL if db is None else db
-                my_mix.append([ref_items[n - 1][1], n, "start", mixing[n], None])
+                my_mix.append([ref_items[n - 1][1], n, "start", mixing[n], None] + ([at] if at else []))
         have_refs["audio"] -= mixed
         clips = {n for c in mine_cards if c["kind"] in SUBJECTS and not c.get("offscreen") for n in c["clips"] if 1 <= n <= there["video"]}
         my_videos = sorted(have_refs["video"] | clips)
@@ -1903,7 +1924,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 notes.append(f"{where}: anchor goes on a bridge (~); a shot starts on a picture with pin image N start")
             else:
                 both = held
-        c_kw = dict(opens=opens, anchor=framing or next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=copying[0] if copying is not None else None, mod_files=mod_files)
+        c_kw = dict(opens=opens, anchor=framing or next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=tuple(copying), part=bool(p.get("part")), mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used
@@ -1925,9 +1946,10 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 marked = compose(c_args[0], b_ if marked is not None else c_args[1], *c_args[2:], more, marks=True, parts=my_parts, **c_kw)
                 notes.extend(x for x in more if x not in notes)
                 said_plain = strip_marks(marked)
-        if copying is not None and copying[0] not in my_audio:   # the copied sound by its loader number, as the page shows it: the one it copies
-            said_plain = said_plain.replace(f"<Audio {copying[0]}>", COPIED)
-            marked = marked and marked.replace(f"<Audio {copying[0]}>", COPIED)
+        for n in copying:   # a copied sound by its loader number, as the page shows it: the one it copies
+            if n not in my_audio:
+                said_plain = said_plain.replace(f"<Audio {n}>", COPIED)
+                marked = marked and marked.replace(f"<Audio {n}>", COPIED)
         out = {"kind": p["kind"], "final": True,
                "prompt": said_plain,
                "media": [f"picture_{loaded.index(n) + 1}" for n in mine]
@@ -1938,12 +1960,11 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             out["refmods"], out["mods_owned"] = [r[:3] for r in rows], owned
         if not out["prompt"]:
             notes.append(f"{where} has no words (nothing after its marker and no prompt in the prompt box); H3 gets an empty prompt")
-        if copying is not None:
-            n_copy = copying[0]
-            if not 1 <= n_copy <= there["audio"]:
-                raise ValueError(f"{where}: copy audio {n_copy}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
-            out["copy"] = ({"audio": n_copy, "from": "take"} if copying[1] == "take" else
-                           {"audio": n_copy, "from": "shot", "origin": copying[1]})
+        for n, (o, at, db) in copying.items():
+            if not 1 <= n <= there["audio"]:
+                raise ValueError(f"{where}: copy audio {n}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
+            c = {"audio": n, "from": "take"} if o == "take" else {"audio": n, "from": "shot", "origin": o}
+            out.setdefault("copy", []).append(dict(c, **({"at": at} if at else {}), **({"db": db} if db else {})))
         my_sizes = {n - 1: vcard[n]["size"] for n in my_videos if (vcard.get(n) or {}).get("size")}
         if my_sizes:   # {loader video index: short edge}: handed to H3 at that size
             out["vsize"] = my_sizes

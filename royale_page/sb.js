@@ -261,7 +261,7 @@
   const carryTail = (sh) => { const o = carriesOnAt(sh); return o ? +o.u.tail || 22 : 0; };
   const clipFrames = (c) => Math.round(((+c.t1 || c.dur || 0) - (+c.t0 || 0)) * FPS);
   function overruns(u) {   // a sound running along from its bar's start, past the end of its recording
-    const c = cardOf(u.card); if (!c || c.kind !== "sound" || !timed(u)) return false;
+    const c = cardOf(u.card); if (!c || c.kind !== "sound" || !timed(u) || placed(u)) return false;
     const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0); if (!len) return false;
     const at = startsAt(); return at.has(u.a) && at.has(u.b) && (at.get(u.b) + blockLen(u.b) - at.get(u.a)) / FPS > len + 0.05;
   }
@@ -430,14 +430,14 @@
     if (made.length) edit(() => { P.cards.push(...made); });
     return made;
   }
-  async function fileOnShot(f, shotIds) {
+  async function fileOnShot(f, shotIds, at) {
     const kind = f.type.startsWith("video/") ? "video" : "sound";
     let got;
     try { got = await upload(f); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); return; }
     const info = await probe({ kind, file: got });
     const c = { id: uid(), kind, name: nameFrom(f, kind), pics: [], is: "", keep: "", of: null, voice: null, voiceNote: "", file: got, t0: 0, t1: 0, ...info };
     edit(() => { P.cards.push(c); });
-    await addUse(c.id, shotIds);
+    await addUse(c.id, shotIds, at);
   }
   async function upload(f) {
     const fd = new FormData(); fd.append("image", f, f.name); fd.append("subfolder", "storyboard");   // not overwriting: another file of that name is another card's, and Comfy gives this one a name of its own
@@ -481,8 +481,9 @@
   }
   // beside the cards of a block: its bars, who is only heard there, and the recording that is its whole sound
   function withCtx(cards, uses) {
-    const song = uses.find((u) => (cardOf(u.card) || {}).kind === "sound" && howOf(u) === "copy");
+    const copies = uses.filter((u) => (cardOf(u.card) || {}).kind === "sound" && howOf(u) === "copy"), song = copies.find((u) => u.use === "own" || musicUse(u));
     cards.uses = uses;
+    cards.copied = copies.length > 0;
     cards.heard = new Set(uses.filter(heardUse).map((u) => u.card));
     cards.song = song ? { name: cardOf(song.card).name, quiet: song.use === "copy" && song.quiet !== false } : null;
     return cards;
@@ -498,6 +499,50 @@
     : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll", "guide"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
+  // ---- a recording copied or overlaid sits on the film by time, not by blocks, as in any editor: it starts u.off frames
+  // into block u.a, leaves out the first u.in frames of the card's part of the file, and plays u.run frames (not said: to
+  // its own end). u.b, the block it ends in, is worked out from that (tidySounds). A copied one goes by the film as it is
+  // rendered, an overlay by the film as it is shown, which is what it is laid under
+  const placed = (u) => { const c = cardOf(u.card); return !!c && c.kind === "sound" && !isMod(c) && ["copy", "under"].includes(howOf(u)); };
+  const timesOf = (u) => (howOf(u) === "under" ? { at: screenAt(), len: (r) => (blockLen(r) ? onScreen(blockOf(r)) : 0) } : { at: startsAt(), len: blockLen });
+  const recLen = (u) => { const c = cardOf(u.card), n = (+c.t1 || c.dur || 0) - (+c.t0 || 0); return n > 0 ? Math.max(1, Math.round(n * FPS) - (+u.in || 0)) : null; };   // frames of it there are to play; null: not known
+  const soundFrom = (u, K = timesOf(u)) => (K.at.get(u.a) || 0) + (placed(u) ? +u.off || 0 : 0);
+  function soundTo(u, K = timesOf(u)) {
+    const end = K.at.get(u.b) + K.len(u.b); if (!placed(u)) return end;
+    const rec = recLen(u), n = u.run != null ? (rec == null ? +u.run : Math.min(+u.run, rec)) : rec;
+    return n == null ? end : Math.min(soundFrom(u, K) + n, filmEnd(K));
+  }
+  const filmEnd = (K) => { const l = P.shots[P.shots.length - 1]; if (!l) return 0; const j = hasJoin(P.shots.length - 1) ? jref(l) : null; return j && K.len(j) ? K.at.get(j) + K.len(j) : K.at.get(sref(l)) + K.len(sref(l)); };
+  // the part of the file a bar plays, as a card says its own
+  const partOf = (u) => { const c = cardOf(u.card); if (!placed(u) || (!u.in && u.run == null)) return c;
+    const t0 = (+c.t0 || 0) + (+u.in || 0) / FPS; return Object.assign({}, c, { t0, t1: u.run != null ? Math.min(+c.t1 || c.dur || Infinity, t0 + u.run / FPS) : c.t1 }); };
+  function tidySounds() {
+    const refs = blockList(); if (!refs.length) return;
+    for (const u of P.uses) {
+      if (!placed(u)) continue;
+      if (u.use === "copy" && u.music == null) u.music = musicUse(u);
+      const K = timesOf(u), on = refs.filter((r) => K.len(r) > 0), end = filmEnd(K), rec = recLen(u); if (!on.length) continue;
+      if (u.off == null) {   // a bar from before they sat by time, or one that was a reference: it goes on ending where it ended
+        u.off = 0; const n = K.at.get(u.b) + K.len(u.b) - K.at.get(u.a);
+        if (n > 0 && rec != null && n < rec - 1 && K.at.get(u.a) + n < end) u.run = n;
+      }
+      const f = Math.max(0, Math.min(end - 1, K.at.get(u.a) + Math.round(+u.off || 0))), a = [...on].reverse().find((r) => K.at.get(r) <= f) || on[0];
+      u.a = a; u.off = f - K.at.get(a);
+      if (rec == null) { if (posMap().get(u.b) < posMap().get(a)) u.b = a; continue; }
+      const z = soundTo(u, K); u.b = [...on].reverse().find((r) => K.at.get(r) < z) || a;
+    }
+  }
+  function startSound(u, f) { u.a = blockList()[0]; u.off = Math.max(0, Math.round(f)); }   // at a frame of the film; tidySounds finds the block
+  // music: someone may sing it, it can have lyrics, and mouths stay closed where no one does. Anything else (talk, effects)
+  // is sent as a copied recording and nothing more: what is heard in it is for the shot's words
+  const musicUse = (u) => u.use === "copy" && (u.music != null ? !!u.music : (u.who || []).length > 0 || !!P.mv || lyricLines().length > 0);
+  // the recordings of a block leave some of it for H3 to make
+  function copiedInPart(ref, uses) {
+    const at = startsAt(), a = at.get(ref), z = a + blockLen(ref), us = uses.filter((u) => placed(u) && howOf(u) === "copy");
+    if (!us.length || us.some((u) => u.use === "own" || musicUse(u))) return false;
+    let f = a; for (const [x, y] of us.map((u) => [soundFrom(u), soundTo(u)]).sort((p, q) => p[0] - q[0])) { if (x > f + 3) return true; f = Math.max(f, y); }
+    return f < z - 3;
+  }
   // a place is somewhere to stage shots in, or that exact framing: its picture at the start of each shot under the bar, not shown
   const placePic = (c) => (c.pics || [])[0] || (c.of && (cardOf(c.of) || {}).pics || [])[0] || null;
   const framingOf = (u) => { const c = cardOf(u.card) || {}; return u.framing || c.framing || (c.of && (cardOf(c.of) || {}).framing) || "stage"; };
@@ -532,7 +577,7 @@
   const modPic = (name) => { const m = modOf(name); return m && m.preview ? "/minimax_h3/refmods/preview?name=" + encodeURIComponent(m.preview) : null; };
   // what a bar of a RefMod card can be for: a reference, or the person's own words. Never copied, mixed, rolled, carried on from, a guide or a swap
   const modUses = (c) => (c.kind === "sound" ? ["ref", "own"] : ["own"]);
-  const freshUse = (c) => (isMod(c) ? (c.kind === "sound" ? { use: "ref" } : { use: "own", how: "whole" }) : c.kind === "sound" ? { use: "copy", who: [] } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
+  const freshUse = (c) => (isMod(c) ? (c.kind === "sound" ? { use: "ref" } : { use: "own", how: "whole" }) : c.kind === "sound" ? { use: "copy", who: [], music: !!P.mv && !songUse() } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
 
   // ---- the lines a sound or a video sends, by what its bar is for. The wording is the owner's, from jobs of his that
   // worked (a swap, a motion reference, a copied song); what is left open is who, and in whose place. Change none of it
@@ -547,6 +592,7 @@
         keep: lines(u.keep).map((t) => (typed(t) || /^(fully|partially|attribute|weak)_|^reference\b/.test(t) ? t : `${u.level || (c.kind === "video" ? "weak_reference" : "reference")} - ${t}`)), job: u.job || "", sum: oneLine(u.sum), amb: oneLine(u.amb) };
     }
     if (c.kind === "sound") {
+      if (u.use === "copy" && !musicUse(u)) return { is: [], keep: [], job: "audio reuse", sum: "", amb: "", plain: true };
       if (u.use === "copy") return { is: [], keep: [], job: "audio reuse", sum: "", amb: "",
         sung: who.length ? who.map((p) => `${p.name} (${{ she: "her", he: "him", they: "them" }[p.pron || "she"]})`).join(", ") : "nobody" };
       if (u.use === "ref") return { is: [], keep: of ? [`reference - ${of}`] : [], job: of ? "audio reference" : "", sum: "", amb: "" };
@@ -862,7 +908,7 @@
     for (const u of [...P.uses].sort((x, y) => pos.get(x.a) - pos.get(y.a))) {
       const c = cardOf(u.card); if (!c || !isFile(c) || !(c.file || fileMod(c))) continue;
       const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? +(u.db == null ? -8 : u.db) : null;
-      const key = JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
+      const key = placed(u) ? "placed " + u.id : JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
                                   how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, vidSize(u)]);
       if (!out.has(key)) {
         let nm = `${c.name}.${u.use}`, k = 1; while (names.has(nm)) nm = `${c.name}.${u.use}${++k}`; names.add(nm);
@@ -899,7 +945,7 @@
     const tracks = vids.filter((v) => v.snd).length, trackNo = (n) => vids.slice(0, n).filter((v) => v.snd).length;
     const sounds = [], snum = new Map(), trims = new Map();
     for (const c of P.cards) if (c.kind === "person" && c.voice && !snum.has(c.voice)) { sounds.push(c.voice); snum.set(c.voice, tracks + sounds.length); }
-    for (const e of entries) if (e.card.kind === "sound" && !e.mod) { sounds.push(e.card.file); trims.set(sounds.length - 1, e.card); e.n = tracks + sounds.length; }
+    for (const e of entries) if (e.card.kind === "sound" && !e.mod) { sounds.push(e.card.file); trims.set(sounds.length - 1, partOf(e.like)); e.n = tracks + sounds.length; }
     const head = [], mods = new Map();   // mods: the RefMods the film's cards use, by name: which of its look and voice
     const modLine = (x, ch) => { if (!x || opt.noMods) return;
       const m = mods.get(x.name) || { name: x.name, look: null, voice: false, mtime: x.mtime }; if (ch === "look") { m.look = x.kind; m.vfile = x.file; } else { m.voice = true; m.afile = x.file; } mods.set(x.name, m);
@@ -953,7 +999,7 @@
     for (const e of entries) {
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
       if (e.mod && opt.noMods) continue;
-      head.push(e.mod ? `${kind} ${e.name}:` : `${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : ""}`);
+      head.push(e.mod ? `${kind} ${e.name}:` : `${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : L.plain ? ", as it is" : ""}`);
       if (e.mod) modLine(e.mod, kind === "video" ? "look" : "voice");
       if (kind === "video" && masked(e.like)) head.push(`  mask: ${oneLine(e.like.of)}`);
       if (kind === "video" && masked(e.like) && maskWords(e.like)) head.push(`  mask shape: ${maskWords(e.like)}`);
@@ -961,7 +1007,7 @@
       if (kind === "video" && e.how === "guide") head.push(`  guide: ${e.like.guide || "edges, people free"}`);
       for (const x of L.is) head.push(`  is: ${wrapNames(x, e.card)}`);
       for (const x of L.keep) head.push(`  keep: ${wrapNames(x, e.card)}`);
-      if (L.job && !L.sung) head.push(`  job: ${L.job}`);
+      if (L.job && !L.sung && !L.plain) head.push(`  job: ${L.job}`);
       if (L.sum) head.push(`  summary: ${wrapNames(L.sum, e.card)}`);
       if (L.amb) head.push(`  soundscape: ${wrapNames(L.amb, e.card)}`);
     }
@@ -982,7 +1028,8 @@
       for (const w of lw) if (!on.includes(w)) { names.push(w); on.push(w); }
       const shot = ref[0] === "s", here = entries.filter((e) => !(e.mod && opt.noMods) && e.uses.some((u) => all.uses.includes(u)));
       for (const [e, u0] of [...going]) if ((!here.includes(e) && (shot || e.how !== "under")) || (shot && here.includes(e) && !e.uses.some((u) => u === u0 && all.uses.includes(u)))) {   // a mixed sound stops on a shot, gliding over the flow before it; on another bar of it, it starts again
-        names.push("-" + e.name); going.delete(e);
+        if (!(placed(u0) && e.how === "under")) names.push("-" + e.name);   // an overlay ends by itself
+        going.delete(e);
         if (e.snd) names.push("-audio " + trackNo(e.n));
       }
       for (const e of here) if (e.how === "frames") {   // carries on from its last frames: on the shot its bar starts on
@@ -990,11 +1037,17 @@
         if (u && shot) names.push(`continue ${e.name} ${+u.tail || 22}`);
       }
       for (const e of here) if (!going.has(e) && e.how !== "frames") {
-        going.set(e, e.uses.find((u) => all.uses.includes(u)));
+        const u = e.uses.find((x) => all.uses.includes(x)); going.set(e, u);
+        if (placed(u)) {
+          const off = +u.off || 0, db = e.how === "under" ? e.db : +u.db || 0, sign = (v) => (v > 0 ? "+" : "") + v;
+          names.push(e.how === "under" ? `mix ${e.name}${off ? ` frame ${off}` : ""} ${e.db}` : off || db || !shot ? `copy ${e.name}${off ? ` frame ${off}` : ""}${db ? " " + sign(db) : ""}` : e.name);
+          continue;
+        }
         names.push(e.how === "under" ? `mix ${e.name} ${e.db}` : e.how === "roll" ? `roll ${e.name}` : e.how === "guide" ? `guide ${e.name} ${+(e.like.strength ?? 1)}` : e.name);
         if (masked(e.like)) names.push(`edit ${e.name}`);
         if (e.snd) names.push("copy audio " + trackNo(e.n));
       }
+      if (copiedInPart(ref, all.uses)) names.push("copied in part");
       return [cards, names.length ? " " + names.join(", ") : ""];
     };
     keyNos = new Map();
@@ -1197,7 +1250,8 @@
           return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };
         const out = new Map();
         const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && cardOf(u.card).file)
-          .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? +(u.db == null ? -8 : u.db) : 0, begins.get(ref) - begins.get(u.a)]);
+          .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? +(u.db == null ? -8 : u.db) : placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0),
+            ...(placed(u) && (u.in || u.run != null) ? [+u.in || 0, u.run ?? -1] : [])]);
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
         const stamp = new Map(C.mods.map((m) => [m.name, m.mtime]));   // a RefMod made again under its name is another RefMod
@@ -1411,14 +1465,15 @@
     for (const u of P.uses) {
       if (pos.get(u.a) > pos.get(u.b)) [u.a, u.b] = [u.b, u.a];
       if (isFile(cardOf(u.card)) && !u.use) Object.assign(u, freshUse(cardOf(u.card)));
-      if (timed(u) && u.a[0] === "j") {   // a sound that runs along starts on a shot: the next one, or the one it follows
+      if (timed(u) && !placed(u) && u.a[0] === "j") {   // a sound that runs along starts on a shot: the next one, or the one it follows
         const k = P.shots.findIndex((s) => jref(s) === u.a), nx = P.shots[k + 1];
         u.a = nx && pos.get(sref(nx)) <= pos.get(u.b) ? sref(nx) : sref(P.shots[k]);
       }
     }
+    tidySounds();
     const same = (a, b) => { const of = ({ id, a: x, b: y, ...rest }) => JSON.stringify(Object.entries(rest).sort()); return of(a) === of(b); };
     for (const c of P.cards) {   // two bars of one card that touch are one bar
-      const mine = P.uses.filter((u) => u.card === c.id).sort((x, y) => pos.get(x.a) - pos.get(y.a));
+      const mine = P.uses.filter((u) => u.card === c.id && !placed(u)).sort((x, y) => pos.get(x.a) - pos.get(y.a));
       for (let k = 1; k < mine.length; k++) {
         const a = mine[k - 1], b = mine[k];
         if (pos.get(b.a) <= pos.get(a.b) + 1 && same(a, b)) { if (pos.get(b.b) > pos.get(a.b)) a.b = b.b; P.uses.splice(P.uses.indexOf(b), 1); mine.splice(k--, 1); }
@@ -1721,12 +1776,13 @@
 
   const follows = (cardId) => { const c = cardOf(cardId); return c && isLora(c) && c.follows ? cardOf(c.follows) : null; };
   const followSay = (t) => say(`It goes with ${cardName(t)}. To drag it onto shots, set its Goes with to its own bars.`);
-  function addUse(cardId, shotIds) {   // onto shots: each unbroken run is one bar, and it runs on over the flow after its last shot
+  function addUse(cardId, shotIds, f) {   // onto shots: each unbroken run is one bar, and it runs on over the flow after its last shot
     if (String(cardId).startsWith("key:")) return putKey(cardId.slice(4), shotIds);
     if (follows(cardId)) { followSay(follows(cardId)); return; }
     const idx = new Map(P.shots.map((s, k) => [s.id, k]));
     const ks = shotIds.map((id) => idx.get(id)).filter((k) => k != null).sort((a, b) => a - b);
     if (!ks.length) return;
+    if (soundCard(cardId)) return addSound(cardId, sref(P.shots[ks[0]]), f);
     const vid = (cardOf(cardId) || {}).kind === "video";   // a video goes on the shots it is dropped on, not the flow after
     if (vid && cardOf(cardId).file) return askVideo(cardOf(cardId), ks);
     const end = (k) => (!vid && hasJoin(k) && P.shots[k].join.kind === "flow" ? jref(P.shots[k]) : sref(P.shots[k]));
@@ -1735,7 +1791,7 @@
       for (let k = 0; k < ks.length; k++) if (k === ks.length - 1 || ks[k + 1] !== ks[k] + 1) { P.uses.push({ id: uid(), card: cardId, a: sref(P.shots[a]), b: end(ks[k]), ...freshUse(cardOf(cardId)) }); a = ks[k + 1]; }
     });
   }
-  const addUseAt = (cardId, ref) => (String(cardId).startsWith("key:") ? say("A keystone goes on a shot: drop it on one.", true) : follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
+  const addUseAt = (cardId, ref, f) => (soundCard(cardId) ? addSound(cardId, ref, f) : String(cardId).startsWith("key:") ? say("A keystone goes on a shot: drop it on one.", true) : follows(cardId) ? followSay(follows(cardId)) : (cardOf(cardId) || {}).kind === "video" ? say("A video goes on from a shot's first frame: drop it on a shot.") : guarded(() => { P.uses.push({ id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)) }); }));   // onto one join
 
   // ---- a card goes on a shot as its name is typed in the words, and comes off as the name is deleted (the owner, 12-23).
   // What is in quotes is only talk, from the opening mark on. Names and bars stay two things: only typing and deleting a
@@ -2100,15 +2156,15 @@
         const dropPic = pinDrop(it, b);
         b.ondragover = (e) => { if (dragCard || dragLib || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
         b.ondragleave = () => b.classList.remove("over");
-        b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over");
+        b.ondrop = async (e) => { e.preventDefault(); b.classList.remove("over"); const at = dropAt(e);
           const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
           const shots = sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
-          if (file) return basic() || files.length > 1 ? filesToCards(files, (id) => addUse(id, shots)) : dropPic(e, file);
+          if (file) return basic() || files.length > 1 ? filesToCards(files, (id) => addUse(id, shots, at)) : dropPic(e, file);
           const media = files.find((f) => f.type.startsWith("video/") || f.type.startsWith("audio/"));
-          if (media) return fileOnShot(media, shots);
+          if (media) return fileOnShot(media, shots, at);
           const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (!id) return;
           if (shy.has(id)) setShy(id, false);
-          addUse(id, shots); };
+          addUse(id, shots, at); };
       } else {
         const j = it.sh.join;
         b = el("div", { class: `blk join${j.kind === "cut" ? " cut" : ""}${isSel ? " sel" : ""}`, "data-ref": it.ref, style: `left:${it.x}px;width:${it.w - 2}px`, title: j.kind === "cut" ? "A cut. Click to change it" : "A bridge from one shot into the next. Click to change it" },
@@ -2125,10 +2181,10 @@
           const dropPic = pinDrop(it, b);
           b.ondragover = (e) => { if (dragCard || dragLib || [...e.dataTransfer.types].includes("Files")) { e.preventDefault(); b.classList.add("over"); } };
           b.ondragleave = () => b.classList.remove("over");
-          b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over");
+          b.ondrop = (e) => { e.preventDefault(); b.classList.remove("over"); const at = dropAt(e);
             const files = [...(e.dataTransfer.files || [])], file = files.find((f) => f.type.startsWith("image/"));
-            if (file) { if (basic() || files.length > 1) filesToCards(files, (id) => addUseAt(id, it.ref)); else dropPic(e, file); return; }
-            const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) { if (shy.has(id)) setShy(id, false); addUseAt(id, it.ref); } };
+            if (file) { if (basic() || files.length > 1) filesToCards(files, (id) => addUseAt(id, it.ref, at)); else dropPic(e, file); return; }
+            const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) { if (shy.has(id)) setShy(id, false); addUseAt(id, it.ref, at); } };
         }
       }
       if (P.zoom < 6 && it.w < 30) b.classList.add("thin");
@@ -2195,6 +2251,7 @@
         for (const u of mine) {
           const a = at.get(u.a), z = at.get(u.b); if (!a || !z) continue;
           const label = cardName(c) + (isLora(c) ? " " + strengthOf(c) : useNote(u));
+          if (placed(u)) { soundBar(row, u, c, L, label, tk, packed, shy.has(id)); continue; }
           const bar = el("div", { class: `bar ${c.kind}${tk ? " tick" : ""}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${shy.has(id) ? " shy" : ""}`, "data-use": u.id, style: `left:${a.x}px;width:${z.x + z.w - a.x - 2}px;${tintStyle(c)}`, title: tk ? label : "Drag an end to stretch it over more shots and bridges; drag the middle to move it; hold Alt and drag for a copy" },
             ...(tk ? [] : [el("div", { class: "h l" }), label, el("div", { class: "h r" })]));
           bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
@@ -2543,13 +2600,127 @@
     };
     grab(from, "from"); grab(to, "to");
   }
+  // ---- a recording copied or overlaid: its bar is where it is heard, to the frame, with its waveform on it
+  const timedItems = (L) => L.items.filter(onTime);
+  function xAt(L, K, f, end) {   // a frame of the film to an x. end: one a bar ends on, which belongs to the block before it
+    let last = null;
+    for (const it of timedItems(L)) { const a = K.at.get(it.ref), n = K.len(it.ref); if (!n) continue;
+      if (end ? f <= a + n : f < a + n) return it.x + Math.max(0, f - a) / n * (it.w - 2);
+      last = it; }
+    return last ? last.x + last.w - 2 : 0;
+  }
+  function fAt(L, K, x) {   // and back
+    let last = 0;
+    for (const it of timedItems(L)) { const a = K.at.get(it.ref), n = K.len(it.ref); if (!n) continue;
+      if (x <= it.x + it.w - 1) return a + Math.max(0, x - it.x) / Math.max(1, it.w - 2) * n;
+      last = a + n; }
+    return last;
+  }
+  const spotOf = (K, f) => { const on = blockList().filter((r) => K.len(r) > 0), r = [...on].reverse().find((x) => K.at.get(x) <= f) || on[0]; if (!r) return ""; const i = P.shots.indexOf(shotOf(r)) + 1, d = f - K.at.get(r);
+    return (d ? `${secs(d)} into ` : "at the start of ") + (r[0] === "s" ? `shot ${i}` : `the bridge after shot ${i}`); };
+  // what a sound's start or end catches on near the pointer: where a shot or bridge starts or ends, the marker, another sound's ends
+  function catches(L, K, but) {
+    const out = [0, filmEnd(K)]; for (const it of timedItems(L)) if (K.len(it.ref)) out.push(K.at.get(it.ref));
+    for (const u of P.uses) if (u !== but && placed(u)) { const T = timesOf(u); out.push(soundFrom(u, T), soundTo(u, T)); }
+    if (player.frameNow) { const F = player.frameNow(), it = timedItems(L).find((i) => F >= i.at && F < i.at + lenOf(i)); if (it) out.push(K.at.get(it.ref) + (F - it.at)); }
+    return out;
+  }
+  function caught(L, K, x, but, near = 7) { let best = null, d = near; for (const f of catches(L, K, but)) for (const g of [xAt(L, K, f), xAt(L, K, f, true)]) if (Math.abs(g - x) < d) { d = Math.abs(g - x); best = f; } return best == null ? Math.round(fAt(L, K, x)) : best; }
+  function soundBar(row, u, c, L, label, tk, packed, isShy) {
+    const K = timesOf(u), bar = el("div", { class: `bar sound${tk ? " tick" : " snd"}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${isShy ? " shy" : ""}`, "data-use": u.id, style: tintStyle(c),
+      title: tk ? label : "Drag it to where it is heard; drag an end to shorten it; hold Alt and drag for a copy" });
+    const put = (f, z) => { const x = xAt(L, K, f), w = Math.max(tk ? 3 : 10, xAt(L, K, z, true) - x); Object.assign(bar.style, { left: x + "px", width: w + "px" }); return w; };
+    const w = put(soundFrom(u, K), soundTo(u, K));
+    bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
+    row.append(bar);
+    if (tk) return;
+    const name = el("span", { class: "sl", text: label }); bar.append(name);
+    if (w >= 30) bar.append(el("div", { class: "h l" }), el("div", { class: "h r" }));   // a short one is all handle: zoom in for its ends
+    if (!packed) { row.classList.add("run"); bar.classList.add("run"); if (!musicUse(u)) barWave(bar, u, c, L, K, w); }   // a song's is on its own lane
+    soundEnds(bar, u, L, K, put);
+    soundMove(bar, u, L, K, put, name);
+  }
+  function barWave(bar, u, c, L, K, w) {
+    const an = anNow(c); if (!an || w > 12000) return;
+    const step = w > 3000 ? 3 : 1, cv = el("canvas", { width: Math.max(1, Math.round(w / step)), height: 30 }), g = cv.getContext("2d"), x0 = parseFloat(bar.style.left), f0 = soundFrom(u, K), t0 = (+c.t0 || 0) + (+u.in || 0) / FPS;
+    const top = an.top || (an.top = an.peaks.reduce((m, x) => Math.max(m, x), 0.01));   // against its own loudest: where it is, not how loud
+    g.fillStyle = "#0b0d1066";
+    let a = Math.max(0, Math.floor(t0 * 100));
+    for (let x = 0; x < cv.width; x++) {
+      const b = Math.max(a + 1, Math.floor((t0 + (fAt(L, K, x0 + (x + 1) * step) - f0) / FPS) * 100)); let pk = 0;
+      for (let i = a; i < b && i < an.peaks.length; i++) if (an.peaks[i] > pk) pk = an.peaks[i];
+      const h = Math.max(1, pk / top * 28); g.fillRect(x, 15 - h / 2, 1, h); a = b;
+    }
+    bar.prepend(cv);
+  }
+  function soundEnds(bar, u, L, K, put) {
+    for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
+      if (e.button) return;
+      e.stopPropagation(); h.setPointerCapture(e.pointerId);
+      const left = h.classList.contains("l"), s0 = soundFrom(u, K), z0 = soundTo(u, K), head = +u.in || 0, rec = recLen(u), end = filmEnd(K); let s = s0, z = z0;
+      const roll = edgeScroll(e.clientX, (m) => h.onpointermove(m));
+      h.onpointermove = (m) => {
+        if (Math.abs(m.clientX - e.clientX) > 3) roll.at(m); else if (s === s0 && z === z0) return;
+        const f = caught(L, K, tlX(m), u);
+        if (left) s = Math.max(s0 - head, 0, Math.min(z0 - 2, f)); else z = Math.max(s0 + 2, Math.min(end, rec == null ? end : s0 + rec, f));
+        put(s, z); say(left ? `Starts ${spotOf(K, s)}` : `Ends ${spotOf(K, z)} · ${secs(z - s)} long`);
+      };
+      h.onpointerup = h.onpointercancel = (m) => {
+        roll.stop(); h.onpointermove = h.onpointerup = h.onpointercancel = null; barMoved = Date.now(); say("");
+        if (m.type === "pointercancel" || (s === s0 && z === z0)) { put(s0, z0); return; }
+        guarded(() => {
+          if (left) { u.in = head + s - s0; if (!u.in) delete u.in; if (u.run != null) u.run -= s - s0; startSound(u, s); }
+          else if (z >= end || (rec != null && z - s0 >= rec)) delete u.run; else u.run = z - s0;
+        });
+      };
+    };
+  }
+  function soundMove(bar, u, L, K, put, name) {
+    bar.onpointerdown = (e) => {
+      if (e.button || e.target.closest(".h")) return;
+      e.preventDefault(); bar.setPointerCapture(e.pointerId);
+      const copy = e.altKey, s0 = soundFrom(u, K), n = u.run != null ? Math.min(u.run, recLen(u) ?? u.run) : recLen(u) ?? soundTo(u, K) - s0, end = filmEnd(K), offX = tlX(e) - parseFloat(bar.style.left), was = name.textContent;
+      let on = false, s = s0, ghost = null;
+      const roll = edgeScroll(e.clientX, (m) => bar.onpointermove(m));
+      bar.onpointermove = (m) => {
+        if (!on && Math.abs(m.clientX - e.clientX) < 4) return;
+        if (!on) { on = true; bar.classList.add("moving"); if (copy) { ghost = bar.cloneNode(true); ghost.classList.remove("sel", "moving"); bar.before(ghost); } }
+        roll.at(m);
+        s = Math.max(0, Math.min(end - 1, caught(L, K, tlX(m) - offX, copy ? null : u)));
+        put(s, Math.min(end, s + n)); name.textContent = `${copy ? "a copy " : ""}${spotOf(K, s)}`; say(`${copy ? "A copy starts" : "Starts"} ${spotOf(K, s)}`);
+      };
+      bar.onpointerup = bar.onpointercancel = (m) => {
+        roll.stop(); bar.onpointermove = bar.onpointerup = bar.onpointercancel = null;
+        if (!on) return;
+        barMoved = Date.now(); bar.classList.remove("moving"); if (ghost) ghost.remove(); name.textContent = was; say("");
+        if (m.type === "pointercancel" || (s === s0 && !copy)) { put(s0, soundTo(u, K)); return; }
+        const id = copy ? uid() : u.id;
+        guarded(() => { let x = u; if (copy) P.uses.push(x = Object.assign(JSON.parse(JSON.stringify(u)), { id })); startSound(x, s); sel = { type: "use", ids: [id] }; });
+      };
+    };
+  }
+  // a sound dropped on the timeline starts where it is let go; put on a shot any other way, on the shot's first frame
+  const soundCard = (id) => { const c = cardOf(id); return !!c && c.kind === "sound" && !isMod(c); };
+  const dropAt = (e) => { const L = lastL; if (!L || !e || !e.dataTransfer) return null; return caught(L, timesOf({}), tlX(e), null, 12); };
+  function addSound(cardId, ref, f) {
+    return guarded(() => { const u = { id: uid(), card: cardId, a: ref, b: ref, ...freshUse(cardOf(cardId)), off: 0 }; if (f != null) startSound(u, f); P.uses.push(u); });
+  }
+  let dropMark = null;
+  const dropOff = () => { if (dropMark) { dropMark.remove(); dropMark = null; say(""); } };
+  function dropShow(e) {   // while a sound is dragged over the timeline: where it would start
+    const snd = dragCard ? soundCard(dragCard) : [...(e.dataTransfer.items || [])].some((x) => x.kind === "file" && x.type.startsWith("audio/"));
+    if (!snd || !lastL || !lastL.items.length) { dropOff(); return; }
+    const K = timesOf({}), f = dropAt(e);
+    if (!dropMark) { dropMark = el("div", { class: "dropmark" }); $("#tlin").append(dropMark); }
+    dropMark.style.left = xAt(lastL, K, f) + "px"; say(`Starts ${spotOf(K, f)}`);
+  }
   const USES = { sound: [["copy", "Direct copy", "direct copy"], ["under", "Overlay", "overlay"], ["ref", "Reference", "reference"], ["own", "my own words", "own words"]],
                  video: [["swap", "put someone in it", "swap"], ["ref", "a reference for my prompts", "reference"], ["continue", "carry on from where it ends", "carry on"], ["guide", "follow its layout and camera", "guide"], ["own", "my own words", "own words"]] };
   function useNote(u) {
     const c = cardOf(u.card); if (heardUse(u)) return " · narrator";
     if (c.kind === "place") return framingOf(u) === "frame" && placePic(c) ? " · exact framing" : "";
     const x = isFile(c) && USES[c.kind].find(([k]) => k === u.use);
-    return x ? " · " + x[2] + (u.use === "under" ? ` ${u.db == null ? -8 : u.db} dB` : "") : "";
+    return x ? " · " + x[2] + (u.use === "under" ? ` ${u.db == null ? -8 : u.db} dB` : u.use === "copy" && +u.db ? ` ${u.db > 0 ? "+" : ""}${u.db} dB` : "") : "";
   }
   function blockAtX(L, x) {   // the shot or flow under a point of the timeline (the nearest one): where a bar's end can land
     const items = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"); let best = items[0];
@@ -3037,7 +3208,8 @@
   const isBlank = (s) => !(s.text || "").trim() && !(s.pins || []).length && s.prompt == null && !takesOf(sref(s)).length;
   // Order or time: with a bar that hands the shots a recording or a video as it runs, the shots sit in time against it,
   // and a shot moved or deleted always leaves its space as a blank shot, to fill (shots dropped on it) or close (Delete)
-  const timeBar = () => P.uses.find((u) => cardOf(u.card) && timed(u)) || null;
+  // A sound inside one shot goes with that shot, and holds nothing else in time
+  const timeBar = () => P.uses.find((u) => cardOf(u.card) && timed(u) && !(placed(u) && u.a === u.b)) || null;
   const inTime = () => !!timeBar();
   const timeName = () => { const u = timeBar(); return u ? cardName(cardOf(u.card)) : ""; };
   const gapWhy = (s) => (!s.gap || !isBlank(s) ? "" : flowBefore(s) || flowAfter(s) ? "Blank: holds its bridges" : inTime() ? `Blank: keeps the shots after it in time with ${timeName()}` : "Blank");
@@ -3045,13 +3217,17 @@
   function barsBefore() {   // each bar: the blocks it covers; one that runs along, where it starts and for how long
     const order = blockList(), pos = posMap(), at = startsAt();
     return P.uses.map((u) => ({ u, a0: u.a, b0: u.b, cover: new Set(order.filter((r) => pos.get(r) >= pos.get(u.a) && pos.get(r) <= pos.get(u.b))),
-      run: timed(u) ? at.get(u.b) + blockLen(u.b) - at.get(u.a) : 0, f0: at.get(u.a) }));
+      run: timed(u) ? at.get(u.b) + blockLen(u.b) - at.get(u.a) : 0, f0: at.get(u.a), s0: placed(u) ? soundFrom(u) : 0 }));
   }
   function barsAfter(was, extra, fresh) {   // the bars again, from what each covered; extra(entry, cover) adds blocks; fresh: new joins
     const order = blockList(), pos = posMap(), at = startsAt(), out = [];
     const isCut = (r) => r[0] === "j" && blockOf(r).kind === "cut";
     for (const w of was) {
       const u = w.u;
+      if (w.run && placed(u)) {   // by time: with the block it starts in, or where it was when that is gone
+        if (pos.has(w.a0)) u.a = u.b = w.a0; else { startSound(u, w.s0 || 0); u.b = u.a; }
+        out.push(u); continue;
+      }
       if (w.run) {   // runs along: from the shot it started on, or what now starts where it did
         const a = pos.has(w.a0) ? w.a0 : order.find((r) => !isCut(r) && at.get(r) + blockLen(r) > w.f0);
         if (!a) continue;
@@ -3157,7 +3333,7 @@
     guarded(() => {
       const before = faults(), was = barsBefore();
       const a = takeOut(gone, true), b = takeOut(ids.filter((id) => !gone.includes(id)), false), edges = a.edges.concat(b.edges);
-      settle(before, edges, () => barsAfter(was, across(b.blanks), null));
+      settle(before, edges, () => barsAfter(was.filter((w) => !(placed(w.u) && [...w.cover].every((r) => !posMap().has(r)))), across(b.blanks), null));   // a sound only they had goes with them
       sel = b.blanks.length ? { type: "shot", ids: b.blanks.map((x) => sref(x.N)) } : { type: null, ids: [] };
     });
   }
@@ -3490,9 +3666,9 @@
       if (cards.song && spoken.length) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: "Only the song is heard here." }),
         el("button", { text: "Overlay the song", title: "On every shot the song is on", onclick: () => songUnder(cards.uses) })));
       const loud = cards.uses.some((u) => (cardOf(u.card) || {}).kind === "video" && keepsSound(u));
-      if (!cards.song && loud && spoken.length) list.append(el("div", { class: "note warn", text: "Only the video's own sound is heard here." }));
+      if (!cards.copied && loud && spoken.length) list.append(el("div", { class: "note warn", text: "Only the video's own sound is heard here." }));
       // a voice goes with a line in quotes: a sound made without one is made in a voice H3 isn't told about
-      if (!cards.song && !loud) for (const p of soundMakers(b, cards)) {
+      if (!(cards.copied && !copiedInPart(ref, cards.uses)) && !loud) for (const p of soundMakers(b, cards)) {
         if (hasVoice(cards, p) && !spoken.some((q) => q.who === p)) list.append(el("div", { class: "note warn", text: `${p.name}'s voice isn't sent here: it only goes with a line in quotes.` }));
       }
       if (lost.length && oneLine(b.text)) list.append(el("div", { class: "note warn", text: `Not named in your words: ${lost.map((c) => nameHere(bars, c)).join(", ")}`,
@@ -3807,7 +3983,7 @@
         .concat((p.media || []).filter((m) => /^track_/.test(m)).map((m) => `<Audio ${tk(+m.slice(6))}> = the sound of ${base(V[+m.slice(6) - 1].file)}`))
         .concat((p.media || []).filter((m) => /^sound_/.test(m)).map((m) => `<Audio ${nT + +m.slice(6)}> = ${base(plan.sounds[+m.slice(6) - 1] || m)}`))
         .concat(onAtRef(sel.ids[0]).uses.filter((u) => timed(u) && cardOf(u.card).file && (cardOf(u.card).kind === "sound" ? howOf(u) !== "roll" : keepsSound(u))).map((u) => { const e = (plan.entryOf || new Map()).get(u.id), n = e && e.n ? (cardOf(u.card).kind === "sound" ? e.n : tk(e.n)) : 0;
-          return howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording${n ? `, <Audio ${n}>` : ""}: ${base(cardOf(u.card).file)}`; }))
+          return howOf(u) === "under" ? `Mixed in afterwards, H3 doesn't hear it: ${base(cardOf(u.card).file)}` : `Its sound is the recording${n && !(p.copy && p.copy[0].audio !== n) ? `, <Audio ${n}>` : ""}: ${base(cardOf(u.card).file)}`; }))
         .concat(sel.ids[0][0] === "s" && carriesOnAt(shotOf(sel.ids[0])) ? [`Starts on the last ${carryTail(shotOf(sel.ids[0]))} frames of ${base(carriesOnAt(shotOf(sel.ids[0])).c.file)}`] : [])
         .concat((p.refmods || []).map(([n, ch, w, tag]) => `${tag} = the RefMod ${n}'s ${ch}${w !== 1 ? `, at ${w}` : ""}`));
       pre.append(el("div", { class: "svkey" }, ...[["you", "your words"], ["card", "a card"], ["layout", "the film's layout"], ["page", "written by the page"]].map(([k, t]) => el("span", { class: "sv-" + k, text: t }))),
@@ -4611,9 +4787,9 @@
       if (v === "own" && !u.is && !u.keep) {   // starts from what the last choice would have sent, to change
         const L = fileLines(u), how = howOf(u), w = (u.who || []).map(cardOf).filter(Boolean);
         const song = "fully_copy - <Audio> is reused 1:1 as the complete final audio track";
-        const keep = !L.sung ? L.keep : [w.length === 1 ? `${song}; it is {${w[0].name}}'s singing voice and the band behind ${{ she: "her", he: "him", they: "them" }[w[0].pron || "she"]}.`
+        const keep = L.plain ? ["fully_copy - <Audio> is reused 1:1 as the target video's complete final audio track."] : !L.sung ? L.keep : [w.length === 1 ? `${song}; it is {${w[0].name}}'s singing voice and the band behind ${{ she: "her", he: "him", they: "them" }[w[0].pron || "she"]}.`
           : w.length ? `${song}; its singing voices belong to ${listed(w.map((p) => `{${p.name}}`))}, and the music is the band behind them.` : `${song}: the film's soundtrack over the scene. No one in the scene sings it.`];
-        Object.assign(u, { is: L.is.join("\n"), keep: keep.join("\n"), job: L.job, sum: L.sum, amb: L.sung ? "<Audio> only, copied exactly as the complete final audio track." : L.amb, how: how === "under" || how === "frames" || how === "guide" ? "whole" : how, sound: keepsSound(u) });
+        Object.assign(u, { is: L.is.join("\n"), keep: keep.join("\n"), job: L.job, sum: L.sum, amb: L.sung || L.plain ? "<Audio> only, copied exactly as the complete final audio track." : L.amb, how: how === "under" || how === "frames" || how === "guide" ? "whole" : how, sound: keepsSound(u) });
       }
       setUse(u, v);
     };
@@ -4629,15 +4805,24 @@
     const note = (text, warn) => el("div", { class: "note" + (warn ? " warn" : ""), text });
     const px = (label, k, min, max, step, v) => slider(label, { min, max, step, value: v, rest: MASK0[k], fmt: (x) => x + " px", set: (x) => edit(() => { u[k] = x; }) });   // the mask window's sliders: set on release
     const job = () => pick([["", "nothing"], ...JOBS.map((j) => [j, j]), ["video editing + audio reuse", "video editing + audio reuse"]], u.job || "", (v) => { u.job = v; });
-    if (c.kind === "sound" && timed(u) && P.uses.includes(u)) {
+    if (c.kind === "sound" && timed(u) && !placed(u) && P.uses.includes(u)) {
       const begins = startsAt(), bl = blockLen;
       const bar = (begins.get(u.b) + bl(u.b) - begins.get(u.a)) / FPS, len = (+c.t1 || c.dur || 0) - (+c.t0 || 0);
       if (len && len < bar - 0.05) out.push(note(`The recording runs out ${(bar - len).toFixed(1)} s before this bar ends (it is ${len.toFixed(1)} s, the bar ${bar.toFixed(1)} s). Shorten the bar, or widen the part the card uses.`, true));
     }
+    if (placed(u) && P.uses.includes(u)) {   // where it starts, typed: the bar is dragged for the rest
+      const K = timesOf(u), t = el("input", { type: "number", min: 0, step: 0.1, value: +((+u.off || 0) / FPS).toFixed(2), title: "Seconds into the shot or bridge it starts in" });
+      t.onchange = () => guarded(() => startSound(u, K.at.get(u.a) + Math.max(0, +t.value || 0) * FPS));
+      out.push(prow("Starts", [t, el("span", { class: "dim sm", text: `s into ${u.a[0] === "s" ? "shot " : "the bridge after shot "}${P.shots.indexOf(shotOf(u.a)) + 1}` })], { cls: "lens" }));
+    }
     if (u.use === "copy") {
-      out.push(el("div", { class: "subh", text: "Who sings it", title: "No one ticked: a soundtrack no one on screen sings." }), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
+      const level = slider("Level", { min: -30, max: 12, step: 1, value: +u.db || 0, rest: 0, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "0 = as loud as the file is.", set: (v) => edit(() => { if (+v) u.db = +v; else delete u.db; }) });
+      out.push(...(musicUse(u) && !+u.db ? tier(2, level) : [level]), tick("It's music", musicUse(u), (v) => { u.music = v; }));
+      const [p1, p2] = people_.map((p) => p.name);
+      if (musicUse(u)) out.push(el("div", { class: "subh", text: "Who sings it", title: "No one ticked: a soundtrack no one on screen sings." }), ...people_.map((p) => tick(p.name, (u.who || []).includes(p.id), (v) => { u.who = (u.who || []).filter((x) => x !== p.id); if (v) u.who.push(p.id); })),
         ...((x) => (u.quiet === false ? [x] : tier(2, x)))(tick("Mouths stay closed where no one sings or speaks", u.quiet !== false, (v) => { u.quiet = v; })),
-        note("In each shot's words: " + ((people_[0] || {}).name || "zara") + " sings “…”."));
+        note("In each shot's words: " + (p1 || "zara") + " sings “…”."));
+      else out.push(note(`Write what is heard in each shot: ${p1 || "zara"} says “…”, ${p2 || p1 || "ben"} laughs, the door slams.`));
     } else if (u.use === "under") {
       if (u.db == null) u.db = -8;
       out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -8, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -8 = a bed under talk.", set: (v) => edit(() => { u.db = v; }) }));
@@ -5239,23 +5424,28 @@ void main() {
     }
     // a recording on the film (a song that is the sound, or music under the scene at its level), heard where nothing is
     // rendered yet: played as read in the browser, in step with the marker
-    let bedSrc = null, bedGain = null, bedAt = 0, bedT = 0, bedOf = "";
-    const bedOff = () => { if (bedSrc) { try { bedSrc.stop(); } catch (e) { /* already over */ } bedSrc = null; } };
-    function bedFor(g, f) {   // -> {file, buffer, t: seconds into it, gain}, or null
-      const us = onAtRef(g.ref).uses.filter((u) => { const c = cardOf(u.card); return c && c.kind === "sound" && c.file && ["copy", "under"].includes(howOf(u)); });
-      const u = us.find((x) => howOf(x) === "copy") || us[0]; if (!u) return null;
-      const c = cardOf(u.card), an = anNow(c), at = startsAt(); if (!an) return null;
-      const t = (+c.t0 || 0) + (at.get(g.ref) + (f - g.at) - at.get(u.a)) / FPS;
-      return t < 0 || t >= Math.min(an.buffer.duration, +c.t1 || Infinity) ? null : { file: c.file, buffer: an.buffer, t, gain: howOf(u) === "copy" ? 1 : Math.pow(10, (u.db == null ? -8 : +u.db) / 20) };
+    const beds = new Map();   // a bar's id -> { src, gain, at: seconds into the file when it was started, T: when that was, file }
+    const bedOff = (k) => { for (const [id, b] of k ? [[k, beds.get(k)]] : [...beds]) { if (!b) continue; try { b.src.stop(); } catch (e) { /* already over */ } b.gain.disconnect(); beds.delete(id); } };
+    function bedFor(g, f) {   // -> [{id, file, buffer, t: seconds into it, gain}]: every recording heard there
+      const out = [];
+      for (const u of onAtRef(g.ref).uses) {
+        const c = cardOf(u.card); if (!placed(u) || !c.file) continue;
+        const an = anNow(c), K = timesOf(u); if (!an || !K.at.has(g.ref)) continue;
+        const now = K.at.get(g.ref) + (f - g.at), t = (+c.t0 || 0) + (+u.in || 0) / FPS + (now - soundFrom(u, K)) / FPS;
+        if (now >= soundFrom(u, K) && now < soundTo(u, K) && t < an.buffer.duration) out.push({ id: u.id, file: c.file, buffer: an.buffer, t, gain: Math.pow(10, (howOf(u) === "copy" ? +u.db || 0 : u.db == null ? -8 : +u.db) / 20) });
+      }
+      return out;
     }
     function bed(on, f, act) {
-      const M = on && ctx && act.length && act.every((x) => !x.url) ? bedFor(act[0], f) : null;
-      if (!M) { bedOff(); return; }
-      if (bedGain) bedGain.gain.setTargetAtTime(M.gain, ctx.currentTime, 0.02);
-      if (bedSrc && bedOf === M.file && Math.abs(bedAt + (ctx.currentTime - bedT) - M.t) < 0.12) return;
-      bedOff();
-      if (!bedGain) { bedGain = ctx.createGain(); bedGain.connect(master); bedGain.gain.value = M.gain; }
-      bedSrc = ctx.createBufferSource(); bedSrc.buffer = M.buffer; bedSrc.connect(bedGain); bedSrc.start(0, M.t); bedAt = M.t; bedT = ctx.currentTime; bedOf = M.file;
+      const M = on && ctx && act.length && act.every((x) => !x.url) ? bedFor(act[0], f) : [];
+      for (const k of [...beds.keys()]) if (!M.some((m) => m.id === k)) bedOff(k);
+      for (const m of M) {
+        const b = beds.get(m.id);
+        if (b && b.file === m.file && Math.abs(b.at + (ctx.currentTime - b.T) - m.t) < 0.12) { b.gain.gain.setTargetAtTime(m.gain, ctx.currentTime, 0.02); continue; }
+        if (b) bedOff(m.id);
+        const gain = ctx.createGain(), src = ctx.createBufferSource(); gain.gain.value = m.gain; gain.connect(master); src.buffer = m.buffer; src.connect(gain); src.start(0, m.t);
+        beds.set(m.id, { src, gain, at: m.t, T: ctx.currentTime, file: m.file });
+      }
     }
     function stop() { cancelAnimationFrame(raf); raf = 0; for (const p of pool) p.v.pause(); bedOff(); playing = false; playhead(null); }
     function play() { sound(); if (now() >= range[1] - 1) fNow = range[0]; f0 = fNow; t0 = performance.now(); playing = true; }
@@ -5638,13 +5828,13 @@ void main() {
   }
 
   // ---------------------------------------------------------------- music videos: a film with a song
-  // A film whose sound is a recording copied onto its shots (a sound card's bar used as Direct copy) is
+  // A film whose sound is music copied onto its shots (a sound card's bar used as Direct copy, It's music ticked) is
   // a music video; P.mv marks one started as such before it has its song. The song's own facts are the film's (P.song:
   // artist, title, the lyric lines with their times in the file and who sings each, how far they are moved to sit on
   // the singing, which looked-up version they came from). Its waveform and beats are read in the browser (song_core.js)
   // and kept while the page is open. Nothing of the lyrics is sent as it is: what a shot is sent of them goes through
   // its words (sungText), in the wording a sung line typed by hand gets.
-  const songUse = () => P.uses.find((u) => { const c = cardOf(u.card); return c && c.kind === "sound" && c.file && u.use === "copy"; }) || null;
+  const songUse = () => P.uses.find((u) => { const c = cardOf(u.card); return c && c.kind === "sound" && c.file && musicUse(u); }) || null;
   const songCard = () => { const u = songUse(); return u ? cardOf(u.card) : null; };
   // the song's bar however it is used: its waveform, its lyrics' places and who sings it stay when it is no longer the sound
   const songBar = () => { const c = songUse() ? null : songCardAny(); return songUse() || (c && P.uses.find((u) => u.card === c.id)) || null; };
@@ -5655,7 +5845,9 @@ void main() {
   // song stays the song when it stops being the sound; a film a dropped tune made look like one goes back to a plain film
   function setUse(u, v) {
     const c = cardOf(u.card);
-    if (c && c.kind === "sound" && u.use === "copy" && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound") && (P.mv || lyricLines().length)) { theSong().card = c.id; P.mv = true; }
+    if (v !== "copy" && v !== "under" && placed(u)) { delete u.off; delete u.in; delete u.run; }
+    if (c && c.kind === "sound" && musicUse(u) && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound") && (P.mv || lyricLines().length)) { theSong().card = c.id; P.mv = true; }
+    if (u.use !== v && (v === "copy" || v === "under")) delete u.db;   // the two levels aren't measured against the same thing
     u.use = v;
     if (v === "under" && u.db == null) u.db = -8;
   }
@@ -5665,8 +5857,8 @@ void main() {
   const songAn = new Map(), anWait = new Map();   // a song's file -> what was read of it; -> the reading under way
   function analysis(c) {   // a promise of the song as read: {dur, buffer, peaks, vocal, beatEnv, beats}
     if (!anWait.has(c.file)) anWait.set(c.file, fetch(viewURL(c.file)).then((r) => { if (!r.ok) throw new Error("couldn't read the file"); return r.arrayBuffer(); })
-      .then((b) => SONG.analyze(b)).then((an) => { an.beats = SONG.beats(an); songAn.set(c.file, an); if (P && songCardAny() === c) drawTimeline(); return an; },
-        (e) => { songAn.set(c.file, null); if (P && songCardAny() === c) drawTimeline(); throw e; }));
+      .then((b) => SONG.analyze(b)).then((an) => { an.beats = SONG.beats(an); songAn.set(c.file, an); if (P && P.cards.includes(c)) drawTimeline(); return an; },
+        (e) => { songAn.set(c.file, null); if (P && P.cards.includes(c)) drawTimeline(); throw e; }));
     return anWait.get(c.file);
   }
   const anNow = (c) => { if (!c || !c.file) return null; if (!anWait.has(c.file)) analysis(c).catch(() => {}); return songAn.get(c.file) || null; };
@@ -5674,9 +5866,9 @@ void main() {
   // f0: the bar's first frame; t0, t1: the part of the file the card uses; end: the frame after the bar's last
   function songMap() {
     const u = songBar(); if (!u) return null;
-    const c = cardOf(u.card), at = startsAt(), f0 = at.get(u.a); if (f0 == null || !at.has(u.b)) return null;
-    const t0 = +c.t0 || 0, t1 = +c.t1 || c.dur || 0;
-    return { u, c, f0, t0, t1, end: at.get(u.b) + blockLen(u.b), off: (P.song && +P.song.offset) || 0, T: (f) => t0 + (f - f0) / FPS, F: (t) => f0 + (t - t0) * FPS };
+    const c = cardOf(u.card), at = startsAt(), f0 = at.has(u.a) ? soundFrom(u) : null; if (f0 == null || !at.has(u.b)) return null;
+    const t0 = (+c.t0 || 0) + (placed(u) ? (+u.in || 0) / FPS : 0), t1 = Math.min(+c.t1 || c.dur || 0, placed(u) && u.run != null ? t0 + u.run / FPS : Infinity);
+    return { u, c, f0, t0, t1, end: soundTo(u), off: (P.song && +P.song.offset) || 0, T: (f) => t0 + (f - f0) / FPS, F: (t) => f0 + (t - t0) * FPS };
   }
   // the lines sung in each block under the song: a line runs to the next one (8 s at most), its words spread evenly
   // over that time, each word in the block showing that moment; only the end of a whole line gets a full stop.
@@ -6155,9 +6347,9 @@ void main() {
   // the song onto the film: from the first shot to the last, the recording itself, sung by who the wizard was told
   function putSong(was = songBar()) {   // was: its bar before, whose use (and level, and singers) it keeps
     const c = songCardAny(), S = theSong(); if (!c || !P.shots.length) return;
-    const { id, card, a, b, who, ...kept } = was && was.card === c.id ? was : { use: "copy" };
+    const { id, card, a, b, who, off, in: cut, run, ...kept } = was && was.card === c.id ? was : { use: "copy" };
     P.uses = P.uses.filter((u) => u.card !== c.id);
-    P.uses.push({ id: uid(), card: c.id, a: sref(P.shots[0]), b: sref(P.shots[P.shots.length - 1]), ...kept, who: (who || S.who || []).filter((x) => cardOf(x)) });
+    P.uses.push({ id: uid(), card: c.id, a: sref(P.shots[0]), b: sref(P.shots[P.shots.length - 1]), ...kept, ...(kept.use === "copy" ? { music: true } : {}), off: 0, who: (who || S.who || []).filter((x) => cardOf(x)) });
     delete S.who;
   }
   async function makeFilm() {
@@ -6458,7 +6650,7 @@ void main() {
           const mine = e && [e.lines.is, e.lines.keep].map((x) => x.map((t) => wrapNames(t, e.card)).join("\n")).join("|") === [c.desc || "", c.keep || ""].join("|");
           const { id, card: _c, a, b, ...same } = e ? e.like : {};
           const singers = (c.sung || []).map(([n]) => (byName.get(n) || {}).id).filter(Boolean);
-          ways.set(name, { card, how: c.kind === "song" ? "copy" : "", params: mine ? { ...same, ...(c.sung ? { who: singers } : {}) } : c.sung ? { use: "copy", who: singers }
+          ways.set(name, { card, how: c.kind === "song" ? "copy" : "", params: mine ? { ...same, ...(c.sung ? { who: singers, music: true } : c.plain ? { music: false } : {}) } : c.sung ? { use: "copy", who: singers, music: true } : c.plain ? { use: "copy", who: [], music: false }
             : { use: "own", is: c.desc || "", keep: c.keep || "", job: c.job || "", sum: c.sum || "", amb: c.amb || "", how: c.kind === "song" ? "copy" : "whole", sound: /audio reuse/.test(c.job || "") } });
           if (kind === "video" && !mine && !c.desc && !c.keep && !c.job && !c.sum && !c.amb) ways.get(name).params = { use: "ref" };   // handed over with nothing said of it
           if (kind === "video") ways.get(name).params.size = c.size ? String(c.size) : "own";   // no size line: H3's own
@@ -6531,13 +6723,13 @@ void main() {
         }
         for (const [kind, n, put] of p.refs || []) { const nm = byNo.get(`${kind} ${n}`); if (nm) (put ? goF(nm, here, {}) : stopF(nm)); }
         for (const [nm, put] of p.modfiles || []) (put ? goF(nm, here, {}) : stopF(nm));   // a sound or video card that is a RefMod
-        if (p.copy != null && byNo.has("audio " + p.copy)) goF(byNo.get("audio " + p.copy), here, {});
+        for (const [n, at, db] of p.copy || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { off: at, db: db || undefined });
         for (const n of p.vroll || []) if (byNo.has("video " + n)) goF(byNo.get("video " + n), here, ways.get(byNo.get("video " + n)).params.use === "own" ? { how: "roll" } : {});
         if (p.guide && byNo.has("video " + p.guide[0])) { const nm = byNo.get("video " + p.guide[0]), c = (r.cards || {})[nm] || {}; goF(nm, here, { use: "guide", strength: p.guide[1], guide: c.guide || "edges, people free" }); }
         if (p.edit != null && byNo.has("video " + p.edit)) { const nm = byNo.get("video " + p.edit), c = (r.cards || {})[nm] || {}, u = fruns.get(nm); if (u) Object.assign(u, { use: "swap", masked: true, of: u.of || c.mask || "" }, c.mask_shape || {}); }
         for (const g of p.pins || []) { const m = /^video (\d+)$/.exec(String(g.what)); if (m && byNo.has("video " + m[1])) { const nm = byNo.get("video " + m[1]); goF(nm, here, { use: "continue", tail: g.tail || 22 }); fruns.delete(nm); } }
         for (const n of p.roll || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, ways.get(byNo.get("audio " + n)).params.use === "own" ? { how: "roll" } : { along: true });
-        for (const [n, db] of p.mix || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { use: "under", db: db == null ? -8 : db });
+        for (const [n, db, at] of p.mix || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { use: "under", db: db == null ? -8 : db, off: at });
         for (const u of fruns.values()) u.b = here;
         for (const [name, put] of p.cards || []) {
           const base = name.split(".")[0], also = /^also/.test(put);
@@ -6613,7 +6805,7 @@ void main() {
     const r = await fetch(`/api/userdata?dir=${PDIR}`, { cache: "no-store" });
     if (!r.ok) return [];
     const ids = (await r.json()).filter((f) => f.endsWith(".json")).map((f) => f.slice(0, -5));
-    const mv = (p) => !!p.mv || (p.uses || []).some((u) => u.use === "copy" && (p.cards || []).some((c) => c.id === u.card && c.kind === "sound" && c.file));
+    const mv = (p) => !!p.mv || (p.uses || []).some((u) => u.use === "copy" && (u.music != null ? u.music : (u.who || []).length || ((p.song || {}).lines || []).length) && (p.cards || []).some((c) => c.id === u.card && c.kind === "sound" && c.file));
     const all = await Promise.all(ids.map((id) => getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`).then((p) => ({ id, name: p.name || "Untitled film", edited: p.edited || 0, shots: (p.shots || []).length, mv: mv(p) }), () => null)));
     return all.filter(Boolean).sort((a, b) => b.edited - a.edited);
   }
@@ -7039,20 +7231,21 @@ void main() {
     const x = tlX(e); return x < 0 || x > L.width + 4 ? null : blockAtX(L, x);
   };
   $("#tlscroll").addEventListener("dragover", (e) => {
+    if (!e.target.closest("#tlhead")) dropShow(e);
     if (e.defaultPrevented) { laneLight(null); return; }   // over a block: the block's own
     if (!(dragCard || dragLib || [...e.dataTransfer.types].includes("Files"))) return;
     const it = blockUnder(e); if (!it) { laneLight(null); return; }
     e.preventDefault(); laneLight($(`#track .blk[data-ref="${it.ref}"]`));
   });
-  $("#tlscroll").addEventListener("dragleave", (e) => { if (!e.relatedTarget || !$("#tlscroll").contains(e.relatedTarget)) laneLight(null); });
-  document.addEventListener("dragend", () => laneLight(null));
+  $("#tlscroll").addEventListener("dragleave", (e) => { if (!e.relatedTarget || !$("#tlscroll").contains(e.relatedTarget)) { laneLight(null); dropOff(); } });
+  document.addEventListener("dragend", () => { laneLight(null); dropOff(); });
   $("#tlscroll").addEventListener("drop", (e) => {
-    laneLight(null);
+    laneLight(null); dropOff();
     if (e.defaultPrevented || $("#veil").classList.contains("open")) return;
     const it = blockUnder(e); if (!it) return;   // past the film's end: as anywhere else on the page
     e.preventDefault();
     const shots = it.kind !== "shot" ? null : sel.type === "shot" && sel.ids.includes(it.ref) ? sel.ids.map((r) => r.slice(2)) : [it.sh.id];
-    const put = (id) => { if (shy.has(id)) setShy(id, false); return shots ? addUse(id, shots) : addUseAt(id, it.ref); };
+    const put = (id) => { if (shy.has(id)) setShy(id, false); return shots ? addUse(id, shots, at) : addUseAt(id, it.ref, at); }, at = dropAt(e);
     const files = [...(e.dataTransfer.files || [])];
     if (files.length) { filesToCards(files, put); return; }
     const id = e.dataTransfer.getData("text/h3card") || dragCard || libDropped(e); if (id) put(id);
