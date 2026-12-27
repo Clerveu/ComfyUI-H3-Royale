@@ -491,7 +491,7 @@ Soundscape, Music         their own sections. Music is score the characters don'
 Sound file, Video         a file; each bar says what it is for, and that picks the lines
 Picture                   a picture with the person's own two lines (a palette, an abstract image)
 ```
-- **What a bar is for.** Sound: the recording is the sound; music under the scene; a reference; my own words. Video (asked in a window as it is put on a shot, with how much of a long one to cover; 12-26): put someone in it; a reference for my prompts (each shot handed its stretch, no words added, `{its name}` in a prompt means it); carry on from where it ends (no words added); follow its layout and camera (Full). My own words is only there where a film read from text has it.
+- **What a bar is for.** Sound: Direct copy; Overlay; Reference; my own words. Video (asked in a window as it is put on a shot, with how much of a long one to cover; 12-26): put someone in it; a reference for my prompts (each shot handed its stretch, no words added, `{its name}` in a prompt means it); carry on from where it ends (no words added); follow its layout and camera (Full). My own words is only there where a film read from text has it.
 - **The wording** of a swap and a copied song is the owner's, from jobs that worked, with who and whom left open. It is in one place in the page and isn't changed without the owner.
 - **A narrator** is a choice on a character's bar ("a narrator: heard, not seen"): no subject, no pictures, and "Female / Male narrator voice (S1)" as the speaker label, never their looks. Someone on screen can have a line as a voiceover: it goes out as that narrator voice, then "<Subject 1>'s lips remain completely closed." as a sentence of its own (H3 still moves the lips; left as H3's).
 - **Copying a movement is gone (the owner, 12-16).** It failed in every render (0 of 6, with the summary and keep line H3's guide asks for, and with the movement written out in the shot). A movement from a video is the person's own words on the bar.
@@ -889,8 +889,8 @@ In this order:
   two 1.6 s shots with the test subject's RefMod on shot 1: it read `<Picture 1>` there and nothing on shot 2, and
   after a strength change shot 1 rendered again and shot 2 came from the cache.
 
-- Music videos, as built (the owner, 12-20). A mode of this page: a film is one once a sound card's bar is "the
-  recording is the sound" (Films: New music video; the list marks them). The song's facts are the film's (`P.song`:
+- Music videos, as built (the owner, 12-20). A mode of this page: a film is one once a sound card is used
+  as Direct copy (Films: New music video; the list marks them). The song's facts are the film's (`P.song`:
   artist, title, lyric lines with their times and singers, their offset, the version looked up); its waveform and
   beats are read in the browser (`song_core.js`, copied from the old page's `mv_core.js`, which is untouched). The
   wizard (the song, who is in it, where and the look, the shots; every step skippable; opened again from the film's

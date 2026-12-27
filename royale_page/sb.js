@@ -2543,7 +2543,7 @@
     };
     grab(from, "from"); grab(to, "to");
   }
-  const USES = { sound: [["copy", "the recording is the sound", "is the sound"], ["under", "music under the scene", "under"], ["ref", "something to sound like, or heard in the scene", "reference"], ["own", "my own words", "own words"]],
+  const USES = { sound: [["copy", "Direct copy", "direct copy"], ["under", "Overlay", "overlay"], ["ref", "Reference", "reference"], ["own", "my own words", "own words"]],
                  video: [["swap", "put someone in it", "swap"], ["ref", "a reference for my prompts", "reference"], ["continue", "carry on from where it ends", "carry on"], ["guide", "follow its layout and camera", "guide"], ["own", "my own words", "own words"]] };
   function useNote(u) {
     const c = cardOf(u.card); if (heardUse(u)) return " · narrator";
@@ -3488,7 +3488,7 @@
       }
       // a recording that is the whole of the sound: a line typed here is never heard, and their voice isn't sent
       if (cards.song && spoken.length) list.append(el("div", { class: "row sm away" }, el("span", { class: "note warn", text: "Only the song is heard here." }),
-        el("button", { text: "Music under the scene", title: "On every shot the song is on", onclick: () => songUnder(cards.uses) })));
+        el("button", { text: "Overlay the song", title: "On every shot the song is on", onclick: () => songUnder(cards.uses) })));
       const loud = cards.uses.some((u) => (cardOf(u.card) || {}).kind === "video" && keepsSound(u));
       if (!cards.song && loud && spoken.length) list.append(el("div", { class: "note warn", text: "Only the video's own sound is heard here." }));
       // a voice goes with a line in quotes: a sound made without one is made in a voice H3 isn't told about
@@ -3614,12 +3614,12 @@
   }
   // a voice on their card, or on the variant of them that is on: typed, a sample, or a RefMod
   const hasVoice = (cards, p) => [realOf(p), ...ownLook(cards, p)].some((c) => oneLine(c.voiceNote) || c.voice || voiceMod(c));
-  // the recording that is the sound here, made music under the scene: on every shot its bar is on
+  // the recording that is the sound here, made an overlay: on every shot its bar is on
   async function songUnder(uses) {
     const u = uses.find((x) => (cardOf(x.card) || {}).kind === "sound" && howOf(x) === "copy"); if (!u) return;
     const pos = posMap(), sung = blockList().some((r) => { if (pos.get(r) < pos.get(u.a) || pos.get(r) > pos.get(u.b)) return false;
       const b = blockOf(r), cs = onAtRef(r); return !!sungText(b, cs) || quotes(b, cs).some((q) => q.sing); });
-    if (sung && !await ask("The song goes under the scene on every shot it is on, so no one sings to it on any of them.", { yes: "Music under the scene" })) return;
+    if (sung && !await ask("The song becomes an overlay on every shot it is on, so no one sings to it on any of them.", { yes: "Overlay the song" })) return;
     edit(() => setUse(u, "under"));
   }
   // a length as typed, in frames: as Settings prints it, or plain seconds (frames, where Settings shows frames), or with s or f
@@ -4591,9 +4591,10 @@
     });
   }
   // what each use of a sound's or a video's bar does, on hovering its list
-  const USE_TIPS = { copy: "The recording itself is the sound on these shots, from the first one on, and the picture is drawn to fit it.",
-                     under: "Laid in after rendering. H3 never hears it, and changing it renders nothing again.",
-                     swap: "Each shot under the bar gets the stretch of the video that falls on it, from the bar's start.",
+  const SOUND_TIPS = { copy: "your recording is forced in as the sound, and the picture is drawn around it.",
+                       under: "your file is laid over the finished shots, at the level you set. H3 never hears it.",
+                       ref: "your file is handed to H3, for your prompt to use however you like." };   // every choice's, on hovering Used as
+  const USE_TIPS = { swap: "Each shot under the bar gets the stretch of the video that falls on it, from the bar's start.",
                      ref: "Each shot under the bar is handed the stretch of the video that falls on it, from the bar's start. Its name in curly brackets in a prompt means the video.",
                      guide: "Each shot under the bar is steered by the stretch of the video that falls on it, from the bar's start. The words still say what is in it.",
                      continue: "The shot the bar starts on opens on the video's last frames and goes on from there. Nothing is added to the words." };
@@ -4616,7 +4617,7 @@
       }
       setUse(u, v);
     };
-    out.push(prow("It is for", pick(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use])));
+    out.push(prow(c.kind === "sound" ? "Used as" : "It is for", pick(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use]), c.kind === "sound" ? { tip: USES.sound.filter(([k]) => SOUND_TIPS[k] && (!md || modUses(c).includes(k))).map(([k, t]) => `${t}: ${SOUND_TIPS[k]}`).join("\n") } : {}));
     if (c.kind === "video" && !["frames", "whole"].includes(howOf(u)) && P.uses.includes(u) && videoLeft(u) >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(videoLeft(u))} of the video is past this bar.` }),
       el("button", { text: "Cover all of it", title: "The bar goes on over the shots after it, and shots are added at the film's end for the rest", onclick: () => guarded(() => coverVideo(u)) })));
     if (u.use === "ref" && c.kind === "video" && P.uses.includes(u)) {
@@ -5637,7 +5638,7 @@ void main() {
   }
 
   // ---------------------------------------------------------------- music videos: a film with a song
-  // A film whose sound is a recording copied onto its shots (a sound card's bar set to "the recording is the sound") is
+  // A film whose sound is a recording copied onto its shots (a sound card's bar used as Direct copy) is
   // a music video; P.mv marks one started as such before it has its song. The song's own facts are the film's (P.song:
   // artist, title, the lyric lines with their times in the file and who sings each, how far they are moved to sit on
   // the singing, which looked-up version they came from). Its waveform and beats are read in the browser (song_core.js)
@@ -5647,8 +5648,8 @@ void main() {
   const songCard = () => { const u = songUse(); return u ? cardOf(u.card) : null; };
   // the song's bar however it is used: its waveform, its lyrics' places and who sings it stay when it is no longer the sound
   const songBar = () => { const c = songUse() ? null : songCardAny(); return songUse() || (c && P.uses.find((u) => u.card === c.id)) || null; };
-  const SONG_IS = { copy: "The song is the sound of the shots it is on.", under: "The song is music under the scene: no one sings to it.",
-                    ref: "The song is only something to sound like: it isn't heard as it is.", own: "The song is used in your own words." };
+  const SONG_IS = { copy: "The song is a direct copy: it is the sound of the shots it is on.", under: "The song is an overlay: no one sings to it.",
+                    ref: "The song is a reference: it isn't heard as it is.", own: "The song is used in your own words." };
   const songHow = () => { const u = songBar(); return u ? SONG_IS[u.use] || "" : ""; };
   // what a sound's or a video's bar is for, changed (inside an edit). In a music video (made as one, or with lyrics) the
   // song stays the song when it stops being the sound; a film a dropped tune made look like one goes back to a plain film
