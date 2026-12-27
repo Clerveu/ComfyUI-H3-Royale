@@ -1,6 +1,6 @@
 // The storyboard page's tutorials: someone who has never seen the page makes a small film with their own hands, a line at
 // a time. Who it is for, why, and its steps: spec/TUTORIAL.md.
-// The first two start on an empty film; from the third on, the film is given with everything in it but what is being taught.
+// The first one starts on an empty film; after it, the film is given with everything in it but what is being taught.
 // From there it points, shows and waits, and never changes the film: what is done in it, the person does, the way the page always has it
 // done: + New, the computer's own file window, typing. Nothing here is a way of doing things that is gone afterwards. Where they are is worked out from the film each time the screen is drawn, so any way of doing a step counts,
 // and undoing one brings its line back. What can't be read off the film (that it is on, which lines were read) is kept
@@ -9,24 +9,29 @@ window.H3Tutorial = (page) => {
   "use strict";
   const { $, el, lay } = page;
   // the lines to type, the owner's to the letter with their names in them
-  const FIRST = (N) => `${N} walks in and says "First tip - make sure you give characters enough to say or do, or they'll babble."`,
-    ONE = (N, at, says) => `${N} walks onscreen in ${at} and stops right of center. ${says} "Bridges automatically start on the last frame from their lead in shot."`,
-    TWO = (N, at) => `${N} stands left of center in ${at}, looks at the camera and says "As long as H-3 can draw from shot 1 to 2, it should be smooth."`,
-    ACROSS = (N, at) => `${N} stands in ${at} and says "Their last frame is forced to the start of your next shot, blending between them."`;
+  const FIRST = (N) => `${N} walks in and says "First tip - make sure you give characters enough to say or do, or they'll babble."`;
   // how a card is best described: a short phrase that starts with "a", what it is and what stands out, as H3's guide and the owner's own cards have it. Of the two drawn pictures
   const LIKE = { person: "a woman with a dark bob and an orange jacket", place: "a kitchen with teal cabinets and red curtains" };
   const NELL = { kind: "person", name: "nell", pron: "she", pic: "nell" }, KITCHEN = { kind: "place", name: "kitchen", pic: "kitchen" };
   // each stands on its own (the owner): what it is offered as, its window, how many parts it has, and film: what it comes to when it is finished.
-  // With begin, the tutorial starts on that film, and begin takes out what the person is to do
+  // With begin, the tutorial starts on that film, and begin takes out what the person is to do; own: the first of its shots they add themselves
   const TUTS = {
     first: { offer: "Make your first shot", what: "Someone, somewhere, saying something", title: "Your first shot", steps: 6,
       learn: ["What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"],
       end: ["You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", ["good"], " further down the line."],
       film: { cards: [{ ...NELL, is: LIKE.person }, { ...KITCHEN, is: LIKE.place }], shots: [{ len: 124, text: FIRST("Nell") }] } },
-    take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 7,
+    take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 5,
       learn: ["How to keep the background still from one shot to the next", "What a bridge is, and how it gets from one shot into another", "What to write in a bridge, and how long to make it"],
       end: ["You'll finish with two shots and a bridge that play as one take, longer than any single shot can be."],
-      film: { cards: [NELL, { ...KITCHEN, framing: "frame" }], shots: [{ len: 124, text: ONE("Nell", "kitchen", "She says"), join: { len: 131, text: ACROSS("Nell", "kitchen") } }, { len: 124, text: TWO("Nell", "kitchen") }] } },
+      // the owner's own film (12-27), to the letter but for her name; own: the first shot the person adds
+      film: { cards: [{ kind: "person", name: "zara", is: "a clown woman wearing a tunic and chainmail", pron: "she", pic: "zarasquire" },
+          { kind: "place", name: "beach", is: "a stony beach with two stools and a short table with a scythe stuck in the ground", pic: "beach", framing: "frame" }],
+        shots: [
+          { len: 124, seed: 326439009, text: "Zara walks on beach and stops right of center. Zara says \"Bridges automatically start on the last frame from their lead in shot.\"",
+            join: { len: 131, seed: 599618481, text: "Zara stands on beach and says \"Their last frame is forced to the start of your next shot, blending between them.\"" } },
+          { len: 124, seed: 528116486, text: "Zara stands on beach and says \"As long as H-3 can draw from shot 1 to 2, it should be smooth.\"" }] },
+      own: 0,
+      begin: (P) => { P.shots = []; P.uses = []; delete P.cards.find((c) => c.kind === "place").framing; } },
     motion: { offer: "Keep one action going", what: "The same thing from shot to shot, with small changes", title: "Continuous motion", steps: 7,
       learn: ["What a keystone is, and how to turn it on", "How to use a picture's exact camera angle, or just its place", "How to keep an action going by repeating its prompt with small changes"],
       // the owner's own film (12-26), to the letter but for her name; blank: what the person writes
@@ -44,7 +49,7 @@ window.H3Tutorial = (page) => {
     move: { offer: "Go from one place to another", what: "With a cut, or by walking there", title: "Location change", steps: 8,
       learn: ["How to start a shot somewhere new", "What a cut does, and what a bridge does", "How to plan and prompt a bridge between two places"],
       // the owner's own film (12-27), to the letter but for her name. under: what a card's bar runs from and to, where that isn't all of it. The
-      // forest's card can't be called forest: the bridge says it in plain words too, before its picture is to be seen. own: shot 2 is the one the person adds
+      // forest's card can't be called forest: the bridge says it in plain words too, before its picture is to be seen
       film: { cards: [{ kind: "person", name: "zara", is: "a clown woman in a sweater, glasses, and brown skirt", keep: "her appearance and clothing", pron: "she", pic: "zaraoffice" },
           { kind: "place", name: "magicforest", is: "a magical forest at night with a door standing in the middle of it", pic: "magicforest", under: ["j0", "s1"] },
           { kind: "place", name: "office", is: "an office with cubicle and door", pic: "office", under: ["s0", "j0"] }],
@@ -189,8 +194,8 @@ window.H3Tutorial = (page) => {
     });
   }
 
-  // the shot a person adds where the film has one coming: as long as the owner's and on its seed, so what they paste into it is the take he had
-  function nextShot() { const T = TUTS[which()], P = page.P(), s = T.own && P.shots.length === T.own ? T.film.shots[T.own] : null; return s ? { len: s.len, frames: s.len, seed: s.seed } : null; }
+  // the shot a person adds where the film has one coming: as long as the owner's and on its seed, so what they paste into it is the take he had (the bridge after it too, but for its length)
+  function nextShot(sh) { const T = TUTS[which()], k = page.P().shots.length, s = k >= T.own && T.film.shots[k]; if (s) { Object.assign(sh, { len: s.len, frames: s.len, seed: s.seed }); if (s.join) sh.join.seed = s.join.seed; } }
 
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
   // The line is said beside what it is about (Location change is the standard, the owner, 12-27): next to the panel, window or list that is in, or over it
@@ -198,7 +203,7 @@ window.H3Tutorial = (page) => {
   //   act: to press, type in or drag, and the only thing that ever flashes; also: another that does as well; goal: where to; by: what the line is beside, where that isn't act
   //   look: something to read about, with nothing to do to it: it keeps still, and Got it is under the line; rows: under the line; then: what to do, said last
   //   dim: the rest of the page is dark. Never after a step that did something to the page: what they did has to be seen to happen (the owner, 12-27)
-  //   in: the panels it needs; eg: a prompt to copy, on a line of its own; copy: with a button that copies it (the owner, 12-27: from the fourth one on, wherever a prompt goes in), and only its first lines, as it is read in the box it goes into;
+  //   in: the panels it needs; eg: a prompt to copy, on a line of its own; copy: with a button that copies it (the owner, 12-27: wherever a prompt goes in, but where typing one is what is taught), and only its first lines, as it is read in the box it goes into;
   //   seen: kept as read as soon as it is shown; letGo: the cursor is out of the box, so Ctrl+Z is the page's; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const nextOne = () => $("#tutfx .note .next");
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
@@ -208,12 +213,13 @@ window.H3Tutorial = (page) => {
   const nameOf = (c) => b(c.kind === "person" ? cap(c.name) : c.name, c.kind);
   const typing = (at) => { const n = at(); return !!n && (n === document.activeElement || n.contains(document.activeElement)); };
   function here() {
-    const take = which() === "take", P = page.P(), read = mark().read || [], sel = page.sel(), menu = $("#newmenu"), of = (kind) => P.cards.filter((c) => c.kind === kind && !c.of);
+    const P = page.P(), read = mark().read || [], sel = page.sel(), menu = $("#newmenu"), of = (kind) => P.cards.filter((c) => c.kind === kind && !c.of);
     const barsOn = (sh) => page.onAtRef("s:" + sh.id).uses.map((u) => ({ u, c: P.cards.find((c) => c.id === u.card) })).filter((x) => x.c);
     const on = (sh, kind) => barsOn(sh).find((x) => x.c.kind === kind), used = (c) => P.uses.some((u) => u.card === c.id);
     const best = (kind) => of(kind).find(used) || of(kind).find((c) => (c.pics || []).length) || of(kind)[0];
     const star = best("person"), place = best("place");
 
+    if (which() === "take") return long(P, read, sel);
     if (which() === "motion") return motion(P, read, sel, star, place);
     if (which() === "move") return crossing(P, read, sel);
 
@@ -227,8 +233,8 @@ window.H3Tutorial = (page) => {
       const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
       if (!c && menu) return { n, id: kind + "kind", act: item, by: () => menu, say: one ? ["These are all the kinds of card you can make. For a person or an animal, press ", b("Character"), "."] : ["This time, press ", b("Place"), "."] };
       if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, b("+ New"), "."] };
-      const name = () => $(at + "input[data-k=name]"), its = !!mine || (sel.type === "card" && sel.ids[0] === c.id), unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || take || typing(() => $(at + "textarea[data-k=is]")));
-      const described = () => $(at + "textarea[data-k=is]"), blank = !(c.is || "").trim(), untold = !take && !c.narrator && (blank || (its && typing(described)));
+      const name = () => $(at + "input[data-k=name]"), its = !!mine || (sel.type === "card" && sel.ids[0] === c.id), unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || typing(() => $(at + "textarea[data-k=is]")));
+      const described = () => $(at + "textarea[data-k=is]"), blank = !(c.is || "").trim(), untold = !c.narrator && (blank || (its && typing(described)));
       const unsaid = one && !c.pron && !c.narrator && !read.includes("pron");   // "she" until they say: always asked, or "She stops talking." is written about a man
       if (!unnamed && !unseen && !untold && !unsaid && !(its && typing(name))) {
         if (!mine) return null;
@@ -248,11 +254,10 @@ window.H3Tutorial = (page) => {
       const row = () => { const p = $(at + "select[data-k=pron]"); return p && p.closest(".pr"); };
       return { n, in: where, id: "pron", act: row, next: "pron", show: () => click(() => $(at + "select[data-k=pron]")), say: ["Set ", b("Referred to as"), " to she, he or they. If it's wrong, their dialogue can come out strange."] };
     };
-    const a = make(1, "person", star, take ? ["First, someone to be in it. Press "] : P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
+    const a = make(1, "person", star, P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
     if (a) return a;
-    const z = make(2, "place", place, take ? ["Now the place they're in. Press "] : ["Places get a card too, so your shots can be set there. Press "]);
+    const z = make(2, "place", place, ["Places get a card too, so your shots can be set there. Press "]);
     if (z) return z;
-    if (take) return long(P, read, sel, star, place, on);
 
     if (!P.shots.length) { const at = () => $("#add"); return { n: 3, in: ["tl"], id: "shot", say: ["To add your first shot, press the ", b("+ shot"), " button to start your storyboard."], act: at, show: () => click(at) }; }
 
@@ -281,64 +286,59 @@ window.H3Tutorial = (page) => {
     if (!played) return { n: 6, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: ["That's your first shot! Press play to watch it."] };
     return { n: 6, id: "seen", bar: true, done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
   }
+  // what is on a shot or a bridge, where it is, and a prompt copied from the line and pasted into it; words of their own do as well, once they put on
+  // what the step is there for (needs), and someone speaks where it asks for that (talk)
+  function ways(P, read, sel) {
+    const at = (x) => (P.shots.includes(x) ? "s:" : "j:") + x.id, use = (x, c) => page.onAtRef(at(x)).uses.find((u) => u.card === c.id), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`), open = (x) => !!sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x);
+    const words = () => $("#insp .fld.words"), quiet = Date.now() - lastKey > 1200;
+    const paste = (n, x, eg, key, needs, opens, say, talk) => {
+      const t = (x.text || "").trim(), given_ = t === eg.trim(), lacks = needs.find((c) => !use(x, c)), mute = talk && !page.quotes(x, page.onAtRef(at(x))).some((q) => q.speech), own = !!t && !given_ && !lacks && !mute;
+      if ((given_ && !lacks) || (own && read.includes(key))) return null;
+      if (!open(x)) return { n, in: ["tl"], id: "open" + key, act: spot(x), show: () => click(spot(x)), say: opens };
+      const s = { n, in: ["insp", "tl"], eg, copy: key, by: words };
+      if (own) return { ...s, id: key + "own", act: quiet ? nextOne : words, next: key, say };
+      if (t && quiet) return { ...s, id: key + "lacks" + (lacks ? lacks.id : ""), act: words, say: lacks ? [nameOf(lacks), " isn't in it yet. Type the name in the prompt, or paste this one:"] : ["Now give them something to say, in quotes after \"says\". Try this:"] };
+      return copied === key ? { ...s, id: key + "paste", act: words, say: ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] } : { ...s, id: key + "copy", act: () => $("#tutfx .copy"), say: [...say, " Press ", b("Copy"), "."] };
+    };
+    return { use, spot, open, words, paste };
+  }
   // One long take: shot, bridge, shot. The background is held by the place's exact framing, and the bridge is met where + shot
-  // puts it. The three prompts are the owner's to the letter, with their names in them
+  // puts it. The cards are given, and the shots, the three prompts and the bridge's length are theirs to do
   const secs = (f) => (f / 24).toFixed(1);
-  function long(P, read, sel, star, place, on) {
-    const N = cap(star.name), at = place.name, says = { he: "He says", they: "They say" }[star.pron] || "She says", [one, two] = P.shots, br = one && one.join, brAt = () => $(`#track .blk[data-ref="j:${br.id}"]`), plus = () => $("#add");
-    const words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea"), quiet = Date.now() - lastKey > 2500;
-    const spoken = (b_, ref) => page.quotes(b_, page.onAtRef(ref)).some((q) => q.speech);
+  function long(P, read, sel) {
+    if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
+    const F = TUTS.take.film.shots, [one, two] = P.shots, br = one && one.join, named = (n) => P.cards.find((c) => !c.of && c.name === n), who = named("zara"), place = named("beach"), plus = () => $("#add"), { spot, open, paste } = ways(P, read, sel);
+    if (!who || !place) return { n: 1, id: "broken", by: () => $("#tl"), say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
     if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
-      if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Click ", nameOf(place), "'s card to open it."] };
-      return { n: 3, in: ["insp"], id: "framing", act: used,
+      if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 1, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: [nameOf(who), " and the ", nameOf(place), " already have their cards. Click ", nameOf(place), "'s card to open it."] };
+      return { n: 1, in: ["insp"], id: "framing", act: used,
         say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That holds the background exactly as it's framed in your picture. Otherwise the picture is only a setting, each shot is seen from an angle of its own, and if the background shifts between them you risk a cut."] };
     }
-    const match = () => { const x = $("#insp .cutnote button"); return x && x.offsetParent ? x : null; };
-    if (match() && !one && !read.includes("shape")) return { n: 3, in: ["insp"], id: "shape", act: match, show: () => click(match), next: "shape",
-      say: ["Your picture and your film are different shapes, so part of the picture is cropped off. Press ", b(match().textContent), " to match them, or leave it cropped."] };
-    // words typed into a shot or the bridge, with something said in them: their own or the owner's
-    const write = (n, b_, ref, key, eg, say) => {
-      const talks = spoken(b_, ref), typed = !!(b_.text || "").trim(), done = Date.now() - lastKey > 1200;
-      if (read.includes(key) && talks) return null;
-      return { n, in: ["insp", "tl"], id: key + talks, by: words, eg, say: typed && !talks && quiet ? ["Now give them something to say, in quotes after \"says\". Try this:"] : say,
-        act: talks && done ? nextOne : words, next: talks ? key : null, show: talks || (typed && !quiet) ? null : () => type(box, eg) };
-    };
-    const shot = (n, s, key, eg, say) => {
-      const ref = "s:" + s.id, w = write(n, s, ref, key, eg, say);
-      if (w) return sel.type === "shot" && sel.ids[0] === ref ? w : { n, in: ["tl"], id: "open:" + s.id, say: ["Click the shot to open it."], act: block(s), show: () => click(block(s)) };
-      const off = [star, place].find((c) => !on(s, c.kind));
-      return off ? { n, in: ["bin", "tl"], id: key + "off" + off.id, act: card(off), goal: block(s), show: () => pull(card(off), block(s)), say: [nameOf(off), " isn't in this shot yet. Drag the card onto it, or type the name in the prompt."] } : null;
-    };
-    if (!one) return { n: 4, in: ["tl"], id: "shot", act: plus, show: () => click(plus), say: ["Now your first shot. Press ", b("+ shot"), "."] };
-    const a = shot(4, one, "one", ONE(N, at, says),
-      ["This is where the take starts. Wherever they are when this shot ends is where the next part picks them up. Try this:"]);
+    if (!one) return { n: 2, in: ["tl"], id: "shot", act: plus, show: () => click(plus), say: ["Now your first shot. Press ", b("+ shot"), "."] };
+    const a = paste(2, one, F[0].text, "one", [who, place], ["Click shot 1 to open it."], ["This is where the take starts. Wherever they are when this shot ends is where the next part picks them up."], true);
     if (a) return a;
-    if (!two) return { n: 5, in: ["tl"], id: "second", act: plus, show: () => click(plus), say: ["Press ", b("+ shot"), " again. The same cards come along, and a grey block appears between your two shots. We'll do that one last."] };
-    const z = shot(5, two, "two", TWO(N, at),
-      ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts. Try this:"]);
+    if (!two) return { n: 3, in: ["tl"], id: "second", act: plus, show: () => click(plus), say: ["Press ", b("+ shot"), " again. The same cards come along, and a grey block appears between your two shots. We'll do that one last."] };
+    const z = paste(3, two, F[1].text, "two", [who, place], ["Click shot 2 to open it."], ["Each shot is made on its own and knows nothing about the others, so always say where they are when it starts."], true);
     if (z) return z;
-    const open = sel.type === "join" && sel.ids[0] === "j:" + br.id;
     if (br.kind !== "flow") {
-      const back = () => (open ? [...document.querySelectorAll("#insp .jseg button")].find((x) => x.textContent === "Bridge") : brAt());
-      return { n: 6, in: ["insp", "tl"], id: "uncut" + open, act: back, show: () => click(back), say: open ? ["This is a cut now. Press ", b("Bridge"), "."] : ["There's a cut between your shots now. Click it."] };
+      const back = () => (open(br) ? [...document.querySelectorAll("#insp .jseg button")].find((x) => x.textContent === "Bridge") : spot(br)());
+      return { n: 4, in: ["insp", "tl"], id: "uncut" + open(br), act: back, show: () => click(back), say: open(br) ? ["This is a cut now. Press ", b("Bridge"), "."] : ["There's a cut between your shots now. Click it."] };
     }
-    if (!(read.includes("bridge") && spoken(br, "j:" + br.id) && read.includes("across")) && !open) return { n: 6, in: ["insp", "tl"], id: "openbridge", act: brAt, show: () => click(brAt), say: ["The grey block between your shots is a ", b("bridge"), ". Click it."] };
-    if (!read.includes("bridge")) return { n: 6, in: ["insp", "tl"], id: "bridge", look: brAt, next: "bridge",
-      say: ["A bridge is a piece of film of its own, made after both shots. The end of shot 1 and the start of shot 2 are forced into its two ends, so all that's left to draw is the movement from one to the other. It fills itself in."] };
-    const sides = /\bright\b/i.test(one.text) && /\bleft\b/i.test(two.text);
-    const x = write(6, br, "j:" + br.id, "across", ACROSS(N, at),
-      [sides ? "Say what happens on the way. Shot 1 ends with them on the right and shot 2 starts with them on the left, so you don't have to describe the walk between: there's only one way to get there. Try this:" : "Say what happens on the way from the end of shot 1 to the start of shot 2. Try this:"]);
+    if (!read.includes("bridge")) return !open(br) ? { n: 4, in: ["insp", "tl"], id: "openbridge", act: spot(br), show: () => click(spot(br)), say: ["The grey block between your shots is a ", b("bridge"), ". Click it."] }
+      : { n: 4, in: ["insp", "tl"], id: "bridge", look: spot(br), next: "bridge",
+        say: ["A bridge is a piece of film of its own, made after both shots. The end of shot 1 and the start of shot 2 are forced into its two ends, so all that's left to draw is the movement from one to the other. It fills itself in."] };
+    const x = paste(4, br, F[0].join.text, "across", [who, place], ["Click the bridge to open it."], ["Say what happens on the way from the end of shot 1 to the start of shot 2."], true);
     if (x) return x;
-    const all = one.len + br.len + two.len, edge = () => { const n = brAt(); return n && n.querySelector(".edge"); };
-    if (all <= 362) return { n: 6, in: ["tl"], id: "longer", act: edge, by: brAt, show: () => stretch(edge, brAt, (131 - br.len) / 24 * (P.zoom || 40)), live: () => `The take is ${secs(page.P().shots.slice(0, 2).reduce((f, s, k) => f + s.len + (k ? 0 : s.join.len), 0))} seconds so far.`,
+    const all = one.len + br.len + two.len, edge = () => { const n = spot(br)(); return n && n.querySelector(".edge"); };
+    if (all <= 362) return { n: 4, in: ["tl"], id: "longer", act: edge, by: spot(br), show: () => stretch(edge, spot(br), (131 - br.len) / 24 * (P.zoom || 40)), live: () => `The take is ${secs(page.P().shots.slice(0, 2).reduce((f, s, k) => f + s.len + (k ? 0 : s.join.len), 0))} seconds so far.`,
       say: ["A bridge needs time for what happens in it, or it gets rushed. Drag its right edge out to about 5.5 seconds. That also takes you past 15 seconds, the longest a single shot can be."] };
     const refs = ["s:" + one.id, "j:" + br.id, "s:" + two.id], go_ = () => $("#bAll"), bad = tried && $("#status").classList.contains("bad");
-    if (page.busy()) return { n: 7, id: "busy", bar: true, say: ["Your take is rendering: both shots first, then the bridge between them."], live: () => $("#status").textContent };
-    if (refs.some((r) => page.stateOf(r) !== "ok")) return { n: 7, id: "render" + bad, bar: true, act: go_, show: () => click(go_), live: bad ? () => $("#status").textContent : null,
+    if (page.busy()) return { n: 5, id: "busy", bar: true, say: ["Your take is rendering: both shots first, then the bridge between them."], live: () => $("#status").textContent };
+    if (refs.some((r) => page.stateOf(r) !== "ok")) return { n: 5, id: "render" + bad, bar: true, act: go_, show: () => click(go_), live: bad ? () => $("#status").textContent : null,
       say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render"), " to try again."] : ["That's everything. Press ", b("Render"), " to make it. Both shots are made first, then the bridge from the finished ends of them."] };
-    if (!played) return { n: 7, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's one take, ${secs(all)} seconds long, with no cut in it. Press play to watch it.`] };
-    return { n: 7, id: "seen", bar: true, done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it. The more they differ, the more the bridge's prompt has to say about how to get from one to the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
+    if (!played) return { n: 5, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's one take, ${secs(all)} seconds long, with no cut in it. Press play to watch it.`] };
+    return { n: 5, id: "seen", bar: true, done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it. The more they differ, the more the bridge's prompt has to say about how to get from one to the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
   }
   // Continuous motion: one prompt repeated with small changes, the place held in one framing, and a keystone under all of it. The
   // film is given; the keystone, the framing, and the prompt pasted twice and changed once are theirs to do
@@ -391,23 +391,12 @@ window.H3Tutorial = (page) => {
   function crossing(P, read, sel) {
     if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
     const F = TUTS.move.film.shots, [one, two] = P.shots, br = one && one.join, named = (n) => P.cards.find((c) => !c.of && c.name === n), who = named("zara"), from = named("office"), to = named("magicforest");
-    const at = (x) => (x === br ? "j:" + br.id : "s:" + x.id), use = (x, c) => page.onAtRef(at(x)).uses.find((u) => u.card === c.id), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`), open = (x) => !!sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x);
+    const { use, spot, open, words, paste } = ways(P, read, sel);
     if (!one || !who || !from || !to || !use(one, from)) return { n: 1, id: "broken", by: () => $("#tl"), say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
     if (!read.includes("start")) return { n: 1, in: ["tl"], id: "start", look: spot(one), next: "start", say: ["Shot 1 starts Zara off in the ", nameOf(from), ". We're going to get her into ", nameOf(to), "."] };
     if (!two) return { n: 2, in: ["tl"], id: "empty", act: () => $("#addbare"),
       say: ["She's going somewhere new. ", b("+ shot"), " would bring the ", nameOf(from), " along, so press ", b("+ empty"), ", which starts with no cards."] };
     if (use(two, from) && !new RegExp(`\\b${from.name}\\b`, "i").test(two.text || "")) return { n: 2, id: "came", letGo: true, by: spot(two), say: ["The ", nameOf(from), " came along, so this shot would be in two places at once. Press ", b("Ctrl+Z"), " until the shot is gone, then press ", b("+ empty"), "."] };
-    // a prompt copied from here and pasted; words of their own do as well, once they put on what the step is there for
-    const words = () => $("#insp .fld.words"), next = nextOne, quiet = Date.now() - lastKey > 1200;
-    const paste = (n, x, eg, key, needs, opens, say) => {
-      const t = (x.text || "").trim(), given_ = t === eg.trim(), lacks = needs.find((c) => !use(x, c)), own = !!t && !given_ && !lacks;
-      if ((given_ && !lacks) || (own && read.includes(key))) return null;
-      if (!open(x)) return { n, in: ["tl"], id: "open" + key, act: spot(x), show: () => click(spot(x)), say: opens };
-      const s = { n, in: ["insp", "tl"], eg, copy: key, by: words };
-      if (own) return { ...s, id: key + "own", act: quiet ? next : words, next: key, say };
-      if (t && quiet) return { ...s, id: key + "lacks" + lacks.id, act: words, say: [nameOf(lacks), " isn't in it yet. Type the name in the prompt, or paste this one:"] };
-      return copied === key ? { ...s, id: key + "paste", act: words, say: ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] } : { ...s, id: key + "copy", act: () => $("#tutfx .copy"), say: [...say, " Press ", b("Copy"), "."] };
-    };
     const p = paste(3, two, F[1].text, "there", [who, to], ["Click shot 2 to open it."], ["This is shot 2's prompt. Naming ", nameOf(to), " in it is what sets the shot there."]);
     if (p) return p;
     // a cut, and back to a bridge: each is pressed in the panel and happens on the timeline, so what is said about it is said there, with nothing dimmed

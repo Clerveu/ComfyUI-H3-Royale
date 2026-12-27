@@ -3232,7 +3232,8 @@
   const joinsAs = () => (tutorial && tutorial.on() ? "flow" : pref["sb.join"]);   // Settings: how new shots join
   function addShot(bare) {
     edit(() => {
-      const last = P.shots[P.shots.length - 1], sh = Object.assign(newShot(), tutorial && tutorial.on() ? tutorial.nextShot() : null);
+      const last = P.shots[P.shots.length - 1], sh = newShot();
+      if (tutorial && tutorial.on()) tutorial.nextShot(sh);
       const picked = sel.type === "shot" ? P.shots.filter((s) => sel.ids.includes(sref(s))) : [], src = bare ? null : picked[picked.length - 1] || last;
       if (src) sh.len = rawOn(src);
       if (src && isKeyId(src.keystone)) sh.keystone = src.keystone;
