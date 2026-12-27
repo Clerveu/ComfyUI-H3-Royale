@@ -39,8 +39,8 @@ window.H3Tutorial = (page) => {
           { len: 124, seed: 479378563, text: "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She stops churning, then she looks up at the camera with a blank look on her face and says \"I did not extrapolate.\" She starts to pump the handle up and down." }],
         done: [["Shot 2", "a new line"], ["The bridge after it", "a slow pace and a new line"], ["Shot 3", "she stops churning, and a new line"]] },
       begin: (P) => { P.settings.keystone = false; delete P.cards.find((c) => c.kind === "place").framing; P.shots[0].join.text = P.shots[1].text = ""; } },
-    move: { offer: "Go from one place to another", what: "With a cut, or by walking there", title: "Location change", steps: 7,
-      learn: ["How to start a shot somewhere new", "When a cut is enough, and when to use a bridge", "How to prompt the way from one place to the other"],
+    move: { offer: "Go from one place to another", what: "With a cut, or by walking there", title: "Location change", steps: 8,
+      learn: ["How to start a shot somewhere new", "What a cut does, and what a bridge does", "How to plan and prompt a bridge between two places"],
       // the owner's own film (12-27), to the letter but for her name. under: what a card's bar runs from and to, where that isn't all of it. The
       // forest's card can't be called forest: the bridge says it in plain words too, before its picture is to be seen. own: shot 2 is the one the person adds
       film: { cards: [{ kind: "person", name: "zara", is: "a clown woman in a sweater, glasses, and brown skirt", keep: "her appearance and clothing", pron: "she", pic: "zaraoffice" },
@@ -193,8 +193,9 @@ window.H3Tutorial = (page) => {
   // ---- where they are: the line, what it points at (functions, as everything on the page is drawn again and again), and how it is shown
   //   act: to press, type in or drag, and the only thing that ever flashes; also: another that does as well; goal: where to
   //   look: something to read about, with nothing to do to it: it keeps still. With call, a big arrow saying that, for a thought short enough to take in at a
-  //   glance, and nothing more to press there; with note, the line itself is beside it (and rows under it) with Got it, and the rest of the page is dimmed;
+  //   glance, and nothing more to press there; with note, the line itself is beside it (and rows under it) with Got it;
   //   act with note: something to do that has a reason to be read first. The words are beside it, then: what to do comes last, and it doesn't flash
+  //   dim: the rest of the page is dark. Never after a step that did something to the page: what they did has to be seen to happen (the owner, 12-27)
   //   in: the panels it needs; eg: a prompt to copy, on a line of its own; copy: with a button that copies it (the owner, 12-27: from the fourth one on, wherever a prompt goes in);
   //   seen: kept as read as soon as it is shown; letGo: the cursor is out of the box, so Ctrl+Z is the page's; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
@@ -284,7 +285,7 @@ window.H3Tutorial = (page) => {
     if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Click ", nameOf(place), "'s card to open it."] };
-      return { n: 3, in: ["insp"], id: "framing", act: used, note: true,
+      return { n: 3, in: ["insp"], id: "framing", act: used, note: true, dim: true,
         say: ["Set ", b("Used as"), " to ", b("that exact framing"), ". That holds the background exactly as it's framed in your picture. Otherwise the picture is only a setting, each shot is seen from an angle of its own, and if the background shifts between them you risk a cut."] };
     }
     const match = () => { const x = $("#insp .cutnote button"); return x && x.offsetParent ? x : null; };
@@ -317,7 +318,7 @@ window.H3Tutorial = (page) => {
       return { n: 6, in: ["insp", "tl"], id: "uncut" + open, act: back, show: () => click(back), say: open ? ["This is a cut now. Press ", b("Bridge"), "."] : ["There's a cut between your shots now. Click it."] };
     }
     if (!(read.includes("bridge") && spoken(br, "j:" + br.id) && read.includes("across")) && !open) return { n: 6, in: ["insp", "tl"], id: "openbridge", act: brAt, show: () => click(brAt), say: ["The grey block between your shots is a ", b("bridge"), ". Click it."] };
-    if (!read.includes("bridge")) return { n: 6, in: ["insp", "tl"], id: "bridge", look: brAt, note: true, next: "bridge",
+    if (!read.includes("bridge")) return { n: 6, in: ["insp", "tl"], id: "bridge", look: brAt, note: true, dim: true, next: "bridge",
       say: ["A bridge is a piece of film of its own, made after both shots. The end of shot 1 and the start of shot 2 are forced into its two ends, so all that's left to draw is the movement from one to the other. It fills itself in."] };
     const sides = /\bright\b/i.test(one.text) && /\bleft\b/i.test(two.text);
     const x = write(6, br, "j:" + br.id, "across", ACROSS(N, at),
@@ -341,7 +342,7 @@ window.H3Tutorial = (page) => {
     if (!star || !place || !three || br.kind !== "flow" || two.join.kind !== "flow") return { n: 1, id: "broken", say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
     const film = () => $("#toFilm"), words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea");
     const panel = (n) => ({ n, in: ["insp"], id: "tofilm" + n, act: film, show: () => click(film), say: ["Press ", b("Whole film"), " to see what every shot shares."] });
-    if (!read.includes("film")) return sel.type ? panel(1) : { n: 1, in: ["insp"], id: "film", look: () => $("#insp .fld.about"), note: true, next: "film",
+    if (!read.includes("film")) return sel.type ? panel(1) : { n: 1, in: ["insp"], id: "film", look: () => $("#insp .fld.about"), note: true, dim: true, next: "film",
       say: ["This goes to every shot and every bridge. Put what never changes in here, once: who's in it, where they are and what they're doing."] };
     const tick_ = () => [...document.querySelectorAll("#insp label")].find((x) => /^Keystone/.test(x.textContent.trim()));
     if (!P.settings.keystone && !P.shots.slice(1).every(page.keyed)) return sel.type ? panel(2) : { n: 2, in: ["insp", "tl"], id: "keystone", act: tick_, show: () => click(tick_),
@@ -351,7 +352,7 @@ window.H3Tutorial = (page) => {
     if (place.framing !== "frame" && !P.uses.some((u) => u.card === place.id && u.framing === "frame")) {
       const used = () => { const x = [...document.querySelectorAll("#insp select")].find((s) => s.querySelector("option[value=frame]")); return x && x.closest(".pr"); };
       if (sel.type !== "card" || sel.ids[0] !== place.id) return { n: 3, in: ["bin"], id: "openplace", act: card(place), show: () => click(card(place)), say: ["Now the place. Click ", nameOf(place), "'s card to open it."] };
-      return { n: 3, in: ["insp"], id: "framing", act: used, note: true,
+      return { n: 3, in: ["insp"], id: "framing", act: used, note: true, dim: true,
         say: [key, " already gives every shot the same view as shot 1. ", b("Used as"), " decides what that view is:"],
         rows: [["That exact framing", "The view in your picture."], ["Somewhere to stage shots in", "The place, but not the picture's camera angle. Say your picture shows a room from above, and you want a close-up at its desk."]],
         then: ["Set it to ", b("that exact framing"), "."] };
@@ -374,7 +375,7 @@ window.H3Tutorial = (page) => {
     if (!ok || !read.includes("across")) return !open(br) ? { n: 6, in: ["tl"], id: "openedit", act: spot(br), show: () => click(spot(br)), say: ["Now they all say the same thing, so it's time for a small change. Click the bridge again."] }
       : { n: 6, in: ["insp", "tl"], id: "across" + ok, eg: changed(F[0].text, F[0].join.text), act: ok && quiet ? next : words, next: ok ? "across" : null, after: () => { if (is(two, one)) page.edit(() => { two.text = F[1].text; }); },
         say: !talks(br) && quiet ? ["Give them something to say, in quotes after \"says\". Try this:"] : ["Leave the rest alone and change only the parts that are lit up here:"] };
-    if (!read.includes("rest")) return { n: 6, in: ["tl"], id: "rest", look: () => around(spot(two)(), spot(three)()), note: true, next: "rest", rows: TUTS.motion.film.done,
+    if (!read.includes("rest")) return { n: 6, in: ["tl"], id: "rest", look: () => around(spot(two)(), spot(three)()), note: true, dim: true, next: "rest", rows: TUTS.motion.film.done,
       say: ["I did the rest for you, including the other one you pasted. It's the same prompt every time, with one or two things changed:"] };
     return finish(P, 7, [b("Render")], { busy: "Your film is rendering. Shot 1 is made first, because the others start from it.", end: (s) => `That's ${s} seconds of churning butter. Press play to watch it.`,
       seen: ["To keep it going, press ", b("+ shot"), " and paste again. It works the same for dancing, driving or a whole music video. Leave ", b("Keystone"), " off when people should be somewhere else in each shot, because it holds them where shot 1 had them."] });
@@ -386,9 +387,10 @@ window.H3Tutorial = (page) => {
     const F = TUTS.move.film.shots, [one, two] = P.shots, br = one && one.join, named = (n) => P.cards.find((c) => !c.of && c.name === n), who = named("zara"), from = named("office"), to = named("magicforest");
     const at = (x) => (x === br ? "j:" + br.id : "s:" + x.id), use = (x, c) => page.onAtRef(at(x)).uses.find((u) => u.card === c.id), spot = (x) => () => $(`#track .blk[data-ref="${at(x)}"]`), open = (x) => !!sel.ids && sel.ids.length === 1 && sel.ids[0] === at(x);
     if (!one || !who || !from || !to || !use(one, from)) return { n: 1, id: "broken", say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
-    if (!two) return { n: 1, in: ["tl"], id: "empty", act: () => $("#addbare"), note: true,
-      say: ["Shot 1 is in the ", nameOf(from), ", and now she's going somewhere new. ", b("+ shot"), " would bring the ", nameOf(from), " along. ", b("+ empty"), " starts with no cards on it."], then: ["Press ", b("+ empty"), "."] };
-    if (use(two, from) && !new RegExp(`\\b${from.name}\\b`, "i").test(two.text || "")) return { n: 1, id: "came", letGo: true, say: ["The ", nameOf(from), " came along, so this shot would be in two places at once. Press ", b("Ctrl+Z"), " until the shot is gone, then press ", b("+ empty"), "."] };
+    if (!read.includes("start")) return { n: 1, in: ["tl"], id: "start", look: spot(one), note: true, next: "start", say: ["Shot 1 starts Zara off in the ", nameOf(from), ". We're going to get her into ", nameOf(to), "."] };
+    if (!two) return { n: 2, in: ["tl"], id: "empty", act: () => $("#addbare"), note: true,
+      say: ["She's going somewhere new. ", b("+ shot"), " would bring the ", nameOf(from), " along, so press ", b("+ empty"), ", which starts with no cards."] };
+    if (use(two, from) && !new RegExp(`\\b${from.name}\\b`, "i").test(two.text || "")) return { n: 2, id: "came", letGo: true, say: ["The ", nameOf(from), " came along, so this shot would be in two places at once. Press ", b("Ctrl+Z"), " until the shot is gone, then press ", b("+ empty"), "."] };
     // a prompt copied from here and pasted; words of their own do as well, once they put on what the step is there for
     const words = () => $("#insp .fld.words"), next = () => $("#tut .next"), quiet = Date.now() - lastKey > 1200;
     const paste = (n, x, eg, key, needs, opens, say) => {
@@ -400,25 +402,28 @@ window.H3Tutorial = (page) => {
       if (t && quiet) return { ...s, id: key + "lacks" + lacks.id, act: words, say: [nameOf(lacks), " isn't in it yet. Type the name in the prompt, or paste this one:"] };
       return copied === key ? { ...s, id: key + "paste", act: words, say: ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] } : { ...s, id: key + "copy", act: () => $("#tut .copy"), say: [...say, " Press ", b("Copy"), "."] };
     };
-    const p = paste(2, two, F[1].text, "there", [who, to], ["Click shot 2 to open it."], ["This is shot 2's prompt. Naming ", nameOf(to), " in it is what sets the shot there."]);
+    const p = paste(3, two, F[1].text, "there", [who, to], ["Click shot 2 to open it."], ["This is shot 2's prompt. Naming ", nameOf(to), " in it is what sets the shot there."]);
     if (p) return p;
+    // a cut, and back to a bridge: each is pressed in the panel and happens on the timeline, so what is said about it is said there, with nothing dimmed
     const pick = (t) => () => [...document.querySelectorAll("#insp .jseg button")].find((x) => x.textContent === t);
-    if (br.kind === "cut") return open(br) ? { n: 3, in: ["insp", "tl"], id: "cut", seen: "cut", act: pick("Bridge"), note: true,
-      say: ["Now it's a ", b("cut"), ". It goes straight to ", nameOf(to), ", and often that's all you need."], then: ["This time we want to see her get there, so press ", b("Bridge"), "."] }
-      : { n: 3, in: ["tl"], id: "opencut", act: spot(br), show: () => click(spot(br)), say: ["There's a cut between your shots now. Click it."] };
-    if (!read.includes("cut")) return open(br) ? { n: 3, in: ["insp", "tl"], id: "bridge", act: pick("Cut"), show: () => click(pick("Cut")), say: ["This is a ", b("bridge"), ", a piece of film that runs from one shot into the next. The other way to get there is a cut. Press ", b("Cut"), "."] }
-      : { n: 3, in: ["tl"], id: "openjoin", act: spot(br), show: () => click(spot(br)), say: ["Now for how she gets there. Click the grey block between your shots."] };
-    const q = paste(4, br, F[0].join.text, "across", [who, from, to], ["Click the bridge to open it."], ["This is the bridge's prompt. It names both places, so the bridge knows where she's leaving and where she's going."]);
+    if (br.kind === "cut") return !read.includes("cut") ? { n: 4, in: ["tl"], id: "cut", seen: "wascut", look: spot(br), note: true, next: "cut", say: ["That's a ", b("cut"), ". Shot 2 starts the moment shot 1 ends, and often that's all you need."] }
+      : open(br) ? { n: 4, in: ["insp", "tl"], id: "uncut", act: pick("Bridge"), note: true, say: ["This time we want to see her get there. Press ", b("Bridge"), " and watch the timeline."] }
+      : { n: 4, in: ["tl"], id: "opencut", act: spot(br), show: () => click(spot(br)), say: ["There's a cut between your shots now. Click it."] };
+    if (!read.includes("wascut")) return open(br) ? { n: 4, in: ["insp", "tl"], id: "bridge", act: pick("Cut"), note: true, say: ["The grey block is a ", b("bridge"), ", a piece of film that gets from one shot into the next. The other way to get there is a cut. Press ", b("Cut"), " and watch the timeline."] }
+      : { n: 4, in: ["tl"], id: "openjoin", act: spot(br), show: () => click(spot(br)), say: ["Now for how she gets there. Click the grey block between your shots."] };
+    const as = (x, k) => (x.text || "").trim() === k.trim();   // the owner's words, or theirs
+    if (!read.includes("ends")) return { n: 4, in: ["tl"], id: "ends", look: spot(br), note: true, next: "ends",
+      say: ["The bridge's first frame is the last frame of shot 1, and its last frame is forced to be the first frame of shot 2. So start shot 2 wherever you want the bridge to get pulled to.", ...(as(two, F[1].text) ? [" Ours starts in ", nameOf(to), ", in front of a closed door."] : [])] };
+    const q = paste(5, br, F[0].join.text, "across", [who, from, to], ["Click the bridge to open it."], ["This is the bridge's prompt. It names both places, because it has to get her from one to the other."]);
     if (q) return q;
     const bar = (c) => $(`#lanes .bar[data-use="${use(br, c).id}"]`);
-    if (!read.includes("overlap")) return { n: 5, in: ["tl"], id: "overlap", look: () => around(bar(from), bar(to)), note: true, next: "overlap",
+    if (!read.includes("overlap")) return { n: 6, in: ["tl"], id: "overlap", look: () => around(bar(from), bar(to)), note: true, dim: true, next: "overlap",
       say: ["Look at how the two places overlap. The bridge has both of them while she crosses, and each shot has only its own."] };
-    if (!read.includes("way")) return !open(br) ? { n: 6, in: ["tl"], id: "openway", act: spot(br), show: () => click(spot(br)), say: ["Click the bridge again, to see how its prompt gets her there."] }
-      : { n: 6, in: ["insp"], id: "way", look: words, note: true, next: "way", say: ["Nothing is holding the background still this time, so the prompt says how to get from one place to the other. Without that, you risk a cut."],
-        rows: (br.text || "").trim() === F[0].join.text.trim() ? [["How she moves", "She opens the door, steps through, turns around and closes it."], ["How the camera moves", "It follows behind her, then swings around as she turns."],
-          ["Where it ends", "The door is closed and she's looking at the camera, just like shot 2 starts."]]
-          : [["How she moves", "All the way from where shot 1 ends."], ["How the camera moves", "What it follows, and where it turns."], ["Where it ends", "Just like shot 2 starts."]] };
-    return finish(P, 7, [b("Render")], { busy: "Your film is rendering: both shots first, then the bridge between them.", end: (s) => `That's ${s} seconds, from the office to the forest. Press play to watch it.`,
+    if (!read.includes("way")) return !open(br) ? { n: 7, in: ["tl"], id: "openway", act: spot(br), show: () => click(spot(br)), say: ["Click the bridge again, to see how its prompt gets her there."] }
+      : { n: 7, in: ["insp"], id: "way", look: words, note: true, dim: true, next: "way", say: ["The prompt has to get her from the ", nameOf(from), " to ", nameOf(to), " in a way that makes sense, with enough time to do it. Otherwise you risk a cut."],
+        rows: as(br, F[0].join.text) ? [["How she moves", "She opens the door, steps through, turns around and closes it."], ["How the camera moves", "It follows behind her, then swings around as she turns."], ["Where it ends", "The door's closed, so the office is out of sight by the time shot 2 starts."]]
+          : [["How she moves", "All the way from where shot 1 ends."], ["How the camera moves", "What it follows, and where it turns."], ["Where it ends", "Clear of the office by the time shot 2 starts."]] };
+    return finish(P, 8, [b("Render")], { busy: "Your film is rendering: both shots first, then the bridge between them.", end: (s) => `That's ${s} seconds, from the office to the forest. Press play to watch it.`,
       seen: ["To stay in the forest, press ", b("+ shot"), " and it comes along."] });
   }
   // several things looked at as one
@@ -523,7 +528,7 @@ window.H3Tutorial = (page) => {
       g.classList.toggle("on", inHand);
       if (!hid) { const m = k === "goal" && r.width < 400 && r.height > 300 ? -5 : 4, up = n.matches(".fld") ? 8 : 0; Object.assign(g.style, { left: r.left - m + "px", top: r.top - m - up + "px", width: r.width + 2 * m + "px", height: r.height + 2 * m + up + "px" }); }
       if (k !== (s.look ? "look" : "act")) continue;
-      g.classList.toggle("still", !!s.note);
+      g.classList.toggle("still", !!s.dim);
       const note = fx.querySelector(".note"); if (note) { note.style.display = over || veil || far ? "none" : ""; beside(note, r); }
       const c = fx.querySelector(".call"); if (!c) continue;
       c.style.display = hid ? "none" : "";
@@ -532,8 +537,8 @@ window.H3Tutorial = (page) => {
   }
   // the line beside what it is about: on its left where that is on the right of the page, else over it
   function beside(n, r) {
-    const w = n.offsetWidth, h = n.offsetHeight, keepIn = (v, a, z) => Math.max(a, Math.min(z, v)), left = !!r && r.left > innerWidth / 2 && r.left - w - 34 > 8;
-    const x = !r ? (innerWidth - w) / 2 : left ? r.left - w - 28 : keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), y = !r ? (innerHeight - h) / 2 : left ? keepIn(r.top - 4, 146, innerHeight - h - 12) : Math.max(146, r.top - h - 28);
+    const w = n.offsetWidth, h = n.offsetHeight, keepIn = (v, a, z) => Math.max(a, Math.min(z, v)), left = !!r && r.left > innerWidth / 2 && r.left - w - 34 > 8, edge = left ? Math.min(r.left, $("#insp").getBoundingClientRect().left + 12) : 0;   // edge: never over the rest of the panel it is in
+    const x = !r ? (innerWidth - w) / 2 : left ? edge - w - 28 : keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), y = !r ? (innerHeight - h) / 2 : left ? keepIn(r.top - 4, 146, innerHeight - h - 12) : Math.max(146, r.top - h - 28);
     n.dataset.side = !r ? "" : left ? "left" : "over"; Object.assign(n.style, { left: x + "px", top: y + "px" });
     if (r) n.style.setProperty("--at", (left ? keepIn(r.top + Math.min(r.height / 2, 40) - y, 18, h - 18) : keepIn(r.left + r.width / 2 - x, 24, w - 24)) + "px");
   }
