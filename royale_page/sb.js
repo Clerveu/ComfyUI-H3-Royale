@@ -1695,8 +1695,8 @@
   }
   // ---- making a card: a window with what it needs, name first. The card is nowhere until the button at its end is pressed:
   // Add to film, or Save to library. A click outside the window does nothing, so what was typed is never lost to one.
-  // Everything that changes how it is sent or used is in it (the owner, 12-26: no second place to go and set it). What is set by eye
-  // or by a render (a look's colours, a place drawn by H3) is on the card's panel, open once it is made
+  // Everything that changes how it is sent or used is in it (the owner, 12-26: no second place to go and set it). What
+  // takes a render (a place drawn by H3) is on the card's panel, open once it is made
   const NAME_EG = { person: "nell", place: "kitchen", thing: "guitar", look: "noir", camera: "handheld", summary: "keynote", soundscape: "harbour", music: "piano", sound: "interview", video: "dance", picture: "palette", lora: "grain" };
   function makeCard(kind, o = {}) {   // o.of: a variant of that card; o.lib: for the library; o.pics, o.name: what it starts with
     const c = { id: uid(), kind, name: o.name || "", pics: o.pics || [], is: "", keep: "", of: o.of || null, voice: null, voiceNote: "", ...(kind === "lora" ? { file: "", strength: 1, follows: null } : {}) };
@@ -1716,12 +1716,12 @@
     const pics = of("pics"), look = c.kind === "person" ? "they look" : "it looks";
     const go = el("button", { class: "go", onclick: madeCard }); m.go = () => { go.disabled = m.busy > 0; go.textContent = m.busy > 0 ? "Adding the file…" : inLib ? "Save to library" : "Add to film"; }; m.go();
     m.drawing = true;
-    const win = el("div", { class: "making" },
+    const win = el("div", { class: "making" + (c.kind === "look" ? " look" : "") },
       dlgHead((parent ? `New variant of ${parent.name}` : `New ${c.kind === "lora" ? "LoRA" : KIND1[c.kind].toLowerCase()}`) + (inLib ? " for the library" : ""), dropMaking),
       el("div", { class: "does", text: parent ? `Changes how ${parent.name} looks, on the shots you choose.` : H3Cards.DOES[c.kind].does }),
       fld("Name", nm, { cls: "cf" }), el("div", { class: "note", text: parent ? "Give this variant a name, in one word." : `Give ${it} a name, in one word.` + (isSubject(c) ? ` Typing it in a shot's prompt adds ${it} to the shot.` : "") }),
       pics.length && isSubject(c) ? part("Pictures", [parent ? null : el("div", { class: "note", text: `Provide a photo or a drawing, so ${look} the same in every shot.` }), ...pics]) : null, ...(isSubject(c) ? [] : pics),
-      ...of("file", "is", "pron", "they", "keep", "used", "start", "voice"));
+      ...of("file", "is", "colour", "pron", "they", "keep", "used", "start", "voice"));
     advFold(win, "make:" + c.kind);
     win.append(dlgFoot(null, el("button", { text: "Cancel", onclick: dropMaking }), go)); dialog(win);
     m.drawing = false; dlgBack = null;
@@ -4054,13 +4054,14 @@
                                summary: ["Summary", "Say what this stretch of the film is, in a sentence: A product keynote.", "It goes in H3's summary."],
                                soundscape: ["Soundscape", "Describe what it sounds like, sounds only: gulls, wind, water against the posts", "Sounds only: no voices, no speech."],
                                music: ["Music", "Describe the music laid over the scene: slow solo piano, sparse", "A shot with no music on it is told there is none."] }[c.kind];
-      put("is", cf(cap, textBox("is", ph), { tip }));
+      const box = cf(cap, textBox("is", ph), { tip });
+      put("is", c.kind === "look" ? part("In the prompt", [making ? el("div", { class: "note", text: H3Cards.choice("look", "prompt") }) : null, box]) : box);
       if (c.kind === "camera") {
         const add = el("select", { class: "mvpick" }, el("option", { value: "", text: "Put in a ready-made move…" }), ...MOVES.map(([n, t]) => el("option", { value: t, text: n })));
         add.onchange = () => edit(() => { c.move = ((c.move || "").trim() + " " + add.value).trim(); });
         put("is", cf("Framing and movement", textBox("move", "The camera pushes in at slow speed toward zara."), { tip: "It opens the shot's words." }), add);
       }
-      if (c.kind === "look" && !making) put("colour", colourPanel(c));
+      if (c.kind === "look") put("colour", colourPanel(c, !!making, making || inLib));
     } else if (isFile(c)) {
       const snd = c.kind === "sound", pk = () => pickFiles(c, c.kind), cm = () => fromComfy(kindOf(c.kind), false, (got) => applyFiles(c, c.kind, got));
       const md = !inLib && modFits(c) ? () => fromMods(snd ? "voice" : "video", (m) => (snd ? setVoice : setLook)(c, m)) : null, key = snd ? "vmod" : "mod";
@@ -4540,17 +4541,39 @@
     addRow();
   }
   // a LoRA card: its file, strength, how much reaches each side or which blocks, and where it is on
-  function colourPanel(c) {   // done to the frames of every block its bars are on, after rendering; never sent to H3
+  // what a look not in the film is tried on (being made, or the library's: the viewer can't show it): the clip under the marker as rendered,
+  // else a place or someone of the film, else a picture of ours
+  let tryOn = null, lookDraw = null;   // { id: the look's, src: a canvas of it }; draws it again as it is now
+  const lookId = (c) => P.id + ":" + c.id;
+  function onCanvas(src, w, h, W = 480) { const c = el("canvas", { width: W, height: Math.max(2, Math.round(W * h / w)) }); c.getContext("2d").drawImage(src, 0, 0, c.width, c.height); return c; }
+  const loaded = (url) => new Promise((ok) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = url; });
+  async function lookSrc(c) {
+    const v = player.clipNow(); if (v) return onCanvas(v, v.videoWidth, v.videoHeight);
+    const x = ["place", "person"].map((k) => P.cards.find((y) => y.kind === k && (y.pics || []).length)).find(Boolean);
+    const i = (x && await loaded(picURL(x.pics[0], 640))) || await loaded("/h3royale/page/tutorial_barn.jpg");
+    return i ? onCanvas(i, i.naturalWidth, i.naturalHeight) : null;
+  }
+  function drawLook(out, src, c) { if (!player.look(out, src, tintOf(c))) lutData(c.lut.file).then(() => { if (out.isConnected) player.look(out, src, tintOf(c)); }, () => {}); }
+  async function graded(out, url, c) { const i = await loaded(url); if (i) drawLook(out, onCanvas(i, out.width, out.height, out.width), c); }   // any picture of ours, with a look's colours on it
+  function lookPic(c) {
+    const box = el("div", { class: "lookpic" });
+    const fill = () => { const s = tryOn.src, out = el("canvas", { width: s.width, height: s.height }); box.replaceChildren(out); lookDraw = () => drawLook(out, s, c); lookDraw(); };
+    if (tryOn && tryOn.id === lookId(c)) fill();
+    else lookSrc(c).then((src) => { if (!src) return; tryOn = { id: lookId(c), src }; if (box.isConnected) fill(); });
+    return box;
+  }
+  function colourPanel(c, making_, own) {   // done to the frames of every block its bars are on, after rendering; never sent to H3. own: with a picture of its own to see it on
+    const seen = () => (own ? lookDraw && lookDraw() : drawViewer()), hold = () => { if (!making_) snap(); }, done = () => { if (making_) makePaint(); else { changed(); draw(); } };
     const kids = [tk("Black and white", c.bw, (v) => edit(() => { c.bw = v || null; }))];
     for (const [k, lab, lo, hi, st, d] of COLOUR) {   // each rests at its default: the fill shows how far it has been moved, and which way
       let live = false;
       const put = (v) => { c.col = Object.assign({}, c.col, { [k]: v }); if (v === d) delete c.col[k]; };
       kids.push(slider(lab, { min: lo, max: hi, step: st, value: c.col && said(c.col[k]) ? +c.col[k] : d, rest: d,
-        live: (v) => { if (!live) { snap(); live = true; } put(v); drawViewer(); },
-        set: (v) => { if (live) { live = false; changed(); draw(); } else edit(() => { if (v !== d) put(v); else if (c.col) delete c.col[k]; }); } }));
+        live: (v) => { if (!live) { hold(); live = true; } put(v); seen(); },
+        set: (v) => { if (live) { live = false; done(); } else edit(() => { if (v !== d) put(v); else if (c.col) delete c.col[k]; }); } }));
     }
-    kids.push(...lutPanel(c));
-    return sec("card:colour", "After rendering", kids, { open: true, tip: "Done to the frames of the shots it is on, after rendering. Never sent to H3." });
+    kids.push(...lutPanel(c, { seen, hold, done, again: () => (making_ ? makePaint() : drawInspector()) }));
+    return sec("card:colour", "After rendering", own ? [making_ ? el("div", { class: "note", text: H3Cards.choice("look", "after") }) : null, el("div", { class: "lookset" }, lookPic(c), el("div", {}, ...kids))] : kids, { open: true, force: making_, tip: "Done to the frames of the shots it is on, after rendering. Never sent to H3." });
   }
   // ---- a look's LUT: a film stock or a grade as a 3D .cube, at a strength, after the colour settings and before
   // black and white. From the pack's library (luts/), Comfy's input folder or the computer
@@ -4569,37 +4592,38 @@
     try { await lutData(file); } catch (e) { say(e.message, true); return; }
     edit(() => { c.lut = Object.assign({ file }, said(c.lut && c.lut.mix) && +c.lut.mix < 1 ? { mix: +c.lut.mix } : {}); });
   }
-  function lutPanel(c) {
+  function lutPanel(c, on_) {
+    const { seen, hold, done, again } = on_;
     const on = lutOn(c), name = el("span", { class: "lutname" + (on ? "" : " dim"), text: on ? c.lut.file.split("/").pop() : "none" });
     lutList().then((all) => { const x = on && all.find((e) => e.file === c.lut.file); if (x) name.textContent = `${x.name} · ${LUT_BY[x.by] || x.by}`; });
     const fileIn = el("input", { type: "file", accept: ".cube", style: "display:none" });
     const into = { accept: ".cube", not: "That box takes a .cube LUT.", take: async ([f]) => { try { await setLut(c, await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } } };
     fileIn.onchange = () => { if (fileIn.files.length) into.take([...fileIn.files]); };
     const out = [dropBox(el("div", {}, prow("LUT", [name, on ? ibtn("✕", "Take the LUT off", () => edit(() => { delete c.lut; })) : null]),
-      el("div", { class: "row lutbtns" }, el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; drawInspector(); } }),
+      el("div", { class: "row lutbtns" }, el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; again(); } }),
         addBtn("+ File", () => { fileIn.value = ""; fileIn.click(); }, () => fromComfy("lut", false, (got) => setLut(c, got[0]))), fileIn)), into)];
     if (on) {
       let live = false;
       out.push(slider("Strength", { min: 0, max: 1, step: 0.01, value: mixOf(c), rest: 1, fmt: (v) => v.toFixed(2),
-        live: (v) => { if (!live) { snap(); live = true; } c.lut = Object.assign({}, c.lut, { mix: v }); if (v === 1) delete c.lut.mix; drawViewer(); },
-        set: () => { if (live) { live = false; changed(); draw(); } else edit(() => { delete c.lut.mix; }); } }));
+        live: (v) => { if (!live) { hold(); live = true; } c.lut = Object.assign({}, c.lut, { mix: v }); if (v === 1) delete c.lut.mix; seen(); },
+        set: () => { if (live) { live = false; done(); } else edit(() => { delete c.lut.mix; }); } }));
     }
-    if (lutOpen === c.id) out.push(lutBrowser(c));
+    if (lutOpen === c.id) out.push(lutBrowser(c, on_));
     return out;
   }
   // the library as a list grouped by kind: moving over a name (the mouse, or the arrow keys in the box above it) shows
   // it in the viewer at once; a click or Enter keeps it; leaving the list or Escape puts back the one kept
-  function lutBrowser(c) {
+  function lutBrowser(c, { seen, again }) {
     const kept = c.lut ? Object.assign({}, c.lut) : null, find = el("input", { type: "text", class: "lutfind", placeholder: "Type part of a name to narrow the list" });
     const list = el("div", { class: "lutlist" }); let rows = [], hi = -1;
-    const show = (file) => { if ((c.lut && c.lut.file) === file) return; if (file) c.lut = Object.assign({}, kept || {}, { file }); else delete c.lut; drawViewer(); };
-    const back = () => { if (kept) c.lut = Object.assign({}, kept); else delete c.lut; drawViewer(); };
+    const show = (file) => { if ((c.lut && c.lut.file) === file) return; if (file) c.lut = Object.assign({}, kept || {}, { file }); else delete c.lut; seen(); };
+    const back = () => { if (kept) c.lut = Object.assign({}, kept); else delete c.lut; seen(); };
     const light = (i, go) => {
       if (hi >= 0 && rows[hi]) rows[hi].el.classList.remove("hi"); hi = i; if (i < 0 || !rows[i]) return;
       rows[i].el.classList.add("hi"); if (go) rows[i].el.scrollIntoView({ block: "nearest" });
       show(rows[i].file); for (const k of [i - 2, i - 1, i + 1, i + 2]) if (rows[k]) lutData(rows[k].file).catch(() => {});   // the neighbours, ready
     };
-    const keep = (file) => { back(); lutOpen = null; if (!kept || kept.file !== file) setLut(c, file); else drawInspector(); };
+    const keep = (file) => { back(); lutOpen = null; if (!kept || kept.file !== file) setLut(c, file); else again(); };
     const paint = (all) => {
       list.textContent = ""; rows = []; hi = -1;
       const q = find.value.trim().toLowerCase();
@@ -4620,7 +4644,7 @@
     find.onkeydown = (e) => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); light(Math.max(0, Math.min(rows.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1))), true); }
       else if (e.key === "Enter") { e.preventDefault(); if (rows[hi]) keep(rows[hi].file); }
-      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); lutOpen = null; drawInspector(); }
+      else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); lutOpen = null; again(); }
     };
     lutList().then((all) => { find.oninput = () => { back(); paint(all); }; paint(all);
       const k = kept ? rows.findIndex((r) => r.file === kept.file) : -1; if (k >= 0) requestAnimationFrame(() => rows[k].el.scrollIntoView({ block: "center" })); });
@@ -5510,6 +5534,24 @@ void main() {
       },
       toggle() { if (!box || !box.isConnected) return false; playing ? pause() : play(); return true; },
       level: setLevel,
+      // a picture with a look's colours on it, drawn into a canvas of its own as the viewer would: src fills it. -> false while its LUT is still on its way
+      look(out, src, t) {
+        const x = out.getContext("2d"), W = out.width, H = out.height;
+        if (!cv && !setup()) { x.drawImage(src, 0, 0, W, H); return true; }
+        const L = t.lut ? lutTex(t.lut) : null, pic = texOf(), to = texOf(), fb = gl.createFramebuffer();
+        gl.bindTexture(gl.TEXTURE_2D, to); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, W, H, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, to, 0); gl.viewport(0, 0, W, H);
+        gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, black);
+        gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, pic); gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGB, gl.RGB, gl.UNSIGNED_BYTE, src);
+        tints({ tints: [t] }, "na", ["pa", "qa"], "ma", 2); tints(null, "nb", ["pb", "qb"], "mb", 6);
+        gl.uniform1f(U.ga, 1); gl.uniform1f(U.gb, 0); gl.uniform1f(U.w, 0); gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+        const px = new Uint8Array(W * H * 4), im = x.createImageData(W, H); gl.readPixels(0, 0, W, H, gl.RGBA, gl.UNSIGNED_BYTE, px);
+        for (let y = 0; y < H; y++) im.data.set(px.subarray((H - 1 - y) * W * 4, (H - y) * W * 4), y * W * 4);   // read from the bottom up
+        x.putImageData(im, 0, 0);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.deleteFramebuffer(fb); gl.deleteTexture(pic); gl.deleteTexture(to);
+        return !L || !!L.tex;
+      },
+      clipNow() { const F = Math.floor(now()), g = segs.find((s) => s.url && F >= s.at && F < s.at + s.out), p = g && pool.find((q) => q.seg === g && q.ready && q.v.readyState >= 2 && q.v.videoWidth); return p ? p.v : null; },   // what is on screen, as rendered
       play() { play(); }, pause() { if (playing) pause(); }, seek, scrubbing(on) { scrub = !!on; }, frameNow: () => Math.floor(now()), range: () => range.slice(),
       // the frame on screen at its full size, as a png: what the shader draws, at the clip's own size
       async grab() {
@@ -7369,7 +7411,7 @@ void main() {
   window.addEventListener("beforeunload", (e) => { if (auto()) saveNow(); else if (unsaved()) { e.preventDefault(); e.returnValue = ""; } noteView(true); });
 
   // what each card does (cards.js), at #cards
-  const guide = H3Cards.guide({ $, el, basic, hush: () => player.pause(), closed: () => { if (P && !lay.tools && !$("#veil").classList.contains("open") && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools(); } });
+  const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => { if (P && !lay.tools && !$("#veil").classList.contains("open") && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools(); } });
   // the tutorial (tutorial.js), only at ?tutorial for now
   const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
 

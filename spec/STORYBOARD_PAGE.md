@@ -835,7 +835,8 @@ In this order:
   this film's tab adds one from the library), so a
   click elsewhere never loses what was typed; every choice of how a card is sent or used is in that window (the owner,
   12-26: nobody should have to find the rest of it on the right; it can be left for each shot), and a sound's or video's
-  is kept on the card (`c.start`) for its next bars to start with. What a kind does is said beside it under + New, in its
+  is kept on the card (`c.start`) for its next bars to start with. A look is two things and is said as two
+  everywhere (the owner, 12-26): in the prompt, and after rendering. What a kind does is said beside it under + New, in its
   window and in the card guide (`#cards`), all from `cards.js`; it is nowhere until Add to film or, from the Library tab, Save to library.
   Then the film in the details panel when nothing is selected: the whole film and the settings as folding sections
   (the Whole film window, the Settings page and their top-bar buttons gone), each row marked with its bucket.

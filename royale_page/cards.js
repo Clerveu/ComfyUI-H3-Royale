@@ -15,7 +15,10 @@ window.H3Cards = (() => {
     thing: { name: "Thing", does: "Keeps an object looking the same in every shot.", eg: { name: "churn", pic: "churn", text: "The same butter churn in all three shots." } },
     keystone: { name: "Keystone", does: "Opens later shots the way an earlier one opened.", eg: { name: "keystone1", text: "Shots 2 and 3 open like shot 1, so Zara starts in the same spot each time." },
       how: "Select the shot to open like, then press + New, Keystone. For shot 1, tick Keystone under Whole film." },
-    look: { name: "Look", does: "Gives your shots a style, and recolors them.", eg: { name: "night", text: "cold blue light, wet boards, handheld" } },
+    look: { name: "Look", does: "Styles your shots two ways: in the prompt, and after they're rendered.",
+      opts: [{ name: "In the prompt", does: "Asks H3 to draw your shots in that style.", eg: "cold blue light, wet boards, handheld", use: "prompt" },
+        { name: "After rendering", does: "Recolors your finished shots, with nothing to render again.", eg: "Brightness, contrast, saturation, gamma, warmth, black and white, and over 200 LUTs: film stocks, grades, or your own.", use: "after" }],
+      grades: { pic: "barn", of: [["As rendered", {}], ["Black and white", { bw: true }], ["LUT: Polaroid PX-680, cold", { lut: { file: "gmic/film/polaroid-px-680-cold.cube" } }]] } },
     camera: { name: "Camera", does: "Sets how your shots are filmed, and moves the camera.", eg: { name: "wide", text: "Shot on 35mm film with a wide-angle lens." } },
     soundscape: { name: "Soundscape", does: "Puts background noise in: rain, traffic, a humming fridge.", eg: { name: "sounds", text: "Her physical movement, her breathing, empty room reverb." } },
     music: { name: "Music (described)", does: "Makes up new music for each shot, from your description.", eg: { name: "piano", text: "slow solo piano, sparse" } },
@@ -37,7 +40,7 @@ window.H3Cards = (() => {
     ["From a video", ["video"]], ["Only in Full", ["picture", "summary", "lora"]]];
   const choice = (kind, use) => ((DOES[kind].opts || []).find((o) => o.use === use) || {}).does || "";
 
-  function guide({ $, el, basic, hush, closed }) {
+  function guide({ $, el, basic, graded, hush, closed }) {
     // beside a kind under + New: its line and its choices
     const brief = (kind) => { const d = DOES[kind];
       return [el("b", { text: d.name }), el("div", { text: d.does }), ...(d.opts || []).filter((o) => !o.full || !basic()).map((o) => el("div", { class: "o" + (o.sub ? " sub" : "") }, el("b", { text: o.name }), el("span", { text: o.does }))),
@@ -46,10 +49,12 @@ window.H3Cards = (() => {
     let sheet = null, mine = false;   // mine: opened from the page, so Back is where it was
     const open_ = () => location.hash === "#cards";
     const pic = (eg) => (eg.pic ? el("img", { src: `/h3royale/page/tutorial_${eg.pic}.jpg`, draggable: "false" }) : null);
+    // one picture as each of a look's settings leaves it, drawn by the page itself
+    const grades = ({ pic: p, of }) => el("div", { class: "grades" }, ...of.map(([text, look]) => { const c = el("canvas", { width: 320, height: 180 }); graded(c, `/h3royale/page/tutorial_${p}.jpg`, look); return el("div", {}, c, el("span", { class: "dim", text })); }));
     const entry = (kind) => {
       const d = DOES[kind];
       return el("section", { "data-kind": kind }, el("div", { class: "what" }, el("h3", {}, el("i", { style: `background:var(--${kind})` }), d.name), el("p", { class: "does", text: d.does }), d.how ? el("p", { class: "dim", text: d.how }) : null,
-        d.opts ? el("div", { class: "opts" }, ...d.opts.map((o) => el("div", { class: o.sub ? "sub" : "" }, el("b", {}, o.name, o.full ? el("em", { text: "Full" }) : null), el("span", {}, o.does, o.eg ? el("span", { class: "eg", text: o.eg }) : null)))) : null),
+        d.opts ? el("div", { class: "opts" }, ...d.opts.map((o) => el("div", { class: o.sub ? "sub" : "" }, el("b", {}, o.name, o.full ? el("em", { text: "Full" }) : null), el("span", {}, o.does, o.eg ? el("span", { class: "eg", text: o.eg }) : null)))) : null, d.grades ? grades(d.grades) : null),
       d.eg ? el("div", { class: "eg" }, el("div", { class: "card " + kind }, pic(d.eg), el("div", { class: "nm", text: d.eg.name })), el("div", { class: "dim", text: d.eg.text })) : null);
     };
     const film = () => el("div", { class: "film" }, el("div", { class: "row3" }, ...[1, 2, 3].map((n) => el("div", { class: "sh", text: "Shot " + n }))),
