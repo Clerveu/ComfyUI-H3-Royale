@@ -1,0 +1,25 @@
+/* what each kind of card does (cards.js): beside the kinds under + New, in the window a card is made in, and the card guide */
+#newmenu .kindtell { position:fixed; display:none; width:310px; padding:11px 14px 12px; border:1px solid var(--line); border-radius:8px; background:var(--panel); box-shadow:0 6px 24px #000a; font-size:13px; line-height:1.45; pointer-events:none; }
+#newmenu .kindtell.on { display:block; } #newmenu .kindtell > b { display:block; margin-bottom:2px; font-size:14px; }
+#newmenu .kindtell .o { margin-top:8px; padding-top:7px; border-top:1px solid var(--line); color:var(--dim); font-size:12.5px; } #newmenu .kindtell .o b { display:block; font-weight:600; color:var(--text); } #newmenu .kindtell .o.sub { margin-left:14px; }
+#newmenu .it.ask { margin-top:4px; padding-top:7px; border-top:1px solid var(--line); border-radius:0 0 5px 5px; color:var(--dim); } #newmenu .it.ask:hover { color:var(--text); }
+.making > .does { margin:-6px 0 4px; font-size:14px; }
+#cardguide { position:fixed; inset:0; z-index:28; overflow-y:auto; background:var(--bg); font-size:15px; line-height:1.5; } #cardguide .wrap { max-width:940px; margin:0 auto; padding:26px 28px 80px; }
+body:has(#cardguide) #tutfx { display:none; }
+#cardguide .top { display:flex; align-items:center; position:sticky; top:0; z-index:2; margin:-26px 0 8px; padding:20px 0 10px; background:var(--bg); } #cardguide h2 { flex:1; margin:0; font-size:26px; } #cardguide .top button { padding:7px 16px; }
+#cardguide p { margin:0 0 8px; max-width:720px; } #cardguide .dim { color:var(--dim); font-size:13.5px; }
+#cardguide h4 { margin:34px 0 8px; font-size:12.5px; font-weight:600; letter-spacing:.06em; text-transform:uppercase; color:var(--dim); }
+#cardguide .film { margin:18px 0 0; padding:14px; border:1px solid var(--line); border-radius:10px; background:var(--panel); } #cardguide .film .row3 { display:grid; grid-template-columns:repeat(3, 1fr); gap:4px; }
+#cardguide .film .sh { padding:12px; border:1px solid var(--line); border-radius:5px; background:var(--deep); color:var(--dim); text-align:center; font-size:13px; }
+#cardguide .film .on { display:flex; align-items:center; gap:8px; height:26px; margin-top:4px; padding:0 8px 0 3px; border-radius:4px; color:#fff; font-size:13px; font-weight:600; } #cardguide .film .on img { width:20px; height:20px; border-radius:3px; object-fit:cover; object-position:50% 15%; } #cardguide .film .on:not(:has(img)) { padding-left:10px; }
+#cardguide .film > .dim { margin-top:10px; }
+#cardguide section { display:grid; grid-template-columns:minmax(0, 1fr) 250px; gap:26px; padding:16px 18px; margin-bottom:8px; border:1px solid var(--line); border-radius:10px; background:var(--panel); }
+#cardguide h3 { display:flex; align-items:center; gap:9px; margin:0 0 3px; font-size:17px; } #cardguide h3 i { width:11px; height:11px; border-radius:3px; flex:none; } #cardguide .does { margin:0; font-size:16px; }
+#cardguide .does + .dim { margin:6px 0 0; }
+#cardguide .opts { margin-top:12px; font-size:14px; } #cardguide .opts > div { display:grid; grid-template-columns:215px minmax(0, 1fr); gap:14px; padding:7px 0; border-top:1px solid var(--line); } #cardguide .opts b { font-weight:600; } #cardguide .opts .sub b { padding-left:16px; font-weight:500; }
+#cardguide .opts .eg { display:block; color:var(--dim); font-size:13px; } #cardguide em { margin-left:7px; padding:1px 6px; border:1px solid var(--line); border-radius:8px; font-size:11px; font-style:normal; font-weight:400; color:var(--dim); }
+#cardguide section:not(:has(> .eg)) { grid-template-columns:minmax(0, 1fr); }
+#cardguide section > .eg .card { cursor:default; background:var(--bg); margin-bottom:7px; } #cardguide section > .eg img { width:46px; height:46px; object-position:50% 15%; }
+@media (max-width:760px) { #cardguide section { grid-template-columns:minmax(0, 1fr); gap:12px; } #cardguide .opts > div { grid-template-columns:minmax(0, 1fr); gap:2px; } }
+/* the way to it from the tutorials' page */
+#tutshelf .cardsway { display:flex; align-items:center; gap:14px; width:100%; margin-bottom:20px; padding:14px 18px; text-align:left; font-size:15px; } #tutshelf .cardsway b { font-size:17px; } #tutshelf .cardsway .dim { flex:1; }

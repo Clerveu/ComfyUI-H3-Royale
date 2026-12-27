@@ -145,7 +145,8 @@
   const blockOf = (ref) => { const s = shotOf(ref); return !s ? null : ref[0] === "s" ? s : s.join; };
   const takesOf = (ref) => P.takes[ref] || (P.takes[ref] = []);
   const picked = (ref) => takesOf(ref).find((t) => t.id === P.picks[ref]) || null;
-  const cardOf = (id) => P.cards.find((c) => c.id === id);
+  let startFor = null;   // the card whose starting choices (startOf) are being drawn: it can be one that is in no film yet
+  const cardOf = (id) => (startFor && startFor.id === id ? startFor : P.cards.find((c) => c.id === id));
   const cardName = (c) => { const b = c.of && cardOf(c.of); return b ? `${b.name}.${c.name}` : c.name; };
   // A block's length is what it is on screen (len): a shot's own frames, a flow's own. What H3 renders (frames, what the
   // text says) is worked out from it. A flow holds the last frames of the shot before (armIn) and the first of the shot
@@ -577,7 +578,23 @@
   const modPic = (name) => { const m = modOf(name); return m && m.preview ? "/minimax_h3/refmods/preview?name=" + encodeURIComponent(m.preview) : null; };
   // what a bar of a RefMod card can be for: a reference, or the person's own words. Never copied, mixed, rolled, carried on from, a guide or a swap
   const modUses = (c) => (c.kind === "sound" ? ["ref", "own"] : ["own"]);
-  const freshUse = (c) => (isMod(c) ? (c.kind === "sound" ? { use: "ref" } : { use: "own", how: "whole" }) : c.kind === "sound" ? { use: "copy", who: [], music: !!P.mv && !songUse() } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
+  const freshUse0 = (c) => (isMod(c) ? (c.kind === "sound" ? { use: "ref" } : { use: "own", how: "whole" }) : c.kind === "sound" ? { use: "copy", who: [], music: !!P.mv && !songUse() } : c.kind === "video" ? { use: "swap", who: P.cards.filter((x) => x.kind === "person" && !x.of).slice(0, 1).map((x) => x.id) } : {});
+  // What a sound's or a video's bars start with, chosen on its card (c.start: what a bar says, without a place on the timeline).
+  // A video with nothing chosen asks as it is put on a shot. Bars that are there already keep what they say
+  const startOk = (c, use) => (isMod(c) ? modUses(c).includes(use) : !!use && use !== "own");
+  const freshUse = (c) => {
+    const d = freshUse0(c), s = isFile(c) && c.start; if (!s || !startOk(c, s.use)) return d;
+    const { who, ...rest } = copyOf(s), on = (who || []).filter((id) => cardOf(id));
+    return { ...d, ...rest, who: on.length || s.use !== "swap" ? on : d.who || [] };
+  };
+  function startOf(c) {
+    const s = c.start = c.start || {};
+    if (!startOk(c, s.use)) s.use = isMod(c) ? modUses(c)[0] : c.kind === "sound" ? "copy" : "";
+    if (s.who) s.who = s.who.filter((id) => P.cards.some((x) => x.id === id));
+    for (const [k, value] of [["card", c.id], ["a", "s:"], ["b", "s:"]]) Object.defineProperty(s, k, { value, configurable: true });   // what a bar has: here for the controls to read, never kept
+    return s;
+  }
+  function startFields(c) { startFor = c; try { return useFields(startOf(c), c); } finally { startFor = null; } }
 
   // ---- the lines a sound or a video sends, by what its bar is for. The wording is the owner's, from jobs of his that
   // worked (a swap, a motion reference, a copied song); what is left open is who, and in whose place. Change none of it
@@ -1393,8 +1410,9 @@
   }
   let making = null;   // the card being made in its window (makeCard): { c, lib: for the library, was: as it started, busy: files on their way }
   const libCard = () => (sel.type === "lib" ? (lib[sel.ids[0]] || { cards: [] }).cards[0] : null);
-  const inFilm = (obj) => !(making && obj === making.c) && obj !== libCard();
-  const typedOn = (obj) => { if (inFilm(obj)) changed(); else if (obj === libCard()) libSoon(); };
+  const its = (c, obj) => !!c && (obj === c || obj === c.start);
+  const inFilm = (obj) => !(making && its(making.c, obj)) && !its(libCard(), obj);
+  const typedOn = (obj) => { if (inFilm(obj)) changed(); else if (its(libCard(), obj)) libSoon(); };
   function changed() { sungMemo = null; save(); replan(); if (sel.type === "lib") libSoon(); }
   let libTimer = 0, libKey = null;
   function libSoon() { clearTimeout(libTimer); libKey = sel.ids[0]; libTimer = setTimeout(libNow, 600); }
@@ -1615,9 +1633,15 @@
   }
   function newMenu(btn, forLib) {   // + New: every kind of card, one click each
     const old = $("#newmenu"); if (old) { old.remove(); return; }
-    const r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px` },
-      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).flatMap(([k]) => (k === "thing" && !forLib ? ["keystone", k] : [k])).map((k) => el("div", { class: "it", "data-kind": k, title: k === "keystone" ? "Later shots open like the selected shot" : null,
-        onclick: () => { m.remove(); if (k === "keystone") makeKey(); else makeCard(k, { lib: forLib }); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])));
+    const says = el("div", { class: "kindtell" }), r = btn.getBoundingClientRect(), m = el("div", { id: "newmenu", style: `left:${Math.round(r.left)}px;top:${Math.round(r.bottom + 4)}px` },
+      ...KINDS.filter(([k]) => !basic() || !KTIER[k]).flatMap(([k]) => (k === "thing" && !forLib ? ["keystone", k] : [k])).map((k) => el("div", { class: "it", "data-kind": k, onpointerenter: (e) => tell(k, e.currentTarget),
+        onclick: () => { m.remove(); if (k === "keystone") makeKey(); else makeCard(k, { lib: forLib }); } }, el("i", { style: `background:var(--${k})` }), KIND1[k])),
+      el("div", { class: "it ask", text: "What are these for?", onpointerenter: () => says.classList.remove("on"), onclick: () => { m.remove(); guide.open(); } }), says);
+    function tell(k, it) {   // what it does, beside the one the pointer is on
+      says.replaceChildren(...guide.brief(k)); says.classList.add("on");
+      const a = m.getBoundingClientRect(), b = it.getBoundingClientRect(); says.style.left = Math.round(a.right + 6) + "px"; says.style.top = Math.round(Math.max(8, Math.min(b.top - 10, innerHeight - says.offsetHeight - 8))) + "px";
+    }
+    m.onpointerleave = () => says.classList.remove("on");
     document.body.append(m);
     setTimeout(() => document.addEventListener("pointerdown", function off(e) { if (!m.contains(e.target)) { m.remove(); document.removeEventListener("pointerdown", off); } }), 0);
   }
@@ -1671,10 +1695,12 @@
   }
   // ---- making a card: a window with what it needs, name first. The card is nowhere until the button at its end is pressed:
   // Add to film, or Save to library. A click outside the window does nothing, so what was typed is never lost to one.
-  // What can wait (its colour, what to keep of its pictures, a place drawn by H3) is on the card's panel, open once it is made
+  // Everything that changes how it is sent or used is in it (the owner, 12-26: no second place to go and set it). What is set by eye
+  // or by a render (a look's colours, a place drawn by H3) is on the card's panel, open once it is made
   const NAME_EG = { person: "nell", place: "kitchen", thing: "guitar", look: "noir", camera: "handheld", summary: "keynote", soundscape: "harbour", music: "piano", sound: "interview", video: "dance", picture: "palette", lora: "grain" };
   function makeCard(kind, o = {}) {   // o.of: a variant of that card; o.lib: for the library; o.pics, o.name: what it starts with
     const c = { id: uid(), kind, name: o.name || "", pics: o.pics || [], is: "", keep: "", of: o.of || null, voice: null, voiceNote: "", ...(kind === "lora" ? { file: "", strength: 1, follows: null } : {}) };
+    if (isFile(c)) startOf(c);
     making = { c, lib: !!o.lib, was: JSON.stringify(c), busy: 0 };
     showMaking();
     const nm = $("#dlg .making input[data-k=name]"); nm.focus(); nm.select();
@@ -1690,12 +1716,14 @@
     const pics = of("pics"), look = c.kind === "person" ? "they look" : "it looks";
     const go = el("button", { class: "go", onclick: madeCard }); m.go = () => { go.disabled = m.busy > 0; go.textContent = m.busy > 0 ? "Adding the file…" : inLib ? "Save to library" : "Add to film"; }; m.go();
     m.drawing = true;
-    dialog(el("div", { class: "making" },
+    const win = el("div", { class: "making" },
       dlgHead((parent ? `New variant of ${parent.name}` : `New ${c.kind === "lora" ? "LoRA" : KIND1[c.kind].toLowerCase()}`) + (inLib ? " for the library" : ""), dropMaking),
+      el("div", { class: "does", text: parent ? `Changes how ${parent.name} looks, on the shots you choose.` : H3Cards.DOES[c.kind].does }),
       fld("Name", nm, { cls: "cf" }), el("div", { class: "note", text: parent ? "Give this variant a name, in one word." : `Give ${it} a name, in one word.` + (isSubject(c) ? ` Typing it in a shot's prompt adds ${it} to the shot.` : "") }),
-      pics.length && isSubject(c) ? part("Pictures", [parent ? null : el("div", { class: "note", text: `Provide a photo or a drawing, so ${look} the same in every shot.` }), ...pics]) : pics,
-      of("file", "is", "pron", "they", "used", "voice"),
-      dlgFoot(null, el("button", { text: "Cancel", onclick: dropMaking }), go)));
+      pics.length && isSubject(c) ? part("Pictures", [parent ? null : el("div", { class: "note", text: `Provide a photo or a drawing, so ${look} the same in every shot.` }), ...pics]) : null, ...(isSubject(c) ? [] : pics),
+      ...of("file", "is", "pron", "they", "keep", "used", "start", "voice"));
+    advFold(win, "make:" + c.kind);
+    win.append(dlgFoot(null, el("button", { text: "Cancel", onclick: dropMaking }), go)); dialog(win);
     m.drawing = false; dlgBack = null;
   }
   function makePaint() {   // drawn again as it changes: what is being typed in, and where it was scrolled to, stay. Never in the middle of a press
@@ -1743,7 +1771,7 @@
   function bundleOf(c) {   // a LoRA card saved by itself goes with nothing; a variant is saved as the card it is a variant of
     if (isLora(c)) return [Object.assign(copyOf(c), { follows: null })];
     const root = baseOf(c), vs = P.cards.filter((v) => v.of === root.id), ids = new Set([root.id, ...vs.map((v) => v.id)]);
-    return [root, ...vs, ...P.cards.filter((x) => isLora(x) && ids.has(x.follows))].map(copyOf);
+    return [root, ...vs, ...P.cards.filter((x) => isLora(x) && ids.has(x.follows))].map(copyOf).map((x) => { if (x.start) delete x.start.who; return x; });
   }
   async function saveToLib(c) {
     const cards = bundleOf(c), root = cards[0], key = `${root.kind}:${root.name}`, title = (KINDS.find((k) => k[0] === root.kind) || [])[1];
@@ -4014,7 +4042,7 @@
   // something set with an advanced control, in basic: in sight with a way to put it back
   const backBtn = (fn) => (basic() ? el("button", { text: "Put back", style: "margin-left:6px", onclick: () => edit(fn) }) : null);
   // what there is to fill in on a card, in the details panel's order: [what it is about, its controls ...]. inLib: a card
-  // of the library's; use: shown under one of its bars; making: in the window a card is made in, without what can wait
+  // of the library's; use: shown under one of its bars; making: in the window a card is made in
   function cardParts(c, { inLib, use, parent, making }) {
     const out = [], put = (k, ...els) => out.push([k, ...els.filter(Boolean)]);
     const textBox = (key, ph, o = {}) => (o.tag === "input" ? lineBox(c, key, ph) : field(c, key, "textarea", { placeholder: ph }));
@@ -4046,7 +4074,8 @@
           el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm, { mod: md }))), cardFiles(c, c.kind)));
         if (t[0] || t[1] || cut) put("file", el("div", { class: "note", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
-      if (!use && !inLib && !making && !P.uses.some((u) => u.card === c.id)) put("file", el("div", { class: "note", text: "Drag it onto a shot. Its bar says what it is for there." }));
+      if (!use && !inLib && !making && !P.uses.some((u) => u.card === c.id)) put("file", el("div", { class: "note", text: "Drag it onto a shot." }));
+      if (!use) put("start", part(making ? "How it's used" : "When it's put on a shot", startFields(c), { tip: making ? null : "What its next bar starts as. Each bar can say otherwise for its own shots." }));
     } else if (c.kind === "picture") {
       const pk = () => pickFiles(c, "picture"), cm = () => fromComfy("picture", false, (got) => applyFiles(c, "picture", got));
       if ((c.pics || []).length) put("pics", el("div", { class: "pics" }, el("div", { class: "p" }, el("img", { src: picURL(c.pics[0], 240), title: "Crop, turn or size it", onclick: () => editPicture(c.pics[0], (r) => edit(() => { c.pics[0] = r; })) }),
@@ -4057,7 +4086,7 @@
       const lvSet = !!c.level && c.level !== "weak_reference";
       put("is", cf("What it is", textBox("is", "Say what it is: the color palette for the cups")),
         cf("What to take from it", textBox("keep", "Say what to take from it: only its colors; the picture itself is never shown")),
-        making ? null : prow("H3 keeps", [lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null], { tier: lvSet ? null : 3 }));
+        prow("H3 keeps", [lv, lvSet ? backBtn(() => { c.level = "weak_reference"; }) : null], { tier: lvSet ? null : 3 }));
     } else {   // a character, a place, a thing: what it is, its pictures, what to keep of them, how it is used, its voice
       const has = !!((c.pics || []).length || (c.clips || []).length || c.mod), heard = narratorCard(c);
       // a narrator is never sent with looks or pictures: they aren't asked for, and any there are stay, marked
@@ -4083,14 +4112,14 @@
         if (lookMod(c)) put("pics", modStrength(c, "mod"));
       }
       if (c.kind === "place" && !inLib && !making) put("draw", sec("card:draw", "Have H3 draw it", drawRow(c), { force: !!oneLine(c.drawWords) || !!(c.draws && c.draws.list.length) }));
-      if (!making && (has || c.of) && (!heard || oneLine(c.keep) || c.level)) {
+      if ((has || c.of) && (!heard || oneLine(c.keep) || c.level)) {
         const lv0 = c.of && !has ? "partially_preserved" : "fully_preserved";
         const lv = el("select", { title: "How strictly H3 is told to keep it" }, ...LEVELS.map(([v, t]) => el("option", { value: v, text: t }))); lv.value = c.level || lv0; lv.onchange = () => edit(() => { c.level = lv.value; });
         const lvSet = !!c.level && c.level !== lv0 && c.kind !== "person";
         put("keep", cf("Keep", textBox("keep", c.kind === "person" ? "Say what to keep from the pictures: her appearance and clothing" : "Say what to keep from the pictures. Empty: as shown", { tag: "input" })),
           prow("H3 keeps", [lv, lvSet ? backBtn(() => { delete c.level; }) : null], { tier: lvSet || c.kind === "person" ? null : 3 }));
       }
-      if (c.kind === "place") put("used", prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }), ...(use || (making && inLib) ? [] : [cutNote(c.framing || (parent && parent.framing) || "stage", c)]));
+      if (c.kind === "place") put("used", prow("Used as", framingPick(c.framing || (parent && parent.framing) || "stage", c, (v) => { c.framing = v; }), { tip: "On the shots it is dragged onto. A bar can say otherwise for its own shots." }), making ? el("div", { class: "note", text: H3Cards.choice("place", c.framing || (parent && parent.framing) || "stage") }) : null, ...(use || (making && inLib) ? [] : [cutNote(c.framing || (parent && parent.framing) || "stage", c)]));
       if (c.kind === "person" && !c.of) {
         const they = el("select", {}, el("option", { value: "", text: "on screen" }), el("option", { value: "voice", text: "a narrator: heard, not seen" }));
         they.value = c.narrator ? "voice" : "";
@@ -4747,7 +4776,8 @@
     return new Promise((done) => {
       const runs = []; for (const k of ks) { const r = runs[runs.length - 1]; if (r && r[1] === k - 1) r[1] = k; else runs.push([k, k]); }
       const [a, b] = runs[0], one = runs.length === 1, long = one && videoLeft({ card: c.id, a: sref(P.shots[a]), b: sref(P.shots[b]) }) >= 22;
-      let use = "swap", all = long; const n = long ? coverCount(c, a) : 0;
+      const set = startOk(c, (c.start || {}).use) ? c.start.use : null;   // chosen on its card: only how much of a long one is left to ask
+      let use = set || "swap", all = long; const n = long ? coverCount(c, a) : 0;
       const ways = el("div", { class: "ways" }), how = el("div", { class: "seg" });
       const paint = () => {
         ways.replaceChildren(...VIDEO_WAYS.filter(([k]) => !basic() || !USE_TIER[k]).map(([k, t, says]) => el("button", { class: "way" + (k === use ? " on" : ""), "data-use": k, onclick: () => { use = k; paint(); $(".way.on", ways).focus(); } }, el("b", { text: t }), el("span", { class: "dim sm", text: says(c) }))));
@@ -4763,27 +4793,26 @@
         if (P.uses.includes(u)) select("use", u.id);
         done(true);
       };
-      dialog(dlgHead(`What is ${c.name} for?`), ways, len, dlgFoot(null, el("button", { text: "Cancel", onclick: () => { closeDialog(); done(false); } }), el("button", { class: "go", text: ks.length === 1 ? "Put it on the shot" : "Put it on the shots", onclick: put })));
+      if (set && !(long && use !== "continue")) { put(); return; }
+      dialog(dlgHead(set ? `How much of ${c.name}?` : `What is ${c.name} for?`), set ? null : ways, len, dlgFoot(null, el("button", { text: "Cancel", onclick: () => { closeDialog(); done(false); } }), el("button", { class: "go", text: ks.length === 1 ? "Put it on the shot" : "Put it on the shots", onclick: put })));
     });
   }
   // what each use of a sound's or a video's bar does, on hovering its list
-  const SOUND_TIPS = { copy: "your recording is forced in as the sound, and the picture is drawn around it.",
-                       under: "your file is laid over the finished shots, at the level you set. H3 never hears it.",
-                       ref: "your file is handed to H3, for your prompt to use however you like." };   // every choice's, on hovering Used as
   const USE_TIPS = { swap: "Each shot under the bar gets the stretch of the video that falls on it, from the bar's start.",
                      ref: "Each shot under the bar is handed the stretch of the video that falls on it, from the bar's start. Its name in curly brackets in a prompt means the video.",
                      guide: "Each shot under the bar is steered by the stretch of the video that falls on it, from the bar's start. The words still say what is in it.",
                      continue: "The shot the bar starts on opens on the video's last frames and goes on from there. Nothing is added to the words." };
   function useFields(u, c) {
-    const out = [];
+    const out = [], start = u === c.start, inLib = making ? making.lib : sel.type === "lib";   // start: what its bars start with, not one of them
     const pick = (opts, v, on, title) => { const x = el("select", { title: title || null }, ...opts.map(([k, t]) => el("option", { value: k, text: t }))); x.value = v == null ? "" : v; x.onchange = () => edit(() => on(x.value)); return x; };
     const tick = (text, v, on, o) => tk(text, v, (x) => edit(() => on(x)), o);
-    const people_ = P.cards.filter((x) => x.kind === "person" && !x.of);
+    const people_ = start && inLib ? [] : P.cards.filter((x) => x.kind === "person" && !x.of);   // the library's cards name no one of a film's
     if (c.kind === "person") return [prow("They are", pick([["", "on screen"], ["voice", "a narrator: heard, not seen"]], heardUse(u) ? "voice" : "", (v) => setHeard(u, !!v)))];
-    if (!c.file && !isMod(c)) return [el("div", { class: "note warn", text: "This card has no file yet." })];
+    if (!start && !c.file && !isMod(c)) return [el("div", { class: "note warn", text: "This card has no file yet." })];
     if (isMod(c) && !fileMod(c)) return [el("div", { class: "note warn", text: `${(c.vmod || c.mod).name} isn't in the RefMod library any more, so H3 isn't handed it.` })];
     const md = isMod(c);
     const change = (v) => {
+      if (start) { u.use = v; delete u.db; return; }
       if (v === "own" && !u.is && !u.keep) {   // starts from what the last choice would have sent, to change
         const L = fileLines(u), how = howOf(u), w = (u.who || []).map(cardOf).filter(Boolean);
         const song = "fully_copy - <Audio> is reused 1:1 as the complete final audio track";
@@ -4793,7 +4822,9 @@
       }
       setUse(u, v);
     };
-    out.push(prow(c.kind === "sound" ? "Used as" : "It is for", pick(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t]), u.use, change, USE_TIPS[u.use]), c.kind === "sound" ? { tip: USES.sound.filter(([k]) => SOUND_TIPS[k] && (!md || modUses(c).includes(k))).map(([k, t]) => `${t}: ${SOUND_TIPS[k]}`).join("\n") } : {}));
+    out.push(prow(c.kind === "sound" ? "Used as" : "It is for", pick((start && c.kind === "video" && !md ? [["", "choose when I put it on a shot"]] : []).concat(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t])), u.use, change, USE_TIPS[u.use]), c.kind === "sound" ? { tip: USES.sound.filter(([k]) => k !== "own" && (!md || modUses(c).includes(k))).map(([k, t]) => `${t}: ${H3Cards.choice("sound", k)}`).join("\n") } : {}));
+    if (start && making && H3Cards.choice(c.kind, u.use)) out.push(el("div", { class: "note", text: H3Cards.choice(c.kind, u.use) }));
+    if (start && !u.use) return out;
     if (c.kind === "video" && !["frames", "whole"].includes(howOf(u)) && P.uses.includes(u) && videoLeft(u) >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(videoLeft(u))} of the video is past this bar.` }),
       el("button", { text: "Cover all of it", title: "The bar goes on over the shots after it, and shots are added at the film's end for the rest", onclick: () => guarded(() => coverVideo(u)) })));
     if (u.use === "ref" && c.kind === "video" && P.uses.includes(u)) {
@@ -4831,8 +4862,8 @@
       md ? null : tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
     else if (u.use === "swap") {
       const ofBox = lineBox(u, "of", "Say who they replace: the man in the pirate hat");
-      ofBox.onchange = () => draw();   // the remake-around tick needs it
-      out.push(prow("Who goes in", who("no one yet")), fld("Who they replace", ofBox, { cls: "cf" }),
+      ofBox.onchange = () => (making ? makePaint() : draw());   // the remake-around tick needs it
+      out.push(start && !people_.length ? null : prow("Who goes in", who(start ? "the film's first character" : "no one yet")), fld("Who they replace", ofBox, { cls: "cf" }),
         ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
       const t = tick("Remake only around who they replace", masked(u), (v) => { u.masked = v; }, { tip: "The rest of each frame stays the video's own.", disabled: !oneLine(u.of) });
       if (!oneLine(u.of)) t.title = "Say who they replace first";
@@ -4850,7 +4881,7 @@
     }
     else if (u.use === "continue") {
       const sh0 = shotOf(u.a), fk = "tail:" + (sh0 || {}).id;
-      const fitsTail = (v) => { if (v === (+u.tail || 22)) return true; if (clipFrames(c) && v > clipFrames(c)) return false; const o = u.tail, had = faults().has(fk); u.tail = v; const ok = had || !faults().has(fk); u.tail = o; return ok; };
+      const fitsTail = (v) => { if (start || v === (+u.tail || 22)) return true; if (clipFrames(c) && v > clipFrames(c)) return false; const o = u.tail, had = faults().has(fk); u.tail = v; const ok = had || !faults().has(fk); u.tail = o; return ok; };
       const tl = [prow("Starts on", pick([[5, "5 frames"], [22, "22 frames (carries its pace)"], [39, "39 frames"]].filter(([v]) => fitsTail(v)), u.tail || 22, (v) => { u.tail = +v; }), { tip: "How much of its end the shot starts on." })];
       out.push(...(u.tail && +u.tail !== 22 ? tl : tier(3, tl)));
     } else {
@@ -7192,7 +7223,8 @@ void main() {
     const t = tutorial && tutorial.list[0];   // the first one, then all of them, then straight in
     dialog(...(t ? [el("div", { class: "dhead" }, el("h2", { text: "New here?" })),
       el("button", { class: "newhere", onclick: () => { closeDialog(); tutorial.start(t.id); } }, el("b", { text: t.offer }), el("span", { class: "dim", text: t.what })),
-      el("button", { class: "newhere all", text: "See all the tutorials", onclick: () => { closeDialog(); tutorial.browse(true); } })] : []),
+      el("button", { class: "newhere all", text: "See all the tutorials", onclick: () => { closeDialog(); tutorial.browse(true); } }),
+      el("button", { class: "newhere all", text: "See what each card does", onclick: () => { closeDialog(); guide.open(); } })] : []),
       el("div", { class: "dhead" }, el("h2", { text: t ? "Or go straight in" : "Pick a toolset" })),
       el("div", { class: "toolpick" }, opt("basic", "Basic", "What every film needs"), opt("full", "Full", "Every control")));
   }
@@ -7336,8 +7368,10 @@ void main() {
   });
   window.addEventListener("beforeunload", (e) => { if (auto()) saveNow(); else if (unsaved()) { e.preventDefault(); e.returnValue = ""; } noteView(true); });
 
+  // what each card does (cards.js), at #cards
+  const guide = H3Cards.guide({ $, el, basic, hush: () => player.pause(), closed: () => { if (P && !lay.tools && !$("#veil").classList.contains("open") && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools(); } });
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
@@ -7352,6 +7386,6 @@ void main() {
       if (!(list.length && await openProject(list[0].id))) await newProject();
     }
     if (tutorial) $("#bTuts").style.display = "";
-    if (!lay.tools && !(tutorial && (tutorial.on() || tutorial.browsing())) && !$("#veil").classList.contains("open")) askTools();
+    if (!lay.tools && !guide.up() && !(tutorial && (tutorial.on() || tutorial.browsing())) && !$("#veil").classList.contains("open")) askTools();
   })();
 })();

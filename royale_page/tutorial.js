@@ -574,10 +574,10 @@ window.H3Tutorial = (page) => {
         el("div", { class: "in" }, el("div", { class: "hd" }, el("h3", { text: T.offer }), half ? el("span", { class: "st half", text: "Part way" }) : t.done ? el("span", { class: "st done", text: "✓ Done" }) : null), el("div", { class: "what", text: T.what }), el("ul", {}, ...T.learn.map((x) => el("li", { text: x }))),
           el("div", { class: "acts" }, btn(half ? "Continue" : t.done ? "Do it again" : "Start", () => start(id), "go"), half ? btn("Start over", over) : null, el("span", { class: "grow" }), btn("Open the finished film", () => look(id)))));
     };
-    shelf = el("div", { id: "tutshelf" }, el("div", { class: "wrap" }, el("div", { class: "top" }, el("h2", { text: "Tutorials" }), el("span", { class: "grow" }), el("button", { text: "Back to your film", onclick: putAway })), el("div", { class: "tiles" }, ...Object.entries(TUTS).map(tile))));
+    shelf = el("div", { id: "tutshelf" }, el("div", { class: "wrap" }, el("div", { class: "top" }, el("h2", { text: "Tutorials" }), el("span", { class: "grow" }), el("button", { text: "Back to your film", onclick: putAway })), el("button", { class: "cardsway", onclick: page.cards }, el("b", { text: "What each card does" }), el("span", { class: "dim", text: "Every kind of card, with an example" })), el("div", { class: "tiles" }, ...Object.entries(TUTS).map(tile))));
     document.body.append(shelf);
   }
-  window.addEventListener("hashchange", () => (browsing() ? shelve() : putAway()));
+  window.addEventListener("hashchange", () => (browsing() || location.hash === "#cards" ? shelve() : putAway()));   // #cards: the card guide, over this page (cards.js)
   // while it is up, or a window of the tutorial's, no key reaches the film under it
   window.addEventListener("keydown", (e) => { if (!shelf && !$("#tutend")) return; if ($("#veil2").classList.contains("open")) return; if (e.key === "Escape") { if ($("#tutend")) $("#tutend").remove(); else putAway(); } e.stopImmediatePropagation(); }, true);
 
