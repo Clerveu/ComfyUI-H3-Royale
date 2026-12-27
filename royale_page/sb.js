@@ -3207,6 +3207,7 @@
   }
   function select(type, id, add) {
     if (!(type === "card" && rowSel.has(id))) rowSel = new Set();
+    shutLuts();
     if (add && sel.type === type) sel.ids = sel.ids.includes(id) ? sel.ids.filter((x) => x !== id) : [...sel.ids, id];
     else sel = { type, ids: [id] };
     if (!sel.ids.length) sel.type = null;
@@ -4159,10 +4160,11 @@
     if (sel.type === "key" && !keySrcs().some((s) => s.id === sel.ids[0])) sel = { type: null, ids: [] };
     if (!sel.type && box.querySelector(".setbody") && scrollKeep == null) scrollKeep = box.scrollTop;   // the film's panel drawn again: it stays where it was
     { const s = $("#sentpre"); if (s && sel.ids.length === 1 && sel.type + ":" + sel.ids[0] === shownFor) sentAt = { ref: sel.ids[0], top: s.scrollTop, panel: box.scrollTop }; }
+    { const f = box.querySelector(".lutfind"); if (f && f === document.activeElement) lutType = true; }   // drawn again under someone going through the LUTs (a render came in)
     box.textContent = "";
     {   // what is selected changed: the panel comes in; drawn again for the same thing, it just changes
       const now = sel.type + ":" + sel.ids.join(",");
-      if (now !== shownFor) { shownFor = now; box.classList.add("fresh"); box.scrollTop = 0; clearTimeout(freshT); freshT = setTimeout(() => box.classList.remove("fresh"), 220); }
+      if (now !== shownFor) { shownFor = now; shutLuts(); box.classList.add("fresh"); box.scrollTop = 0; clearTimeout(freshT); freshT = setTimeout(() => box.classList.remove("fresh"), 220); }
     }
     const one = sel.ids.length === 1 ? sel.ids[0] : null;
     if (sel.type) lastUp = { type: sel.type, ids: sel.ids.slice(), rows: [...rowSel] };
@@ -4578,6 +4580,8 @@
   // ---- a look's LUT: a film stock or a grade as a 3D .cube, at a strength, after the colour settings and before
   // black and white. From the pack's library (luts/), Comfy's input folder or the computer
   let lutLib = null, lutOpen = null;   // the library's list; the look whose library list is open
+  let lutType = false, lutTried = null;   // the list's box takes the cursor when it is next drawn; puts back the LUT kept, while another is being tried
+  const shutLuts = () => { if (lutTried) lutTried(); lutOpen = null; };
   const LUT_KINDS = [["film", "Film stocks"], ["bw", "Black and white"], ["grade", "Grades"]], LUT_BY = { gmic: "G'MIC", t3mujinpack: "t3mujinpack" };
   const lutList = () => lutLib || (lutLib = getJSON("/h3royale/luts").catch(() => { lutLib = null; return []; }));
   const lutsRead = new Map();          // file -> its table, as the engine reads it: Promise<{n, u16}>, or a refusal
@@ -4594,13 +4598,14 @@
   }
   function lutPanel(c, on_) {
     const { seen, hold, done, again } = on_;
+    if (lutTried) lutTried();
     const on = lutOn(c), name = el("span", { class: "lutname" + (on ? "" : " dim"), text: on ? c.lut.file.split("/").pop() : "none" });
     lutList().then((all) => { const x = on && all.find((e) => e.file === c.lut.file); if (x) name.textContent = `${x.name} · ${LUT_BY[x.by] || x.by}`; });
     const fileIn = el("input", { type: "file", accept: ".cube", style: "display:none" });
     const into = { accept: ".cube", not: "That box takes a .cube LUT.", take: async ([f]) => { try { await setLut(c, await upload(f)); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } } };
     fileIn.onchange = () => { if (fileIn.files.length) into.take([...fileIn.files]); };
     const out = [dropBox(el("div", {}, prow("LUT", [name, on ? ibtn("✕", "Take the LUT off", () => edit(() => { delete c.lut; })) : null]),
-      el("div", { class: "row lutbtns" }, el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; again(); } }),
+      el("div", { class: "row lutbtns" }, el("button", { text: "Browse the library", class: lutOpen === c.id ? "on" : "", onclick: () => { lutOpen = lutOpen === c.id ? null : c.id; lutType = !!lutOpen; again(); } }),
         addBtn("+ File", () => { fileIn.value = ""; fileIn.click(); }, () => fromComfy("lut", false, (got) => setLut(c, got[0]))), fileIn)), into)];
     if (on) {
       let live = false;
@@ -4612,20 +4617,21 @@
     return out;
   }
   // the library as a list grouped by kind: moving over a name (the mouse, or the arrow keys in the box above it) shows
-  // it in the viewer at once; a click or Enter keeps it; leaving the list or Escape puts back the one kept
+  // it in the viewer at once; a click or Enter keeps it; leaving the list or Escape puts back the one kept. The arrow
+  // keys go on from the last one shown, else from the one kept
   function lutBrowser(c, { seen, again }) {
     const kept = c.lut ? Object.assign({}, c.lut) : null, find = el("input", { type: "text", class: "lutfind", placeholder: "Type part of a name to narrow the list" });
-    const list = el("div", { class: "lutlist" }); let rows = [], hi = -1;
-    const show = (file) => { if ((c.lut && c.lut.file) === file) return; if (file) c.lut = Object.assign({}, kept || {}, { file }); else delete c.lut; seen(); };
-    const back = () => { if (kept) c.lut = Object.assign({}, kept); else delete c.lut; seen(); };
+    const list = el("div", { class: "lutlist" }); let rows = [], hi = -1, from = -1, picked = false, rest = true, at = null;   // rest: the mouse hasn't moved since the list last did
+    const show = (file) => { if (picked || (c.lut && c.lut.file) === file) return; lutTried = back; if (file) c.lut = Object.assign({}, kept || {}, { file }); else delete c.lut; seen(); };
+    const back = () => { lutTried = null; if (picked) return; if (kept) c.lut = Object.assign({}, kept); else delete c.lut; seen(); };
     const light = (i, go) => {
       if (hi >= 0 && rows[hi]) rows[hi].el.classList.remove("hi"); hi = i; if (i < 0 || !rows[i]) return;
-      rows[i].el.classList.add("hi"); if (go) rows[i].el.scrollIntoView({ block: "nearest" });
+      from = i; rows[i].el.classList.add("hi"); if (go) rows[i].el.scrollIntoView({ block: "nearest" });
       show(rows[i].file); for (const k of [i - 2, i - 1, i + 1, i + 2]) if (rows[k]) lutData(rows[k].file).catch(() => {});   // the neighbours, ready
     };
-    const keep = (file) => { back(); lutOpen = null; if (!kept || kept.file !== file) setLut(c, file); else again(); };
+    const keep = (file) => { back(); picked = true; lutOpen = null; if (!kept || kept.file !== file) setLut(c, file); else again(); };
     const paint = (all) => {
-      list.textContent = ""; rows = []; hi = -1;
+      list.textContent = ""; rows = []; hi = from = -1; rest = true;
       const q = find.value.trim().toLowerCase();
       for (const [k, title] of LUT_KINDS) {
         const hits = all.filter((e) => e.kind === k && (!q || e.name.toLowerCase().includes(q) || (LUT_BY[e.by] || "").toLowerCase().includes(q)));
@@ -4633,23 +4639,28 @@
         list.append(el("div", { class: "lutgroup", text: title }));
         for (const e of hits) {
           const i = rows.length, row = el("div", { class: "lutrow" + (kept && kept.file === e.file ? " kept" : "") }, el("span", { text: e.name }), el("span", { class: "dim", text: LUT_BY[e.by] || e.by }));
-          row.onmouseenter = () => light(i); row.onclick = () => keep(e.file);
+          row.onclick = () => keep(e.file);
           rows.push({ el: row, file: e.file }); list.append(row);
         }
       }
       if (!rows.length) list.append(el("div", { class: "dim sm", text: "Nothing with that in its name." }));
     };
-    list.onmouseleave = () => { light(-1); back(); };
+    // the list moving under a mouse that is still (opened, narrowed, scrolled by the arrow keys) isn't the mouse moving over a name
+    const still = (e) => { const same = !at || (e.screenX === at[0] && e.screenY === at[1]); at = [e.screenX, e.screenY]; if (!same) rest = false; return rest; };
+    list.onmouseover = list.onmousemove = (e) => { if (still(e)) return; const i = rows.findIndex((r) => r.el.contains(e.target)); if (i >= 0 && i !== hi) light(i); };
+    list.onwheel = () => { rest = false; };
+    list.onmousedown = (e) => e.preventDefault();   // the cursor stays in the box, for the arrow keys
+    list.onmouseleave = (e) => { if (still(e)) return; light(-1); back(); };
     find.onblur = () => { if (!list.matches(":hover")) { light(-1); back(); } };
     find.onkeydown = (e) => {
-      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); light(Math.max(0, Math.min(rows.length - 1, hi + (e.key === "ArrowDown" ? 1 : -1))), true); }
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); rest = true; light(Math.max(0, Math.min(rows.length - 1, from + (e.key === "ArrowDown" ? 1 : -1))), true); }
       else if (e.key === "Enter") { e.preventDefault(); if (rows[hi]) keep(rows[hi].file); }
       else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); back(); lutOpen = null; again(); }
     };
     lutList().then((all) => { find.oninput = () => { back(); paint(all); }; paint(all);
-      const k = kept ? rows.findIndex((r) => r.file === kept.file) : -1; if (k >= 0) requestAnimationFrame(() => rows[k].el.scrollIntoView({ block: "center" })); });
-    requestAnimationFrame(() => find.focus());
-    return el("div", { class: "lutbrowse" }, find, list);
+      const k = kept ? rows.findIndex((r) => r.file === kept.file) : -1; if (k >= 0) { from = k; requestAnimationFrame(() => rows[k].el.scrollIntoView({ block: "center" })); } });
+    if (lutType) { lutType = false; requestAnimationFrame(() => find.focus()); }
+    return el("div", { class: "lutbrowse" }, find, el("div", { class: "note", text: "Press ↑ ↓ to preview, Enter to keep." }), list);
   }
   function loraPanel(c) {
     const wrap = el("div", {});

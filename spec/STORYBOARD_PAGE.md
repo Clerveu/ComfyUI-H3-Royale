@@ -731,7 +731,8 @@ In this order:
   under the look (the path in the library, or the file in Comfy's input folder; the strength left off at 1). From
   Browse the library (a list in the panel grouped Film stocks, Black and white, Grades, each with whose it is;
   moving over a name, or through the list with the arrow keys from its box, shows it in the viewer at once; a click
-  or Enter keeps it, leaving the list or Escape puts back the one kept; typing narrows the list), From Comfy's
+  or Enter keeps it, leaving the list or Escape puts back the one kept; typing narrows the list; selecting
+  anything, the look itself included, shuts it), From Comfy's
   folders (.cube files) or From the computer. Refused when picked, with the reason: not a 3D .cube, a 1D shaper ahead
   of the table, an input range other than 0 to 1, or a name, title or note that says camera log (S-Log, LogC, V-Log,
   Cineon and the like). The engine reads it the same way and the plan check refuses a film naming one it can't use.
