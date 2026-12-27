@@ -16,8 +16,8 @@ window.H3Tutorial = (page) => {
   // each stands on its own (the owner): what it is offered as, its window, how many parts it has, and film: what it comes to when it is finished.
   // With begin, the tutorial starts on that film, and begin takes out what the person is to do; own: the first of its shots they add themselves
   const TUTS = {
-    first: { offer: "Make your first shot", what: "Someone, somewhere, saying something", title: "Your first shot", steps: 6,
-      learn: ["What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"],
+    first: { offer: "Make your first shot", what: "Someone, somewhere, saying something", title: "Your first shot", steps: 7,
+      learn: ["What's where on the page", "What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"],
       end: ["You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", ["good"], " further down the line."],
       film: { cards: [{ ...NELL, is: LIKE.person }, { ...KITCHEN, is: LIKE.place }], shots: [{ len: 124, text: FIRST("Nell") }] } },
     take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 5,
@@ -267,12 +267,13 @@ window.H3Tutorial = (page) => {
       const row = () => { const p = $(at + "select[data-k=pron]"); return p && p.closest(".pr"); };
       return { n, in: where, id: "pron", act: row, next: "pron", show: () => click(() => $(at + "select[data-k=pron]")), say: ["Set ", b("Referred to as"), " to she, he or they. If it's wrong, their dialogue can come out strange."] };
     };
-    const a = make(1, "person", star, P.cards.length ? ["Now you need someone to be in it. Press "] : ["A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
+    const tour = !menu && !page.making() && around_(read, sel); if (tour) return tour;   // something they went ahead and made comes first, and the look around waits
+    const a = make(2, "person", star, P.cards.length ? ["Now you need someone to be in it. Press "] : ["Last stop: your cards. A card is something you want in your film: a person, a place, a thing. To make your first one, press "]);
     if (a) return a;
-    const z = make(2, "place", place, ["Places get a card too, so your shots can be set there. Press "]);
+    const z = make(3, "place", place, ["Places get a card too, so your shots can be set there. Press "]);
     if (z) return z;
 
-    if (!P.shots.length) { const at = () => $("#add"); return { n: 3, in: ["tl"], id: "shot", say: ["To add your first shot, press the ", b("+ shot"), " button to start your storyboard."], act: at, show: () => click(at) }; }
+    if (!P.shots.length) { const at = () => $("#add"); return { n: 4, in: ["tl"], id: "shot", say: ["To add your first shot, press the ", b("+ shot"), " button to start your storyboard."], act: at, show: () => click(at) }; }
 
     const chosen = sel.type === "shot" && P.shots.find((s) => "s:" + s.id === sel.ids[0]), sh = P.shots.find((s) => on(s, "person")) || chosen || P.shots[0];
     const who = on(sh, "person"), where = on(sh, "place"), she = who ? who.c : star, typed = !!(sh.text || "").trim();
@@ -280,24 +281,38 @@ window.H3Tutorial = (page) => {
     const eg = FIRST(cap(she.name));
     const words = () => $("#insp .fld.words"), box = () => $("#insp .words textarea"), bar = (x) => () => $(`#lanes .bar[data-use="${x.u.id}"]`);
     if (!read.includes("words") || !speaks) {
-      if (chosen !== sh) return { n: 4, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot to open it."], act: block(sh), show: () => click(block(sh)) };
-      return { n: 4, in: ["insp", "tl"], id: "words" + speaks, by: words, eg, say: [typed && !speaks && quiet ? "Now give them something to say, in quotes after \"says\". Try this:" : "This is the shot's prompt. Write what happens in it, and put anything they say in quotes. Try this:"],
+      if (chosen !== sh) return { n: 5, in: ["tl"], id: "open:" + sh.id, say: ["Click the shot to open it."], act: block(sh), show: () => click(block(sh)) };
+      return { n: 5, in: ["insp", "tl"], id: "words" + speaks, by: words, eg, say: [typed && !speaks && quiet ? "Now give them something to say, in quotes after \"says\". Try this:" : "This is the shot's prompt. Write what happens in it, and put anything they say in quotes. Try this:"],
         act: speaks && Date.now() - lastKey > 1200 ? nextOne : words, next: speaks ? "words" : null, show: speaks || (typed && !quiet) ? null : () => type(box, eg) };
     }
-    if (!who) return { n: 4, in: ["bin", "tl"], id: "who", eg, act: words, also: card(star), goal: block(sh), show: () => pull(card(star), block(sh)),
+    if (!who) return { n: 5, in: ["bin", "tl"], id: "who", eg, act: words, also: card(star), goal: block(sh), show: () => pull(card(star), block(sh)),
       say: [nameOf(star), " isn't in this shot yet. Most cards are automatically added to shots when their name is typed in the prompt. All cards can be added by dragging them onto the shot."] };
-    if (!read.includes("card")) return { n: 4, in: ["tl"], id: "card", look: bar(who), next: "card",
+    if (!read.includes("card")) return { n: 5, in: ["tl"], id: "card", look: bar(who), next: "card",
       say: [...(new RegExp(`\\b${who.c.name}\\b`, "i").test(sh.text) ? ["You typed ", nameOf(who.c), " in the prompt, so ", nameOf(who.c), "'s card was added to the shot."] : [nameOf(who.c), "'s card is on the shot."]), " The bars under a shot show you what's in it."] };
-    if (!where) return { n: 5, in: ["bin", "tl"], id: "where", act: card(place), goal: block(sh), show: () => pull(card(place), block(sh)),
+    if (!where) return { n: 6, in: ["bin", "tl"], id: "where", act: card(place), goal: block(sh), show: () => pull(card(place), block(sh)),
       say: ["Now add ", nameOf(place), ". Dragging a card onto the shot does the same thing as typing its name. We just aren't using the place in the prompt yet, so drag this one."] };
-    if (!read.includes("place")) return { n: 5, in: ["tl"], id: "place", look: bar(where), next: "place", say: [b(cap(where.c.name), "place"), " has a bar now too, so that's where the shot is set."] };
+    if (!read.includes("place")) return { n: 6, in: ["tl"], id: "place", look: bar(where), next: "place", say: [b(cap(where.c.name), "place"), " has a bar now too, so that's where the shot is set."] };
 
     const all = () => $("#bAll"), state = page.stateOf("s:" + sh.id), bad = tried && $("#status").classList.contains("bad");
-    if (page.busy()) return { n: 6, id: "busy", bar: true, say: ["Your shot is rendering."], live: () => $("#status").textContent };
-    if (state !== "ok") return { n: 6, id: "render" + bad, bar: true, act: all, show: () => click(all), live: bad ? () => $("#status").textContent : null,
+    if (page.busy()) return { n: 7, id: "busy", bar: true, say: ["Your shot is rendering."], live: () => $("#status").textContent };
+    if (state !== "ok") return { n: 7, id: "render" + bad, bar: true, act: all, show: () => click(all), live: bad ? () => $("#status").textContent : null,
       say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render"), " to try again."] : ["Your shot has everything it needs. Press ", b("Render"), " to make it."] };
-    if (!played) return { n: 6, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: ["That's your first shot! Press play to watch it."] };
-    return { n: 6, id: "seen", bar: true, done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
+    if (!played) return { n: 7, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: ["That's your first shot! Press play to watch it."] };
+    return { n: 7, id: "seen", bar: true, done: true, say: ["If the background isn't quite what you expected, that's because we barely prompted for it here. We'll cover places in detail in another tutorial."] };
+  }
+  // the look around the page before the first card (the owner, 12-27), in his order: a stop at a time, only to be read. One that opens a window has its words beside that while it is open, where there is room
+  function around_(read, sel) {
+    const at = (q) => () => $(q), win = () => ($("#veil").classList.contains("open") ? $("#dlg") : null), beside_ = () => { const w = win(); return w && w.getBoundingClientRect().left > 480 ? w : null; };   // no room beside it: the line is back once it is closed
+    const stop_ = (key, look, say, more) => (read.includes(key) ? null : { n: 1, id: key, look, by: beside_, next: key, after: () => { if (win()) page.closeDialog(); }, say, ...more });
+    if (!read.includes("at:film") && sel.type) return { n: 1, in: ["insp"], id: "at:tofilm", act: at("#toFilm"), say: ["Press ", b("Whole film"), " to see what your shots share."] };
+    return stop_("at:film", at("#inspp"), ["First, a quick look around. This is ", b("Whole film"), ", for everything your shots share, like the shape of the picture, its size and the model that makes it. Click a shot or a card and its own details open here. Press ", b("Whole film"), " to come back."], { in: ["insp"] })
+      || stop_("at:films", at("#bProjects"), ["Every film you make is in ", b("Films"), ". That's where you go to open one, or to start a new one."])
+      || stop_("at:make", () => around($("#bAll"), $("#aResults")), ["These are for when you have shots to make:"], { rows: [["Render", "Makes every shot that's new or that you've changed."], ["Upscale", "Once you're happy with every shot, makes them bigger and sharper."],
+        ["Download", "Saves the whole film, or each shot as a file of its own."], ["Results", "Every render you've made, on a page where you can compare and rate them."]] })
+      || stop_("at:tools", at("#tools"), [b("Basic"), " shows the controls every film needs, and ", b("Full"), " shows all of them. Stay in Basic until you want something it doesn't have."])
+      || stop_("at:tuts", at("#bTuts"), ["We highly recommend the rest of the ", b("Tutorials"), ". Each one has you make something different, and they're the best way to find all the knobs and dials."])
+      || stop_("at:set", at("#bSet"), ["Most of ", b("Settings"), " can wait. These are the ones you might want to change early on:"], { rows: [["Saving", [b("Autosave"), " saves your films as you work. Turn it off if you'd rather save them yourself."]],
+        ["Privacy", ["Every render is saved with its prompts. Turn off ", b("Keep words in runs"), " to leave them out."]], ["Cache", ["Rendered pieces are kept so they don't have to render again. Set how much room they can take up, and which folder they go in."]]] });
   }
   // what is on a shot or a bridge, where it is, and a prompt copied from the line and pasted into it; words of their own do as well, once they put on
   // what the step is there for (needs), and someone speaks where it asks for that (talk). lit: a word of it lit up; then: said under it
@@ -562,7 +577,7 @@ window.H3Tutorial = (page) => {
       s.done ? el("button", { class: "go", text: "Done", onclick: ending }) : null, el("span", { class: "grow" }),
       el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" })))].filter(Boolean);
     const out_ = el("button", { class: "x", text: "✕", title: "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow });
-    if (s.note) fx.append(el("div", { class: "note" }, out_, ...said, s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), el("span", { text: v })))) : null, s.then ? el("div", { class: "say then" }, ...words(s.then)) : null, el("div", { class: "press" }, ...press)));
+    if (s.note) fx.append(el("div", { class: "note" }, out_, ...said, s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), el("span", {}, ...words([v].flat()))))) : null, s.then ? el("div", { class: "say then" }, ...words(s.then)) : null, el("div", { class: "press" }, ...press)));
     if (s.bar) strip.append(el("div", {}, ...said.filter(Boolean)), ...press, out_);
     if ($("#app").classList.toggle("tutbar", !!s.bar) !== barred) { barred = !!s.bar; page.applyLay(); page.draw(); }
   }
@@ -595,10 +610,10 @@ window.H3Tutorial = (page) => {
     const list = inside("#newmenu"), win = inside("#dlg"), box = win || inside("#inspp"), bin = inside("#binp"), edge = box ? Math.min(r.left, box.left + 12) : 0;
     // past: what it is to the right of, where that is its side: the cards, a window's right half, a bar with room after it, so the shots over it are in sight
     const past = !r ? 0 : win && r.left > (win.left + win.right) / 2 ? win.right : bin ? bin.right : inside("#lanes") ? r.right + 6 : 0, room = innerWidth - past - 34;
-    const side = !r ? "" : list ? "under" : past && room > 300 ? "right" : box && edge > 300 ? "left" : "over";
+    const top = r && !win && r.bottom <= $("#top").getBoundingClientRect().bottom, side = !r ? "" : list || top ? "under" : past && room > 300 ? "right" : box && edge > 300 ? "left" : "over";
     n.style.maxWidth = side === "left" ? edge - 40 + "px" : side === "right" ? room + "px" : "";
     const w = n.offsetWidth, h = n.offsetHeight, level = r && keepIn(r.top - 4, 54, innerHeight - h - 12);
-    const [x, y] = { "": () => [(innerWidth - w) / 2, (innerHeight - h) / 2], left: () => [edge - w - 28, level], right: () => [past + 22, inside("#lanes") ? keepIn(r.top + r.height / 2 - h / 2, 54, innerHeight - h - 8) : level], under: () => [list.left, Math.min(list.bottom + 20, innerHeight - h - 8)],
+    const [x, y] = { "": () => [(innerWidth - w) / 2, (innerHeight - h) / 2], left: () => [edge - w - 28, level], right: () => [past + 22, inside("#lanes") ? keepIn(r.top + r.height / 2 - h / 2, 54, innerHeight - h - 8) : level], under: () => [list ? list.left : keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), Math.min((list || r).bottom + 20, innerHeight - h - 8)],
       over: () => [keepIn(r.left + r.width / 2 - w / 2, 12, innerWidth - w - 12), Math.max(54, (inside("#lanes") ? Math.min(r.top, $("#track").getBoundingClientRect().top) : r.top) - h - 28)] }[side]();
     n.dataset.side = side; Object.assign(n.style, { left: x + "px", top: y + "px" });
     if (r) n.style.setProperty("--at", (side === "left" || side === "right" ? keepIn(r.top + Math.min(r.height / 2, 40) - y, 18, h - 18) : keepIn((list || r).left + (list || r).width / 2 - x, 24, w - 24)) + "px");

@@ -12,7 +12,6 @@
                                       seed}], notes} or {error}
   POST /h3royale/sb/check             {settings, prompt, storyboard, media}: the film through the Royale box's own run, up to
                                       where it would start drawing or rendering: {ok} or {error: what a run refuses}
-  POST /h3royale/sb/read              {text}: a storyboard as text, read (storyboard.parse): {cards, pieces, ...}
   POST /h3royale/sb/keep              {project, name, run, file, start, frames, cache: [names]}: that stretch of a
                                       run's take saved as the project's own clip, and its pieces held in the piece
                                       cache whatever the cache's size; answers {file}
@@ -642,18 +641,6 @@ def register(routes):
         # marked: what it is sent with where each part came from (storyboard.mk); subjects: {"1": "zara"}
         return _json({"pieces": [{k: p.get(k) for k in ("kind", "prompt", "media", "frames", "seed", "hold", "ends", "own", "marked", "subjects", "refmods")} for p in built["pieces"]],
                       "notes": built["notes"]})
-
-    @routes.post("/h3royale/sb/read")
-    async def sb_read(request):
-        from . import storyboard
-        importlib.reload(storyboard)
-        try:
-            b = await request.json()
-            return _json(storyboard.parse(str(b.get("text") or "")))
-        except ValueError as e:
-            return _json({"error": str(e)})
-        except (TypeError, AttributeError):
-            return _fail("the request isn't in the shape expected")
 
     @routes.post("/h3royale/sb/keep")
     async def sb_keep(request):

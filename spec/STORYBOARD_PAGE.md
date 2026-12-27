@@ -5,7 +5,7 @@ The working document for a visual front end to the storyboard engine: what it is
 ## 0. Status
 - **Stage:** the first build is in (12-14, section 16): the card language, the page at `/h3royale/storyboard`, the documents, templates and skills in line.
 - **Next step:** the order of work in section 18 (the owner, 12-16). The owner keeps using it and reporting friction. Section 7 is the inventory; 7.12 lists what was found and not changed. Section 9 is the older outline and is replaced by 11 to 15.
-- **What you see is what renders; only valid things can be done (the owner, 12-17). The page's first rule.** The page will sit in front of an engine built not to lock anyone in, with a great many options, and the people most drawn to it will know nothing of how it works. So the timeline depicts each thing as it will actually be on screen, given every setting that bears on it, and it only lets a person make configurations the engine can render. Nothing on the timeline can be placed, dragged or set into a state the engine refuses; nobody needs to know why, and ideally nobody notices they were limited. A refusal at render time for something the timeline allowed is a bug in the page.
+- **What you see is what renders; only valid things can be done (the owner, 12-17). The page's first rule.** "The *entire point of this entire app is so that nobody needs to even know the storyboard plumbing exists*" (the owner). The page will sit in front of an engine built not to lock anyone in, with a great many options, and the people most drawn to it will know nothing of how it works. So the timeline depicts each thing as it will actually be on screen, given every setting that bears on it, and it only lets a person make configurations the engine can render. Nothing on the timeline can be placed, dragged or set into a state the engine refuses; nobody needs to know why, and ideally nobody notices they were limited. A refusal at render time for something the timeline allowed is a bug in the page.
 - **No backward compatibility.** Nothing here has been deployed or finished; everything so far is development. The storyboard text language, the node's fields, the piece and its data form, the cache, the music video page: any of it may change or go. No translators, no old forms kept working.
 - **Rearchitecting is open.** If the text language is not the right thing for the engine to be driven by, it changes.
 - **What a refactor means here (the owner, 12-14).** Not the engine: how shots are drawn, joined and cached stays. What is open is the scripting language: what is tracked as a variable, how a thing is defined once and swapped in and out, how modular it is.
@@ -30,7 +30,7 @@ The page is an abstraction layer. The person says what they want, over which str
 - **Cards with variants.** A person, a place, a sound, a look is a card defined once. A card has variants: a person with "native look", "costume in words", "costume from a picture"; a place with its ways of being held.
 - **Bars on lanes.** A bar puts a card (in one of its variants) over a stretch of pieces. Several lanes run under the timeline at once. Changing something partway through is ending one bar and starting another.
 - **Moments are markers,** not bars: a picture locked onto a frame, a sound anchored at a frame, a cut, a lyric line.
-- **Escape hatches.** Every piece has an advanced drawer with its raw settings; what H3 is sent for each piece is always one click away; a storyboard written as text can be opened into the page.
+- **Escape hatches.** Every piece has an advanced drawer with its raw settings; what H3 is sent for each piece is always one click away.
 
 ## 3. The bridge
 1. **Cast and places.** Load the people and places as cards: a picture or drawn by H3, a name, what to keep.
@@ -422,7 +422,7 @@ After the owner has used that: sounds and the two song recipes, looks on the tim
 
 Plumbing calls already made (not the owner's to decide):
 - The engine (how shots are drawn, joined and cached) is not touched. The language layer in front of it is what changes.
-- The project is the master and is stored as data; the page writes the storyboard text from it and can read text back in.
+- The project is the master and is stored as data; the page writes the storyboard text from it.
 - Every clip has an id and its own seed from creation; every hidden thing is a stored value, never implied, so a control can be surfaced later without changing how anything works.
 - Take-wide settings are kept in one place and not shown as per clip until the engine takes them per clip (7.10 lists which are cheap).
 - Needed around the engine, small: a clip's takes held outside the cache's housekeeping; a clip shown on its own (a solo run of cached pieces decodes without rendering); every piece's sent words handed back by a plan-only run (finding 6).
@@ -454,7 +454,6 @@ start:                               with nothing after it: none of the numbered
 - After a run, each piece's stretch of the take is cut out and kept as the clip's take (`<Comfy>/user/h3_royale_storyboard/<project>/`), the film too, and the pieces' cache names are added to `held.txt` in the piece cache, which housekeeping skips. A take remembers the seed, length and words it was made from; picking it puts those back.
 - New take renders a clip again on a new seed and keeps the takes it has.
 - The settings page is drawn from the box's own field list; the page sets name, seed, arms, seeds per arm, mode and shots itself, and leaves off what every clip says for itself (shot and bridge seconds, bridge overlap, same seed). Pins, the source video, the lock and places are plain boxes there until their lanes exist.
-- Text: shown, copied, and opened back in (`/h3royale/sb/read`); pictures stay with cards of the same name.
 
 **Not in this build** (section 15's second wave, unchanged): sounds and songs in the bin, looks' own controls, places H3 draws and the two ways of using a place, pictures locked on frames, the footage lane, comparing settings, the music video page folded in. Order-or-time (11.5) has no song lane to act on yet.
 

@@ -584,7 +584,6 @@
   .dlg { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:16px; width:min(760px, 92vw); max-height:88vh; overflow:auto; }
   .dlg h2 { margin:0 0 10px; font-size:17px; }
   .dlg textarea { min-height:300px; font:12px/1.4 ui-monospace, Consolas, monospace; }
-  .dlg .textex { margin:3px 0 8px; padding:6px 8px; border:1px dashed var(--line); border-radius:6px; color:var(--dim); font:12px/1.4 ui-monospace, Consolas, monospace; white-space:pre-wrap; user-select:text; }
   .plist .it { display:flex; align-items:center; gap:8px; padding:7px 4px; border-bottom:1px solid var(--line); }
   .plist .it { cursor:pointer; } .plist .it .grow { flex:1; min-width:0; } .plist:focus { outline:none; }
   .plist .it:hover { background:color-mix(in srgb, var(--sel) 4%, transparent); } .plist .it.sel { background:color-mix(in srgb, var(--accent) 24%, transparent); }
@@ -616,7 +615,6 @@
     <button id="bAll" class="go">Render</button>
     <button id="bFinish" title="Upscale the picked take of every clip not yet upscaled">Upscale</button>
     <button id="bExport" title="Download the film or its takes, or save them in Comfy's output folder">Download</button>
-    <button id="bText" class="tgap" title="This film as storyboard text">Text</button>
     <button id="aResults" title="The results page, in a new tab">Results</button>
     <span class="seg tgap" id="tools" title="Show the controls every film needs, or every control"><button data-tools="basic">Basic</button><button data-tools="full">Full</button></span>
     <button id="bTuts" style="display:none" title="Learn the page by making something">Tutorials</button>

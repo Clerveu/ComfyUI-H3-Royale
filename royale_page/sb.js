@@ -6653,7 +6653,7 @@ void main() {
   }
   function wholeFilm(box) {   // what every shot shares: the words sent to all of them, the spoken language, the keystone
     const one = (key, attrs) => { const i = el("input", Object.assign({ type: "text" }, attrs)); i.value = P[key] || ""; i.onfocus = () => snap(); i.oninput = () => { P[key] = i.value; changed(); }; return i; };
-    const written = !!(P.scene || "").trim();   // a layout of its own: only from storyboard text that brings one
+    const written = !!(P.scene || "").trim();   // a layout of its own, written by hand
     const [ab, abList] = aboutBox("Write what never changes: who's in it, where they are and what they're doing."); abList.dataset.tier = 1;
     box.append(fld("Sent to every shot", ab, { tip: "It opens the prompt of every shot and every bridge. A card's name here puts it on all of them.", tier: 1, cls: "draww about" }), abList);
     if (written) box.append(el("div", { class: "note fs-line" }, el("span", { text: "The prompt's layout is written by hand, so this box isn't sent" }),
@@ -6715,249 +6715,6 @@ void main() {
       for (let d = e; d; d = d.parentElement && d.parentElement.closest("#insp details")) d.open = true;
       e.scrollIntoView({ block: "start" });
     }, 150);
-  }
-  function textDialog() {
-    const C = compile(), ta = el("textarea", {});
-    ta.value = C.storyboard;
-    const sc = el("textarea", { style: "min-height:90px" }); sc.value = C.prompt;
-    const keep = el("button", { text: "Save the prompt", style: "display:none", title: "Every shot's words go into it from now on: the film's layout, written by hand",
-      onclick: () => { snap(); P.scene = sc.value; changed(); keep.style.display = "none"; say("Saved as the film's layout."); } });
-    sc.oninput = () => { keep.style.display = sc.value !== C.prompt ? "" : "none"; };
-    dialog(dlgHead("This film as text"),
-      el("div", { class: "note", text: "Paste another storyboard and open it to replace the shots, joins and cards. Pictures stay with cards of the same name; takes stay with this film." }),
-      el("div", { class: "note", text: "Put speech in quotes, after says:" }),
-      el("pre", { class: "textex", text: 'person nora:\n  is: a woman in a green raincoat\n\n> 124f nora\nnora says, "The ferry leaves at noon."' }),
-      ta, C.prompt ? fld("The prompt every shot's words go into", sc) : null, C.prompt ? el("div", { class: "fs-acts" }, keep) : null,
-      dlgFoot(el("button", { text: "Copy", onclick: () => navigator.clipboard.writeText(ta.value) }), el("button", { class: "go", text: "Open this text", onclick: () => openText(ta.value, C.storyboard) })));
-  }
-  const OWN_WORDS = /\s*(?:\{[\w.]+\}'s lips remain completely closed\.|\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed; no one sings\.|(?:Her|His|Their) mouth stays closed; no one speaks\.|Neither of them speaks\.|(?:She|He) stops talking\.|They stop talking\.|(?:\{[\w.]+\}(?:(?:, | and )\{[\w.]+\})* keep their mouths closed|\{[\w.]+\}'s mouth stays closed)(?:; no one speaks)?\.|No one speaks\.|No dialogue, narration or voice of any kind is heard\.|(?:\{[\w.]+\}|The speaker) stops talking\.)/g;
-  // own: the page's sentences are out of t already, so any like them left in it were typed, and stay
-  const unsent = (t, byName, own) => (t || "").replace(own ? /(?!)/ : OWN_WORDS, "").replace(/ while (?:her|his|their) lips remain completely closed\.?/g, "").replace(/\{([\w.]+)\.narrator\}/gi, "{$1}").replace(/ in an off-screen voiceover:/g, " in voiceover,").replace(/ sings along to \{[\w.]+\}, (?:her|his|their) lips matching every word:/g, " sings").replace(/<d>\[[^\]]*\]\s*(.*?)<\/d>/g, '"$1"').replace(/ \(S\d+\)/g, "")
-    .replace(/\{([a-z][a-z0-9_.]*)\}/gi, (m0, n) => (byName.has(n.toLowerCase()) ? ((byName.get(n.toLowerCase()) || {}).of ? n : n.split(".")[0]) : m0));
-  // a block's own settings as the storyboard reads them, in the page's shape: a LoRA's strength in loras, its
-  // sides and blocks in lside, another file in its place (written as this one at 0, that one on) in lfile
-  function ownFrom(o) {
-    if (!o) return null;
-    const out = Object.assign({}, o), L = o.loras || {}, fs = Object.keys(L);
-    if (!fs.length) return out;
-    const known = new Set([...(P.settings.loras || []).map((l) => l.file), ...P.cards.filter(isLora).map((l) => l.file)]);
-    out.loras = {}; out.lside = {}; out.lfile = {};
-    for (let k = 0; k < fs.length; k++) {
-      const f = fs[k], v = L[f], x = typeof v === "number" ? { strength: v } : Object.assign({}, v), nx = fs[k + 1];
-      if (+x.strength === 0 && nx && !known.has(nx) && known.has(f)) {   // this one off, that one on: that one in its place
-        out.lfile[f] = nx; const y = typeof L[nx] === "number" ? { strength: L[nx] } : Object.assign({}, L[nx]); Object.assign(x, y); k++;
-      }
-      if (said(x.strength)) out.loras[f] = +x.strength;
-      const sd = Object.fromEntries(Object.entries(x).filter(([q]) => SIDES.includes(q) || q === "blocks"));
-      if (Object.keys(sd).length) out.lside[f] = sd;
-    }
-    for (const q of ["loras", "lside", "lfile"]) if (!Object.keys(out[q]).length) delete out[q];
-    return out;
-  }
-  // a cut inside a shot as it is sent ("[Shot 2] At 00:03.708, the shot cuts to"), back as it is typed ("at 3s cut to")
-  const cutsBack = (t, lead) => (t || "").replace(/\n?\[Shot \d+\] At (\d+):(\d+(?:\.\d+)?), the shot cuts to/g, (m0, mm, ss, at, str) => ` ${/(^|[.!?"”>])\s*$/.test(str.slice(0, at)) ? "At" : "at"} ${+Math.max(0, 60 * +mm + +ss - lead / FPS).toFixed(2)}s cut to`).trim();
-  // a picture pinned in the text, as the page keeps it: the film's picture of that number, on the frame it names
-  const pinsFrom = (p, pics, flow) => (p.pins || []).filter((g) => typeof g.what === "number" && pics[g.what - 1]).map((g) => {
-    const f = /frame (-?\d+)/.exec(g.where || ""), w = g.where === "start" && !flow ? "start" : g.where === "first" || g.where === "start" ? (flow ? 0 : "first") : g.where === "last" ? (flow ? null : "last") : f ? +f[1] : null;
-    return w == null ? null : { id: uid(), file: pics[g.what - 1], where: w };
-  }).filter(Boolean);
-  // a card's refmod: line as the page keeps it, by the library's own spelling of the name
-  const modFrom = (c, ch) => { const x = (c.refmod || {})[ch]; if (!x) return null; const m = modLib.find((o) => o.name.toLowerCase() === String(x.name).toLowerCase() && (ch === "look" ? o.look : o.voice));
-    return x.asked === false && !m ? null : Object.assign({ name: m ? m.name : x.name }, +x.weight === 1 ? {} : { w: +x.weight }); };
-  // shown: the text as the window opened it. A card it didn't list stays: leaving it out again says nothing
-  // what a voice is like, from the text's heard: line, in whatever words; as the card has it, where they say the same.
-  // "narrator voice" ahead of it is the page's own. -> null when there is no line, which says nothing about the voice
-  const heardNote = (c, was) => {
-    const line = oneLine(c.heard); if (!line) return null;
-    const n = line.replace(/^(?:(?:fe)?male )?narrator voice(?=\s*(?:[,:;.\u2013\u2014-]|$))[\s,:;.\u2013\u2014-]*/i, ""), had = oneLine(was && was.voiceNote);
-    return asLike(had) === asLike(n) ? had : n;
-  };
-  // "voice: a hoarse voice" typed under a person, with no sound to go with it: theirs too. The storyboard only reads
-  // "voice: audio 2", and would run these words onto the line above. -> [the text without them, Map(card name -> words)]
-  function typedVoices(text) {
-    const said = new Map(), at = text.search(/^[ \t]*[>~]/m), head = at < 0 ? text : text.slice(0, at);
-    let who = null;
-    const kept = head.split("\n").filter((l) => {
-      const c = /^\s*(\w+)\s+([A-Za-z][\w.]*)\s*:/.exec(l); if (c) { who = c[1].toLowerCase() === "person" ? c[2].toLowerCase() : null; return true; }
-      const v = /^\s*voice\s*:(?!\s*audio\s+\d)\s*(.*?)\s*$/i.exec(l); if (!v || !who || !v[1]) return true;
-      said.set(who, v[1]); return false;
-    });
-    return [kept.join("\n") + (at < 0 ? "" : text.slice(at)), said];
-  }
-  function namedNowhere() {   // cards named on shots they have no bar on, said once for the film
-    const n = new Map();
-    for (const s of P.shots) { const on = onAtRef(sref(s)); for (const c of namedAway(s, withCtx(on.filter((x) => on.uses.some((u) => u.card === x.id)), on.uses))) n.set(c.name, (n.get(c.name) || 0) + 1); }
-    return n.size ? `Named on shots they aren't on: ${[...n].map(([k, v]) => `${k} (${v})`).join(", ")}.` : "";
-  }
-  // the sentences the page writes into a block's words, as they stand in what the text window shows of it. The one a
-  // place is set by stays in the words as it always has, unless it was changed by hand
-  function pageSentences(b, ref) {
-    const cards = onAtRef(ref), out = [], own = partsOf(b);
-    for (const m of sendable(b, cards, null, true).matchAll(/\ue000([^\ue001]*)\ue001([^\ue002]*)\ue002/g)) {
-      const pid = [...m[1]].map((c) => String.fromCharCode(c.charCodeAt(0) - 0xE100)).join("");
-      if (pid.startsWith("say:") && (pid !== "say:scene" || pid in own)) out.push(m[2]);
-    }
-    return out;
-  }
-  // t without the sentences the page wrote: was and now are what it writes into that block, before the text was
-  // changed and as it is now read; each comes out as many times as the page wrote it, and no more
-  function withoutSentences(t, was, now) {
-    const times = (list, s) => list.filter((x) => x === s).length; let out = false;
-    for (const s of new Set([...was, ...now])) for (let k = Math.max(times(was, s), times(now, s)); k > 0; k--) {
-      const i = t.lastIndexOf(s); if (i >= 0) { t = t.slice(0, i) + t.slice(i + s.length); out = true; }
-    }
-    return (out ? t.replace(/ +\n/g, "\n") : t).replace(/ {2,}/g, " ").trim();   // words nothing came out of stay to the letter: a space less is another prompt, and another render
-  }
-  async function openText(text, shown) {
-    let r;
-    await readMods();
-    const [plain, typed] = typedVoices(text);
-    try { r = await post("/h3royale/sb/read", { text: plain }); } catch (e) { r = { error: e.message }; }
-    if (r.error) { await ask(r.error, { only: true }); return; }
-    const pieces = r.pieces || [];
-    if (!pieces.length) { await ask("There is no shot in that text. A shot starts with > on a line.", { only: true }); return; }
-    const C0 = compile(), known = new Map(C0.entries.map((e) => [e.name, e]));   // the ways this film already uses its files
-    const listed = new Set([...(shown || C0.storyboard).split(/^[>~]/m)[0].matchAll(/^(\w+) ([\w.]+):/gm)].map((m) => (/^(sound|song|video)$/.test(m[1]) ? m[2].split(".")[0] : m[2]).toLowerCase()));
-    let moved = 0;   // lengths H3 can't make, moved to one it can
-    // the page's sentences in each block as it was, by its seed, which the text carries (copies share one: in their order)
-    const wrote = new Map(), taken = new Map();
-    for (const ref of C0.refs) { const b = blockOf(ref), k = b && `${ref[0] === "s" ? "shot" : "bridge"} ${b.seed}`; if (b) wrote.set(k, [...(wrote.get(k) || []), pageSentences(b, ref)]); }
-    const wroteIn = (k) => { const n = taken.get(k) || 0, all = wrote.get(k) || []; taken.set(k, n + 1); return all[Math.min(n, all.length - 1)] || []; };
-    edit(() => {
-      const old = new Map(P.cards.map((c) => [cardName(c), c])), cards = [], byName = new Map(), ways = new Map(), byNo = new Map();
-      for (const [name, c] of Object.entries(r.cards || {})) {
-        if (c.kind === "sound" || c.kind === "song" || c.kind === "video") {   // "main.copy", "main.under": one card, used in different ways
-          const kind = c.kind === "video" ? "video" : "sound", base = name.split(".")[0], was = old.get(base), e = known.get(name);
-          let card = cards.find((x) => x.name === base && x.kind === kind);
-          if (!card) { card = was && was.kind === kind ? was : { id: uid(), kind, name: base, is: "", keep: "", pics: [], of: null, file: null }; cards.push(card); byName.set(base, card); }
-          if (c.audio == null && c.video == null) { const x = modFrom(c, kind === "video" ? "look" : "voice"); if (x) { Object.assign(card, { file: null, t0: 0, t1: 0, dur: 0, hasAudio: false }); delete card.mod; delete card.vmod; card[kind === "video" ? "mod" : "vmod"] = x; } }
-          const mine = e && [e.lines.is, e.lines.keep].map((x) => x.map((t) => wrapNames(t, e.card)).join("\n")).join("|") === [c.desc || "", c.keep || ""].join("|");
-          const { id, card: _c, a, b, ...same } = e ? e.like : {};
-          const singers = (c.sung || []).map(([n]) => (byName.get(n) || {}).id).filter(Boolean);
-          ways.set(name, { card, how: c.kind === "song" ? "copy" : "", params: mine ? { ...same, ...(c.sung ? { who: singers, music: true } : c.plain ? { music: false } : {}) } : c.sung ? { use: "copy", who: singers, music: true } : c.plain ? { use: "copy", who: [], music: false }
-            : { use: "own", is: c.desc || "", keep: c.keep || "", job: c.job || "", sum: c.sum || "", amb: c.amb || "", how: c.kind === "song" ? "copy" : "whole", sound: /audio reuse/.test(c.job || "") } });
-          if (kind === "video" && !mine && !c.desc && !c.keep && !c.job && !c.sum && !c.amb) ways.get(name).params = { use: "ref" };   // handed over with nothing said of it
-          if (kind === "video") ways.get(name).params.size = c.size ? String(c.size) : "own";   // no size line: H3's own
-          byNo.set((kind === "video" ? "video " : "audio ") + (kind === "video" ? c.video : c.audio), name);
-          continue;
-        }
-        if (!KINDS.some(([k]) => k === c.kind)) continue;
-        if (c.kind === "lora") {
-          const was = old.get(name), sides = Object.fromEntries(["picture", "sound", "words"].filter((k) => c.sides && c.sides[k] != null).map((k) => [k, c.sides[k]]));
-          const { picture, sound, words, ...had } = was && was.kind === "lora" ? was : {};   // its thumbnail and colour
-          const card = { ...had, id: was ? was.id : uid(), kind: "lora", name, pics: [], of: null, file: c.file, strength: c.strength, blocks: c.blocks || "", ...sides, follows: null, _follows: c.follows };
-          cards.push(card); byName.set(name, card);
-          continue;
-        }
-        const [base, variant] = name.split("."), was = old.get(name), parent = variant ? byName.get(base) : null;
-        // the old card under what the text says: its thumbnail, colour and the rest the text has no words for stay
-        const same = was && was.kind === c.kind, { level, col, bw, lut, mod, vmod, ...had } = same ? was : {};
-        const card = { ...had, id: was ? was.id : uid(), kind: c.kind, name: variant && parent ? variant : name.replace(".", "_"), pics: was ? was.pics : [], is: c.kind === "picture" ? (c.desc || "").replace(/^<Picture> is /, "") : c.desc || "", keep: c.keep || "", of: parent ? parent.id : null,
-                       clips: was ? was.clips || [] : [], move: c.move || "", pron: was ? was.pron : undefined,
-                       voice: was ? was.voice || null : null, voiceNote: typed.get(name) || c.voice_note || (heardNote(c, was) ?? (was && was.voiceNote) ?? ""), lora: c.lora ? { file: c.lora[0], strength: c.lora[1] } : null };
-        if (modFrom(c, "look")) card.mod = modFrom(c, "look");
-        if (c.kind === "person" && modFrom(c, "voice")) card.vmod = modFrom(c, "voice");
-        // never written, so never taken away: a RefMod the text had no line for, a level that goes unsaid
-        if (mod && !card.mod && (!lookMod(was) || (was.kind === "picture" && (was.pics || []).length))) card.mod = mod;
-        if (vmod && !card.vmod && (!voiceMod(was) || was.voice)) card.vmod = vmod;
-        if (level && (level === "fully_preserved" || (c.kind === "picture" && !oneLine(was.keep)))) card.level = level;
-        const lv = new RegExp(`^(${LEVELS.map(([l]) => l).join("|")})(?: - (.*))?$`).exec(card.keep);   // "partially_preserved - only his boots"
-        if (lv) { card.level = lv[1]; card.keep = lv[2] || ""; }
-        // a borrowed variant's keep line that the page wrote itself stays unset, and goes on following its words
-        if (lv && lv[1] === "partially_preserved" && same && was.of && !level && !(was.pics || []).length && !(was.clips || []).length && card.keep === (oneLine(was.keep) || borrowedKeep(was))) { delete card.level; card.keep = was.keep || ""; }
-        for (const k of ["is", "move", "keep"]) if (isWords(card) || card.kind === "picture") card[k] = card[k].replace(/\{([a-z]\w*)\}/gi, "$1");
-        if (c.kind === "look" && c.colour) { card.bw = !!c.colour.bw; card.col = {}; for (const [k, , , , , d] of COLOUR) if (c.colour[k] != null && +c.colour[k] !== d) card.col[k] = +c.colour[k]; }
-        if (c.kind === "look" && c.lut) card.lut = c.lut.lut_mix < 1 ? { file: c.lut.lut, mix: c.lut.lut_mix } : { file: c.lut.lut };
-        cards.push(card); byName.set(name, card);
-      }
-      const fruns = new Map();
-      const stopF = (name) => fruns.delete(name);
-      const goF = (name, here, extra) => { const w = ways.get(name); if (!w || fruns.has(name)) return; const u = { id: uid(), card: w.card.id, a: here, b: here, ...JSON.parse(JSON.stringify(w.params)), ...extra }; uses.push(u); fruns.set(name, u); };
-      const shots = []; let on = [], runs = new Map(); const uses = [], only = new Set(), beside = new Set();   // only: people who are just heard; beside: variants on with their card's other looks
-      const sayOf = (p) => { const key = `${p.kind} ${pieces.filter((x, i) => i <= pieces.indexOf(p) && x.kind === p.kind).length}`;   // the page's sentences changed by hand, for this piece
-        return Object.entries(Object.assign({}, P.parts || {}, (r.parts || {})[""] || {}, (r.parts || {})[key] || {})).filter(([k, v]) => k.startsWith("say:") && v).map(([, v]) => v); };
-      // a kept voice note is in the words the page wrote, after the verb: out, or it would be said twice
-      // (the note it had too, where the text changed it: the words still carry the old one)
-      const notes = [...new Set(cards.filter((c) => c.kind === "person").flatMap((c) => [c.voiceNote, (old.get(cardName(c)) || {}).voiceNote]).map((v) => oneLine(v).replace(/[.,;]+$/, "")).filter(Boolean))].map((n) => new RegExp(`(?<=${SAY.source}) in ${n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`, "i"));
-      const unnoted = (t) => notes.reduce((x, rx) => x.replace(rx, ""), t || "");
-      const made = [];   // [shot or join, the shot it is on or after, its words as the text had them, its piece]
-      for (const p of pieces) {
-        const frames = nearestLen(p.frames || Math.round((p.seconds || (p.kind === "shot" ? 5 : 3)) * FPS));
-        const asked = p.frames || (p.seconds || 0) * FPS, off = asked && Math.abs(frames - asked) >= (p.frames ? 1 : 0.05 * FPS);   // seconds: as they show, to a tenth
-        if (p.kind === "bridge") {
-          const last = shots[shots.length - 1]; if (!last) continue;
-          if (off) moved++;
-          Object.assign(last.join, { kind: "flow", frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: unsent(unnoted(p.text), byName), seed: p.seed || newSeed(), hin: p.hold ? p.hold[0] : 5, hout: p.hold ? p.hold[2] : 5, drop: p.hold ? p.hold[1] : 0, ends: p.ends || "both", anchor: p.anchor, own: ownFrom(p.own), vol: p.volume || null, mute: !!p.mute, pins: pinsFrom(p, C0.pics, true) });
-          last.flowed = true;
-          made.push([last.join, last, unnoted(p.text), p]);
-        } else {
-          const prev = shots[shots.length - 1]; if (prev && !prev.flowed) prev.join.kind = "cut";
-          if (off) moved++;
-          const sh = Object.assign(newShot(), { frames, len: null, quiet: new RegExp(OWN_WORDS.source).test(p.text || ""), text: cutsBack(unsent(unnoted(p.text), byName), headOf(shots.length, (p.pins || []).map((g) => g.where))), seed: p.seed || newSeed(),
-                                                keystone: p.keystone == null ? "film" : p.keystone === false ? "off" : (shots[+p.keystone - 1] || {}).id || "film", own: ownFrom(p.own), pins: pinsFrom(p, C0.pics, false),
-                                                trim: p.trim || null, speed: p.speed || null, rev: !!p.reverse, frz: p.freeze || null, fade: p.fade || null, dis: p.dissolve || null, vol: p.volume || null, mute: !!p.mute });
-          shots.push(sh);
-          made.push([sh, sh, unnoted(p.text), p, headOf(shots.length > 1, (p.pins || []).map((g) => g.where))]);
-        }
-        const here = p.kind === "bridge" ? jref(shots[shots.length - 1]) : sref(shots[shots.length - 1]);
-        {   // the parts of what it is sent changed by hand, as the text has them for it (its section 5)
-          const nb = p.kind === "bridge" ? shots[shots.length - 1].join : shots[shots.length - 1], mine = Object.assign({}, (r.parts || {})[`${p.kind} ${pieces.filter((x, i) => i <= pieces.indexOf(p) && x.kind === p.kind).length}`]);
-          if ("prompt" in mine) { nb.prompt = mine.prompt; delete mine.prompt; } else nb.prompt = null;
-          nb.parts = Object.keys(mine).length ? mine : null;
-        }
-        for (const [kind, n, put] of p.refs || []) { const nm = byNo.get(`${kind} ${n}`); if (nm) (put ? goF(nm, here, {}) : stopF(nm)); }
-        for (const [nm, put] of p.modfiles || []) (put ? goF(nm, here, {}) : stopF(nm));   // a sound or video card that is a RefMod
-        for (const [n, at, db] of p.copy || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { off: at, db: db || undefined });
-        for (const n of p.vroll || []) if (byNo.has("video " + n)) goF(byNo.get("video " + n), here, ways.get(byNo.get("video " + n)).params.use === "own" ? { how: "roll" } : {});
-        if (p.guide && byNo.has("video " + p.guide[0])) { const nm = byNo.get("video " + p.guide[0]), c = (r.cards || {})[nm] || {}; goF(nm, here, { use: "guide", strength: p.guide[1], guide: c.guide || "edges, people free" }); }
-        if (p.edit != null && byNo.has("video " + p.edit)) { const nm = byNo.get("video " + p.edit), c = (r.cards || {})[nm] || {}, u = fruns.get(nm); if (u) Object.assign(u, { use: "swap", masked: true, of: u.of || c.mask || "" }, c.mask_shape || {}); }
-        for (const g of p.pins || []) { const m = /^video (\d+)$/.exec(String(g.what)); if (m && byNo.has("video " + m[1])) { const nm = byNo.get("video " + m[1]); goF(nm, here, { use: "continue", tail: g.tail || 22 }); fruns.delete(nm); } }
-        for (const n of p.roll || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, ways.get(byNo.get("audio " + n)).params.use === "own" ? { how: "roll" } : { along: true });
-        for (const [n, db, at] of p.mix || []) if (byNo.has("audio " + n)) goF(byNo.get("audio " + n), here, { use: "under", db: db == null ? -8 : db, off: at });
-        for (const u of fruns.values()) u.b = here;
-        for (const [name, put] of p.cards || []) {
-          const base = name.split(".")[0], also = /^also/.test(put);
-          if (/voice$/.test(put)) only.add(name); else only.delete(name);
-          if (also) { if (on.some((o) => o.startsWith(base + ".") && !beside.has(o))) on = on.filter((o) => o !== base); }
-          else if (put) { beside.delete(name); on = on.filter((o) => o === name || !o.startsWith(base + ".")); }
-          if (!put) on = on.filter((o) => o !== name && !o.startsWith(name + "."));
-          else if (!on.includes(name)) on.push(name);
-          if (also) for (const o of on) if (o.startsWith(base + ".")) beside.add(o);
-        }
-        const out = on.filter((name) => name.includes(".") || !on.some((o) => o.startsWith(name + ".") && !beside.has(o)));   // a variant alone stands in for its card
-        for (const [name] of [...runs]) if (!out.includes(name)) runs.delete(name);
-        for (const name of out) { const c = byName.get(name); if (!c) continue; if (runs.has(name) && !!runs.get(name).voice === only.has(name)) runs.get(name).b = here; else { const u = { id: uid(), card: c.id, a: here, b: here, ...(only.has(name) ? { voice: true } : {}) }; uses.push(u); runs.set(name, u); } }
-      }
-      shots.forEach((s) => delete s.flowed);
-      for (const u of uses) { const c = cards.find((x) => x.id === u.card); if (c && c.kind === "person") { const base = cards.find((x) => x.id === c.of) || c; if (base.narrator) { if (u.voice) delete u.voice; else u.voice = false; } } }
-      for (const c of cards) if ("_follows" in c) { const t = c._follows && byName.get(c._follows); c.follows = t ? t.id : null; delete c._follows; }   // goes with
-      for (const u of [...uses]) {   // how a place is used, block by block: its picture at a shot's start is its exact framing there, and a flow may say its own
-        const c = cards.find((x) => x.id === u.card), base = (c && cards.find((x) => x.id === c.of)) || {}, file = c && c.kind === "place" && ((c.pics || [])[0] || (base.pics || [])[0]); if (!file) continue;
-        const order = shots.flatMap((s) => (s.join.kind === "flow" ? [sref(s), jref(s)] : [sref(s)])), dflt = c.framing || base.framing || "stage", runs = [];
-        for (const r of order.slice(order.indexOf(u.a), order.indexOf(u.b) + 1)) {
-          const s = shots.find((x) => sref(x) === r || jref(x) === r), own = r[0] === "j" && s.join.anchor != null, pin = r[0] === "s" && s.pins.find((x) => x.where === "start" && x.file === file), last = runs[runs.length - 1];
-          const v = own ? (s.join.anchor ? "frame" : "stage") : r[0] === "j" ? null : pin ? "frame" : "stage";
-          if (pin) s.pins.splice(s.pins.indexOf(pin), 1);   // its bar puts it there again
-          if (!last || own || last.own || (v && last.v && v !== last.v)) runs.push({ a: r, b: r, v, own }); else { last.b = r; last.v = last.v || v; }
-        }
-        runs.forEach((q, k) => { const w = k ? Object.assign(JSON.parse(JSON.stringify(u)), { id: uid() }) : u; delete w.own; delete w.framing;
-          Object.assign(w, { a: q.a, b: q.b }, q.own ? { own: true, framing: q.v } : q.v && q.v !== dflt ? { framing: q.v } : {}); if (k) uses.push(w); });
-      }
-      for (const s of shots) delete s.join.anchor;
-      for (const o of P.cards) if (!listed.has(cardName(o)) && !byName.has(cardName(o)) && !cards.includes(o)) cards.push(o);
-      P.cards = cards; P.shots = shots; P.uses = uses; P.loop = !!(pieces[pieces.length - 1] || {}).loop; sel = { type: null, ids: [] };
-      P.parts = Object.assign(Object.fromEntries(Object.entries(P.parts || {}).filter(([k]) => k.startsWith("say:"))), (r.parts || {})[""] || {});
-      // only now is it known what the page writes into each: a sentence typed by hand that it doesn't write stays
-      sungMemo = null;
-      const written = made.map(([b, sh]) => pageSentences(b, b === sh ? sref(sh) : jref(sh)));
-      made.forEach(([b, sh, t, p, lead], k) => {
-        const own = withoutSentences(t, wroteIn(`${p.kind} ${b.seed}`), written[k]);
-        b.text = b === sh ? cutsBack(unsent(own, byName, true), lead) : unsent(own, byName, true);
-      });
-    });
-    closeDialog();
-    const told = [moved ? `${moved} length${moved > 1 ? "s" : ""} moved to the nearest H3 can make.` : "", namedNowhere(), (r.notes || [])[0]].filter(Boolean).join(" ");
-    if (told) say(told);
   }
 
   // ---- films
@@ -7367,7 +7124,6 @@ void main() {
   // the toolset: asked the first time the page is opened in this browser, switched in the top bar
   function applyTools() {
     for (const b of document.querySelectorAll("#tools button")) b.classList.toggle("on", b.dataset.tools === (lay.tools || "full"));
-    $("#bText").style.display = basic() ? "none" : ""; $("#aResults").style.display = basic() ? "none" : "";
   }
   function setTools(v) { lay.tools = v; keepLay(); H3P.keep("sb.tools", v); applyTools(); const m = $("#newmenu"); if (m) m.remove(); if (P) draw(); }
   function askTools() {
@@ -7385,7 +7141,6 @@ void main() {
   applyTools();
   $("#bProjects").onclick = () => projectsDialog();
   $("#bSave").onclick = saveNow;
-  $("#bText").onclick = textDialog;
   $("#bAll").onclick = () => render(null);
   $("#aResults").onclick = () => window.open("/h3royale", "_blank");
   $("#bFinish").onclick = finishAll;
@@ -7524,7 +7279,7 @@ void main() {
   // what each card does (cards.js), at #cards
   const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => { if (P && !lay.tools && !$("#veil").classList.contains("open") && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools(); } });
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
