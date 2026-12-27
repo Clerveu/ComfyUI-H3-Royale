@@ -2649,7 +2649,7 @@
     for (let x = 0; x < cv.width; x++) {
       const b = Math.max(a + 1, Math.floor((t0 + (fAt(L, K, x0 + (x + 1) * step) - f0) / FPS) * 100)); let pk = 0;
       for (let i = a; i < b && i < an.peaks.length; i++) if (an.peaks[i] > pk) pk = an.peaks[i];
-      const h = Math.max(1, pk / top * 28); g.fillRect(x, 15 - h / 2, 1, h); a = b;
+      const h = Math.max(1, pk / top * 14); g.fillRect(x, 22 - h / 2, 1, h); a = b;   // under its name
     }
     bar.prepend(cv);
   }
