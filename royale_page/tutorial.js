@@ -27,7 +27,6 @@ window.H3Tutorial = (page) => {
       film: { cards: [NELL, { ...KITCHEN, framing: "frame" }], shots: [{ len: 124, text: ONE("Nell", "kitchen", "She says"), join: { len: 131, text: ACROSS("Nell", "kitchen") } }, { len: 124, text: TWO("Nell", "kitchen") }] } },
     motion: { offer: "Keep one action going", what: "The same thing from shot to shot, with small changes", title: "Continuous motion", steps: 7,
       learn: ["What a keystone is, and how to turn it on", "How to use a picture's exact camera angle, or just its place", "How to keep an action going by repeating its prompt with small changes"],
-      end: ["The cards, the shots and most of the prompts are already in this film, so you only do the parts that are new. You'll finish with 26 seconds of someone churning butter."],
       // the owner's own film (12-26), to the letter but for her name; blank: what the person writes
       film: { keystone: true, about: "Zara sits on a wooden stool in barn and smiles while churning butter in a tall wooden butter churn that sits on the floor between her knees.",
         cards: [{ kind: "soundscape", name: "sounds", is: "Her physical movement, her breathing, empty room reverb." }, { kind: "person", name: "zara", is: "a clown woman wearing a dirndl", pron: "she", pic: "zara" },
@@ -42,7 +41,6 @@ window.H3Tutorial = (page) => {
       begin: (P) => { P.settings.keystone = false; delete P.cards.find((c) => c.kind === "place").framing; P.shots[0].join.text = P.shots[1].text = ""; } },
     move: { offer: "Go from one place to another", what: "With a cut, or by walking there", title: "Location change", steps: 7,
       learn: ["How to start a shot somewhere new", "When a cut is enough, and when to use a bridge", "How to prompt the way from one place to the other"],
-      end: ["The cards and the first shot are already in this film, so you only do the parts that are new. You'll finish with 21 seconds of someone walking out of her office and into a forest."],
       // the owner's own film (12-27), to the letter but for her name. under: what a card's bar runs from and to, where that isn't all of it. The
       // forest's card can't be called forest: the bridge says it in plain words too, before its picture is to be seen. own: shot 2 is the one the person adds
       film: { cards: [{ kind: "person", name: "zara", is: "a clown woman in a sweater, glasses, and brown skirt", keep: "her appearance and clothing", pron: "she", pic: "zaraoffice" },
@@ -414,12 +412,12 @@ window.H3Tutorial = (page) => {
     if (q) return q;
     const bar = (c) => $(`#lanes .bar[data-use="${use(br, c).id}"]`);
     if (!read.includes("overlap")) return { n: 5, in: ["tl"], id: "overlap", look: () => around(bar(from), bar(to)), note: true, next: "overlap",
-      say: ["Look at how the two places overlap. The bridge has both of them while she crosses, and each shot has only its own."], rows: [[cap(from.name), "Shot 1 and the bridge"], [cap(to.name), "The bridge and shot 2"]] };
+      say: ["Look at how the two places overlap. The bridge has both of them while she crosses, and each shot has only its own."] };
     if (!read.includes("way")) return !open(br) ? { n: 6, in: ["tl"], id: "openway", act: spot(br), show: () => click(spot(br)), say: ["Click the bridge again, to see how its prompt gets her there."] }
       : { n: 6, in: ["insp"], id: "way", look: words, note: true, next: "way", say: ["Nothing is holding the background still this time, so the prompt says how to get from one place to the other. Without that, you risk a cut."],
         rows: (br.text || "").trim() === F[0].join.text.trim() ? [["How she moves", "She opens the door, steps through, turns around and closes it."], ["How the camera moves", "It follows behind her, then swings around as she turns."],
-          ["Where it ends", "The door is closed and she's looking at the camera, just like shot 2 starts."], ["How long it is", "10 seconds, so there's time for all of it."]]
-          : [["How she moves", "All the way from where shot 1 ends."], ["How the camera moves", "What it follows, and where it turns."], ["Where it ends", "Just like shot 2 starts."], ["How long it is", "Long enough for all of it."]] };
+          ["Where it ends", "The door is closed and she's looking at the camera, just like shot 2 starts."]]
+          : [["How she moves", "All the way from where shot 1 ends."], ["How the camera moves", "What it follows, and where it turns."], ["Where it ends", "Just like shot 2 starts."]] };
     return finish(P, 7, [b("Render")], { busy: "Your film is rendering: both shots first, then the bridge between them.", end: (s) => `That's ${s} seconds, from the office to the forest. Press play to watch it.`,
       seen: ["To stay in the forest, press ", b("+ shot"), " and it comes along."] });
   }
@@ -489,7 +487,7 @@ window.H3Tutorial = (page) => {
       el("div", { class: "dhead" }, el("h2", { text: T.title }), el("button", { class: "x", text: "✕", title: "Not now", onclick: stopNow })),
       el("p", { text: "In this tutorial you'll learn:" }),
       el("ul", {}, ...T.learn.map((t) => el("li", { text: t }))),
-      el("p", {}, ...T.end.map((t) => (typeof t === "string" ? t : el("i", { text: t[0] })))),
+      T.end ? el("p", {}, ...T.end.map((t) => (typeof t === "string" ? t : el("i", { text: t[0] })))) : null,
       el("div", { class: "dfoot" }, el("span", { class: "grow" }), go_))));
     go_.focus();
   }
