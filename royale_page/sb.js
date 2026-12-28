@@ -4906,30 +4906,63 @@
       edit(() => { const was = c.drawn ? (c.pics || []).findIndex((x) => sameFile(x, c.drawn.file)) : -1; c.pics = c.pics || []; if (was >= 0) c.pics[was] = f; else c.pics.unshift(f); c.drawn = { seed: d.seed, file: f }; });
     } catch (e) { say("Couldn't keep that picture: " + e.message, true); }
   }
-  // the footage lane: shots added after the last one until the video under the bar is covered, each as long as the
-  // bar's first shot, flows between them, the last cut to fit
+  // the footage lane: shots added after the last one until the video under the bar is covered, with bridges between them,
+  // each as long as was asked for (the owner, 12-27: chosen, as on the original rolling node)
   const videoLeft = (u) => { const at = startsAt(); return clipFrames(cardOf(u.card)) - (at.get(u.b) + blockLen(u.b) - at.get(u.a)); };   // frames of it past its bar's end
-  function coverVideo(u) {   // the bar over the shots after it, then over new ones at the film's end, until the video is all used
-    const c = cardOf(u.card), want = clipFrames(c), first = shotOf(u.a); if (!c || !want || !first) return;
+  const BRIDGES = GRID.map((g) => g - 44).filter((g) => g > 0);   // what a bridge can be on screen, with 22 of each shot under it
+  const coverLens = (sh) => { const k = pref["sb.cover"] || {}; return { shot: GRID.includes(+k.shot) ? +k.shot : nearestLen(rawOn(sh)), bridge: BRIDGES.includes(+k.bridge) ? +k.bridge : 63 }; };   // as chosen the last time
+  // does the shot it is put on take the length too: it is the film's last, and no other video on it would lose its end
+  const coverFirst = (sh) => sh === P.shots[P.shots.length - 1] && !P.uses.some((u) => u.b === sref(sh) && (cardOf(u.card) || {}).kind === "video" && timed(u));
+  function coverVideo(u, { shot, bridge, first }) {   // the bar over the shots after it, then over new ones at the film's end, until the video is all used
+    const c = cardOf(u.card), from = shotOf(u.a), grid = (n) => GRID.filter((g) => g <= n).pop(); if (!c || !clipFrames(c) || !from) return;
+    if (first) { from.len = shot; from.trim = null; derive(); }
     for (let k = P.shots.indexOf(shotOf(u.b)) + 1; k < P.shots.length && videoLeft(u) >= 22; k++) u.b = sref(P.shots[k]);
-    for (let n = 0; n < 200; n++) {
+    let ours = first ? from : null;   // the last shot, where its length is ours to settle
+    for (let n = 0; n < 400; n++) {
       const left = videoLeft(u), last = P.shots[P.shots.length - 1];
       if (left < 22) break;
-      let own = last.join.kind === "flow" ? last.join.len : 0;
-      if (left - own < 22) { last.join.kind = "cut"; own = 0; }
-      const len = GRID.filter((g) => g <= Math.min(first.len, left - own)).pop();
-      if (!len) break;
+      let len = grid(Math.min(shot, left - bridge)), kind = "flow", over = bridge;
+      if (left - bridge < 39 && last === ours) {   // too little for a bridge and a shot: shared with the shot before it, or that one runs on to the end
+        const all = last.len + left;
+        if (all - bridge < 95 && all <= GRID[GRID.length - 1]) { last.len = grid(all); derive(); break; }
+        if (all - bridge < 95) over = BRIDGES.filter((x) => x <= all - 95).pop();
+        last.len = grid(all - over - grid((all - over) / 2)); len = grid(all - over - last.len);
+      } else if (left - bridge < 22) { kind = "cut"; len = grid(Math.min(shot, left)); }
+      last.join.kind = kind; if (kind === "flow") last.join.len = over;
       const sh = Object.assign(newShot(), { len, frames: len });
-      P.shots.push(sh); derive();
+      P.shots.push(sh); derive(); ours = sh;
       for (const x of P.uses) if (x.b === sref(last)) x.b = sref(sh);   // what was on the last shot is on the new one too
       u.b = sref(sh);
     }
   }
-  // how many shots all of a video takes from shot k on: laid over a copy of the film, which is then let go
-  function coverCount(c, k) {
+  // what covering it from shot k on comes to: laid over a copy of the film, which is then let go. -> {n: shots it is on, added}
+  function coverCount(c, k, lens) {
     const film = P; P = JSON.parse(JSON.stringify(P));
-    try { const u = { id: uid(), card: c.id, a: sref(P.shots[k]), b: sref(P.shots[k]), use: "ref" }; P.uses.push(u); coverVideo(u); return P.shots.indexOf(shotOf(u.b)) - k + 1; }
+    try { const was = P.shots.length, u = { id: uid(), card: c.id, a: sref(P.shots[k]), b: sref(P.shots[k]), use: "ref" }; P.uses.push(u); coverVideo(u, lens); return { n: P.shots.indexOf(shotOf(u.b)) - k + 1, added: P.shots.length - was }; }
     finally { P = film; derive(); }
+  }
+  // the two lengths, to type or step: lens is changed in place, then on()
+  function coverRows(lens, on) {
+    const row = (label, k, list) => {
+      const box = el("input", { type: "text", title: "Type the length, then press Enter" }), less = el("button", { text: "−", title: "Shorter" }), more = el("button", { text: "+", title: "Longer" });
+      const show = () => { box.value = secs(lens[k]); less.disabled = lens[k] === list[0]; more.disabled = lens[k] === list[list.length - 1]; };
+      const set = (v) => { lens[k] = v; show(); on(); }, step = (d) => () => set(list[list.indexOf(lens[k]) + d]);
+      box.onchange = () => { const w = typedLen(box.value); if (w) set(list.reduce((m, x) => (Math.abs(x - w.f) < Math.abs(m - w.f) ? x : m))); else show(); };   // to the nearest H3 can make
+      box.onkeydown = (e) => { e.stopPropagation(); if (e.key === "Escape") show(); if (e.key === "Enter" || e.key === "Escape") box.blur(); };
+      less.onclick = step(-1); more.onclick = step(1); show();
+      return prow(label, el("div", { class: "len" }, less, el("span", {}, box), more), { cls: "lenrow" });
+    };
+    const each = lens.first ? "Each" : "Each new";
+    return el("div", { class: "cover" }, row(`${each} shot`, "shot", GRID), row(`${each} bridge`, "bridge", BRIDGES));
+  }
+  const coverKeep = ({ shot, bridge }) => H3P.keep("sb.cover", { shot, bridge });
+  function askCover(u) {   // the rest of a video whose bar stops short of its end
+    const c = cardOf(u.card), k = P.shots.indexOf(shotOf(u.a)), lens = { ...coverLens(shotOf(u.a)), first: false }, count = () => coverCount(c, k, lens);
+    const put = () => guarded(() => coverVideo(u, lens));
+    if (!count().added) { put(); return; }
+    const go = el("button", { class: "go", onclick: () => { closeDialog(); coverKeep(lens); put(); } }), show = () => { go.textContent = `Cover all of it (${count().n} shots)`; };
+    show();
+    dialog(dlgHead(`Cover all of ${c.name}`), coverRows(lens, show), dlgFoot(null, el("button", { text: "Cancel", onclick: closeDialog }), go));
   }
   // The length a shot takes from a video put on it: the video's (the part its card uses), or the nearest the bridges beside
   // it leave room for. It keeps its own where another video on it would lose its end, and where a recording or a video
@@ -4956,20 +4989,23 @@
       const [a, b] = runs[0], one = runs.length === 1, solo = one && a === b, over = clipFrames(c) - GRID[GRID.length - 1] >= 22;
       const long = one && (solo ? over : videoLeft({ card: c.id, a: sref(P.shots[a]), b: sref(P.shots[b]) }) >= 22);
       const set = startOk(c, (c.start || {}).use) ? c.start.use : null;   // chosen on its card: only how much of a long one is left to ask
-      let use = set || "swap", all = long; const n = long ? coverCount(c, a) : 0;
-      const ways = el("div", { class: "ways" }), how = el("div", { class: "seg" });
+      let use = set || "swap", all = long;
+      const lens = { ...coverLens(P.shots[a]), first: solo && coverFirst(P.shots[a]) }, count = () => (long ? coverCount(c, a, lens) : { n: 0 });
+      const ways = el("div", { class: "ways" }), how = el("div", { class: "seg" }), rows = coverRows(lens, () => paint());
       const paint = () => {
         ways.replaceChildren(...VIDEO_WAYS.filter(([k]) => !basic() || !USE_TIER[k]).map(([k, t, says]) => el("button", { class: "way" + (k === use ? " on" : ""), "data-use": k, onclick: () => { use = k; paint(); $(".way.on", ways).focus(); } }, el("b", { text: t }), el("span", { class: "dim sm", text: says(c) }))));
+        const { n, added } = count(); rows.style.display = all && (added || lens.first) ? "" : "none";
         how.replaceChildren(...[[true, `Cover all of it (${n} shot${n === 1 ? "" : "s"})`], [false, a === b ? "Just this shot" : `Just these ${b - a + 1} shots`]].map(([v, t]) => el("button", { class: all === v ? "on" : "", text: t, onclick: () => { all = v; paint(); } })));
         len.style.display = long && use !== "continue" ? "" : "none";
       };
-      const len = part(`The video is ${secs(clipFrames(c))}, ${a === b ? "the shot" : "the shots"} ${secs(startsAt().get(sref(P.shots[b])) + blockLen(sref(P.shots[b])) - startsAt().get(sref(P.shots[a])))}`, how);
+      const len = part(`The video is ${secs(clipFrames(c))}, ${a === b ? "the shot" : "the shots"} ${secs(startsAt().get(sref(P.shots[b])) + blockLen(sref(P.shots[b])) - startsAt().get(sref(P.shots[a])))}`, [how, rows]);
       paint();
       const put = async () => {
         closeDialog(); let u;
         await guarded(() => { if (solo && !long && use !== "continue") { const sh = P.shots[a], f = lenFor(c, sh); if (f !== rawOn(sh)) { sh.len = f; sh.trim = null; derive(); } }
           for (const [x, y] of runs) { u = { id: uid(), card: c.id, a: sref(P.shots[x]), b: sref(P.shots[use === "continue" ? x : y]), ...freshUse(c), use }; if (use !== "swap") delete u.who; P.uses.push(u); }
-          if (long && all && use !== "continue") coverVideo(u); });
+          if (long && all && use !== "continue") coverVideo(u, lens); });
+        if (long && all && use !== "continue") coverKeep(lens);
         if (P.uses.includes(u)) select("use", u.id);
         done(true);
       };
@@ -5010,7 +5046,7 @@
     if (start && !u.use) return out;
     if (c.kind === "video" && P.uses.includes(u)) out.push(vidShapeNote(c, u.use));
     if (c.kind === "video" && !["frames", "whole"].includes(howOf(u)) && P.uses.includes(u) && videoLeft(u) >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(videoLeft(u))} of the video is past this bar.` }),
-      el("button", { text: "Cover all of it", title: "The bar goes on over the shots after it, and shots are added at the film's end for the rest", onclick: () => guarded(() => coverVideo(u)) })));
+      el("button", { text: "Cover all of it", title: "The bar goes on over the shots after it, and shots are added at the film's end for the rest", onclick: () => askCover(u) })));
     if (u.use === "ref" && c.kind === "video" && P.uses.includes(u)) {
       const pos = posMap(), quiet = P.shots.filter((s) => pos.get(u.a) <= pos.get(sref(s)) && pos.get(sref(s)) <= pos.get(u.b) && !(s.text || "").includes(`{${c.name}}`)), about = (P.about || "").includes(`{${c.name}}`);
       if (quiet.length && !about) out.push(el("div", { class: "note warn", text: `Write {${c.name}} in the prompt to say what to use from the video. Not in it yet: ${quiet.length > 6 ? `${quiet.length} shots` : quiet.map((s) => `shot ${P.shots.indexOf(s) + 1}`).join(", ")}.` }));
