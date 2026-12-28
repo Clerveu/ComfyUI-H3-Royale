@@ -1697,6 +1697,15 @@ def lock_line(lk, n_frames=None):
             + "; each piece is steered by its own stretch")
 
 
+def check_followed(pieces):
+    """A swap remade only around who is replaced needs the model that follows them: refused here, before anything loads."""
+    if any(p.get("pedit") for p in pieces):
+        import folder_paths
+        if SAM3 not in folder_paths.get_filename_list("checkpoints"):
+            raise ValueError(f"Remake only around who they replace needs {SAM3} in models/checkpoints: "
+                             "https://huggingface.co/Comfy-Org/sam3.1/tree/main/checkpoints")
+
+
 def check_lock(lk, upscaler, upscale_pass):
     if lk is not None and upscale_pass and upscaler == "tiled":
         raise ValueError("upscaler = tiled polishes in tiles, and the control net would be shown the whole control video "
@@ -2741,10 +2750,6 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     ve = None
     if any(p.get("pedit") for p in pieces):
         ve = rolling_refmods.video_edit()
-        import folder_paths
-        if SAM3 not in folder_paths.get_filename_list("checkpoints"):
-            raise ValueError(f"Remake only around who they replace needs {SAM3} in models/checkpoints: "
-                             "https://huggingface.co/Comfy-Org/sam3.1/tree/main/checkpoints")
         for p in pieces:
             if p.get("pedit") and p.get("key"):
                 p["key"] = False

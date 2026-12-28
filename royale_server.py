@@ -528,6 +528,8 @@ def register(routes):
     def _check_media(media):
         """The film's media as the run gets them from the media loader, for /sb/check: a stand-in for each picture,
         each video read a stretch at a time (nothing decoded until asked for), the sounds themselves."""
+        from types import SimpleNamespace
+
         from . import rolling_core
         pics, vids, tracks, snds, vn, sn = [], [], [], [], [], []
         for m in media if isinstance(media, list) else []:
@@ -535,7 +537,7 @@ def register(routes):
                 continue
             kind, f = m.get("kind"), str(m.get("file") or "")
             if kind == "picture":
-                pics.append(True)
+                pics.append(SimpleNamespace(shape=(1, 1088, 1920, 3)))   # its size only counts in the time a run is thought to take
                 continue
             path = folder_paths.get_annotated_filepath(f)
             if not path or not os.path.isfile(path):

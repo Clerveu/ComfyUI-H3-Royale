@@ -1517,6 +1517,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 a["pin_lines"] = a["pin_lines"] + ["keystone: left off, an edit already holds every shot to the source video"]
             rolling_timeline.check_edit(pieces, sv, source_mask, runup, rolling_timeline.layout(pieces)[1], roles)
             rolling_timeline.check_lock(a["lk"], S["upscaler"], S["upscale"])
+            rolling_timeline.check_followed(pieces)
             if S["upscale"]:  # the upscaler's own model file is there; a solo shot is a single shot
                 rolling_timeline.pick_upscaler(S["upscaler"])
                 rolling_timeline.check_tiled(S["upscaler"], 1 if solo_i is not None and pieces[solo_i]["kind"] == "shot" else len(pieces), edit)
