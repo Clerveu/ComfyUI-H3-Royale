@@ -4911,7 +4911,21 @@
     try { const u = { id: uid(), card: c.id, a: sref(P.shots[k]), b: sref(P.shots[k]), use: "ref" }; P.uses.push(u); coverVideo(u); return P.shots.indexOf(shotOf(u.b)) - k + 1; }
     finally { P = film; derive(); }
   }
-  // a video put on shots (ks: their numbers from 0): what it is for, and when it is longer than they are, how much of it
+  // The length a shot takes from a video put on it: the video's (the part its card uses), or the nearest the bridges beside
+  // it leave room for. It keeps its own where another video on it would lose its end, and where a recording or a video
+  // runs on from it over the shots after, which would no longer be in time with it
+  function lenFor(c, sh) {
+    const now = rawOn(sh), n = clipFrames(c); if (!n) return now;
+    let f = GRID.filter((g) => g <= n + 2).pop() || GRID[0];
+    const pos = posMap(), at = startsAt(), p = pos.get(sref(sh)), end = at.get(sref(sh)) + now, later = P.shots.indexOf(sh) < P.shots.length - 1;
+    const films = P.uses.filter((u) => (cardOf(u.card) || {}).kind === "video" && timed(u) && pos.get(u.a) <= p && p <= pos.get(u.b));
+    if (f < now && films.length) return now;
+    if (later && (films.some((u) => pos.get(u.b) > p) || P.uses.some((u) => howOf(u) === "copy" && timed(u) && soundFrom(u) < end && soundTo(u) > end + 1))) return now;
+    while (f !== now && !fits(() => { sh.len = f; sh.trim = null; })) { const g = f + (f > now ? -17 : 17); if ((g - now) * (f - now) <= 0) return now; f = g; }
+    return f;
+  }
+  // a video put on shots (ks: their numbers from 0): what it is for. One shot takes the video's length; how much of it is
+  // asked when it is longer than one shot can be, or than the several it is put on
   const VIDEO_WAYS = [["swap", "Put someone in it", () => "Your character takes the place of someone in the video."],
                       ["ref", "A reference for my prompts", (c) => `Write {${c.name}} in a prompt to say what to use from the video.`],
                       ["continue", "Carry on from where it ends", () => "The shot starts on the video's last frames."],
@@ -4919,7 +4933,8 @@
   function askVideo(c, ks) {
     return new Promise((done) => {
       const runs = []; for (const k of ks) { const r = runs[runs.length - 1]; if (r && r[1] === k - 1) r[1] = k; else runs.push([k, k]); }
-      const [a, b] = runs[0], one = runs.length === 1, long = one && videoLeft({ card: c.id, a: sref(P.shots[a]), b: sref(P.shots[b]) }) >= 22;
+      const [a, b] = runs[0], one = runs.length === 1, solo = one && a === b, over = clipFrames(c) - GRID[GRID.length - 1] >= 22;
+      const long = one && (solo ? over : videoLeft({ card: c.id, a: sref(P.shots[a]), b: sref(P.shots[b]) }) >= 22);
       const set = startOk(c, (c.start || {}).use) ? c.start.use : null;   // chosen on its card: only how much of a long one is left to ask
       let use = set || "swap", all = long; const n = long ? coverCount(c, a) : 0;
       const ways = el("div", { class: "ways" }), how = el("div", { class: "seg" });
@@ -4932,7 +4947,8 @@
       paint();
       const put = async () => {
         closeDialog(); let u;
-        await guarded(() => { for (const [x, y] of runs) { u = { id: uid(), card: c.id, a: sref(P.shots[x]), b: sref(P.shots[use === "continue" ? x : y]), ...freshUse(c), use }; if (use !== "swap") delete u.who; P.uses.push(u); }
+        await guarded(() => { if (solo && !long && use !== "continue") { const sh = P.shots[a], f = lenFor(c, sh); if (f !== rawOn(sh)) { sh.len = f; sh.trim = null; derive(); } }
+          for (const [x, y] of runs) { u = { id: uid(), card: c.id, a: sref(P.shots[x]), b: sref(P.shots[use === "continue" ? x : y]), ...freshUse(c), use }; if (use !== "swap") delete u.who; P.uses.push(u); }
           if (long && all && use !== "continue") coverVideo(u); });
         if (P.uses.includes(u)) select("use", u.id);
         done(true);
