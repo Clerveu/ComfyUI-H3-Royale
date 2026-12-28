@@ -84,6 +84,32 @@ window.H3Tutorial = (page) => {
           { kind: "video", name: "tapdancing", vid: "tapdancing", dur: 13.041667, hasAudio: true, bar: { use: "swap", who: ["zara"], of: "the man dancing" } }],
         shots: [{ len: 311, seed: 597498957, text: "zara performs a short tap dancing routine." }] },
       begin: (P) => { const v = P.cards.find((c) => c.kind === "video"); P.uses = P.uses.filter((u) => u.card !== v.id); P.shots[0].len = P.shots[0].frames = 124; P.settings.aspect_ratio = "16:9 (Widescreen)"; } },
+    // watched, not made (the owner, 12-28): it does each step itself while they look on, at their pace (watching, below). The owner's own film, to the
+    // letter but for the cards' names. snd: a sound that ships with the page; bar: what its bar is; under: the blocks it runs from and to
+    sound: { offer: "Bring your own sound", what: "Dialogue, sound effects, ambience and music from your own files", title: "Your own audio", steps: 11, go: "Let's watch", watch: true,
+      learn: ["How to have your characters speak a recording", "How to get enough shots to cover it, with no line cut in half", "The different ways a sound file can be used, and which one to pick", "How to add sound effects, ambience and music", "How to balance how loud everything is"],
+      end: ["This one's a demo, so there's nothing to do but watch. Each time you press Show me, the next thing happens on the page."],
+      film: { keystone: true, volume: "match", lanes: ["sound", "person", "place"], cards: [
+          { kind: "sound", name: "dialogue", snd: "dialogue.mp3", dur: 29.732854, under: ["s0", "s3"], bar: { use: "copy", off: 0 }, lines: [[[0.17,1.48," Well,"],[1.48,1.54," you"],[1.54,1.78," used"],[1.78,1.84," to"],[1.84,2.1," really"],[2.1,2.28," be"],[2.28,2.68," scared"],[2.68,3.18," here."]],[[4.33,5.06," Johnny."]],[[5.7,6.08," You're"],[6.08,6.28," still"],[6.28,7.25," afraid."]],[[7.66,7.94," Stop"],[7.94,8.14," it"],[8.14,8.42," now."]],[[8.42,8.48," I"],[8.48,8.68," mean"],[8.68,9.07," it."]],[[13.46,13.66," They're"],[13.69,14.02," coming"],[14.02,14.36," to"],[14.36,14.68," get"],[14.68,15.16," you,"],[15.16,16.03," Barbara."]],[[16.9,17.3," Stop"],[17.3,17.79," it."]],[[18.19,18.4," You're"],[18.4,19.16," ignorant."]],[[19.39,19.58," They're"],[19.58,19.94," coming"],[19.94,20.32," for"],[20.32,20.66," you,"],[20.66,21.36," Barbara."]],[[22.36,22.54," Stop"],[22.54,23," it."]],[[23,23.24," You're"],[23.24,23.52," acting"],[23.52,23.76," like"],[23.76,23.88," a"],[23.88,24.64," child."]],[[24.7,25.04," Look,"],[25.04,25.22," they're"],[25.22,25.48," coming"],[25.48,25.74," for"],[25.74,26.16," you."]],[[27.22,27.78," Look,"],[27.78,27.96," there"],[27.96,28.22," comes"],[28.22,28.4," one"],[28.4,28.48," of"],[28.48,28.62," them"],[28.62,29.2," now."]]] },
+          { kind: "sound", name: "ambience", snd: "ambience.wav", dur: 8, under: ["s0", "s3"], bar: { use: "amb", off: 0, db: -12 } },
+          { kind: "sound", name: "strings", snd: "strings.wav", dur: 10, under: ["j2", "s3"], bar: { use: "under", off: 101, db: 0 } },
+          { kind: "sound", name: "footsteps", snd: "footsteps.wav", dur: 5, under: ["j2", "s3"], bar: { use: "copy", off: 165, db: 10 } },
+          { kind: "sound", name: "moan", snd: "moan.wav", dur: 2, t1: 1.69, under: ["s3", "s3"], bar: { use: "copy", off: 69 } },
+          { kind: "sound", name: "clap", snd: "clap.mp3", dur: 4.736875, under: ["s3", "s3"], bar: { use: "copy", off: 118, db: 5 } },
+          { kind: "person", name: "johnny", is: "a clean shaven man with short hair, glasses, a suit, and black leather driving gloves", pron: "he", pic: "johnny" },
+          { kind: "person", name: "zombie", is: "a male zombie in a suit", pron: "he", pic: "zombie", under: ["j2", "s3"] },
+          { kind: "person", name: "zara", is: "a clown woman in a tan double breasted raincoat", pron: "she", pic: "zaranight" },
+          { kind: "place", name: "graveyard", is: "a gravel road in a graveyard", pic: "graveyard" }],
+        shots: [
+          { len: 124, seed: 16705224, keystone: "film", text: "medium shot of Johnny on the left and zara on the right walking along the path amongst tombstones in graveyard. Johnny says \"Well, you used to really be scared here.\" Zara says \"Johnny.\" with an annoyed look on her face.",
+            join: { kind: "cut", seed: 533056523 } },
+          { len: 124, seed: 838694876, keystone: "off", said: {"Stop it now. I mean. it.": "zara"}, text: "Closeup shot of Johnny walking slowly along the path amongst tombstones in graveyard speaking with someone offscreen. Johnny looks to the right and says \"You're still afraid.\". Cut to Zara, walking slowly along the path. She looks to her left and says \"Stop it now. I mean. it.\"",
+            join: { kind: "cut", seed: 432005708 } },
+          { len: 277, seed: 794345504, keystone: "film", said: {"Stop it. You're ignorant.": "zara"}, text: "medium shot of Johnny on the left and zara on the right walking along the path amongst tombstones in graveyard. Johnny leans in and with a gaunt look on his face says \"They're coming to get you, Barbara.\". Zara pulls back a bit, annoyed. She says \"Stop it. You're ignorant.\" Johnny keeps pace with her and leans in saying \"They're coming for you, Barbara.\".  Zara turns off the path and begins walking  on the grass up through the tombstones in graveyard with Johnny following after her. The camera follows close behind them. ",
+            join: { kind: "flow", len: 182, seed: 669902333, text: "The camera follows zara and johnny as they walk through the tombstones in graveyard walking up the hill through the graves, zombie appears from offscreen, ambling towards them slowly. Zara looks back over her shoulder and says \"Stop it. You're acting like a child.\" Johnny says \"Look, they're coming for you.\" Johnny points at zombie and says \"Look, there comes one of them now.\"." } },
+          { len: 175, seed: 738648963, keystone: "off", text: "The camera follows behind zara on the left and johnny trailing behind her on the right as they walk on the grass through the tombstones in graveyard walking up the hill through the graves, zombie ambling towards them slowly.  Zombie nears Zara, stepping through some leaves. Zombie makes a gutteral screech as it lunges at zara. Zombie clamps its mouth around zara's neck as Johnny stands by chuckling silently to himself and clapping politely. ",
+            join: { kind: "cut", seed: 177119275 } }] },
+      begin: (P) => sceneOf(P, SOUND[0].v) },
   };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -176,21 +202,28 @@ window.H3Tutorial = (page) => {
         const r = await fetch(picURL(c.pic)); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" }));
       } else if (c.vid) {
         const r = await fetch(`/h3royale/page/tutorial_${c.vid}.mp4`); if (!r.ok) throw new Error(`its video ${c.name} isn't there`); pics[c.vid] = await page.upload(new File([await r.blob()], c.vid + ".mp4", { type: "video/mp4" }));
+      } else if (c.snd) {
+        const r = await fetch(`/h3royale/page/tutorial_${c.snd}`); if (!r.ok) throw new Error(`its sound ${c.name} isn't there`); pics[c.snd] = await page.upload(new File([await r.blob()], c.snd, { type: c.snd.endsWith(".mp3") ? "audio/mpeg" : "audio/wav" }));
       }
     } catch (e) { page.say("The tutorial's film couldn't be made ready: " + e.message, true); return null; }
     page.say("");
     return pics;
   }
-  function give(T, begin, pics) {
-    const P = page.P(), F = T.film;
+  function give(T, begin, pics, named) {   // named: the same ids every time, for one that is given again at each step
+    const P = page.P(), F = T.film, id = (x) => (named ? "t_" + x : page.uid());
     page.given(() => {
       P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = F.shape || "16:9 (Widescreen)";   // the shape of its picture
-      P.cards = F.cards.map(({ pic, vid, bar, under, ...c }) => ({ id: page.uid(), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid ? { file: pics[vid], t0: 0, t1: 0 } : {}), ...c }));
+      if (F.volume) P.settings.volume = F.volume;
+      if (F.lanes) P.tl = { lanes: F.lanes.map((k) => ({ id: k, home: k, name: { sound: "Sound files", person: "Characters", place: "Places" }[k] })) };   // which rows come first under the shots
+      P.cards = F.cards.map(({ pic, vid, snd, bar, under, lines, ...c }) => ({ id: id(c.name), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid || snd ? { file: pics[vid || snd], t0: 0, t1: 0 } : {}),
+        ...(snd ? { hasAudio: true, start: { use: "copy" } } : {}), ...(lines ? { speech: { file: pics[snd], language: "English", lines: JSON.parse(JSON.stringify(lines)) } } : {}), ...c }));
       for (const c of P.cards) if (c.of) c.of = P.cards.find((x) => x.name === c.of).id;
-      P.shots = F.shots.map(({ join, ...s }) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); return n; });
+      const who = (n) => P.cards.find((x) => x.name === n).id;
+      P.shots = F.shots.map(({ join, said, ...s }, k) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); if (named) { n.id = id("s" + k); n.join.id = id("j" + k); }
+        if (said) n.said = Object.fromEntries(Object.entries(said).map(([q, w]) => [q, { who: who(w) }])); return n; });
       const all = ["s0", "s" + (P.shots.length - 1)], ref = (r) => (r[0] === "j" ? "j:" + P.shots[+r[1]].join.id : "s:" + P.shots[+r[1]].id);
-      P.uses = P.cards.map((c, k) => ({ id: page.uid(), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}),   // named in what the film is
-        ...(F.cards[k].bar ? { ...F.cards[k].bar, who: F.cards[k].bar.who.map((n) => P.cards.find((x) => x.name === n).id) } : {}) }));
+      P.uses = P.cards.map((c, k) => ({ id: id(c.name), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}),   // named in what the film is
+        ...(F.cards[k].bar ? { ...F.cards[k].bar, who: (F.cards[k].bar.who || []).map(who), ...(c.kind === "sound" ? { music: false } : {}) } : {}) }));
       begin(P);
     });
   }
@@ -226,6 +259,7 @@ window.H3Tutorial = (page) => {
     if (which() === "move") return crossing(P, read, sel);
     if (which() === "look") return wardrobe(P, read, sel);
     if (which() === "swap") return swapping(P, read, sel);
+    if (TUTS[which()].watch) return watching(P, read);
 
     if (!read.includes("hello") && !P.cards.length && !P.shots.length) return { n: 1, id: "hello", hello: true, say: [] };
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", by: () => $("#dlg"), say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
@@ -547,6 +581,175 @@ window.H3Tutorial = (page) => {
     return finish(P, 7, [b("Render")], { busy: "Your film is rendering. The whole video is one shot, so give it a few minutes.", end: (s) => `That's ${s} seconds of Zara tap dancing. Press play to watch it.`,
       seen: ["What you hear is the video's own sound. To have new sound made for it, click the video's bar and untick ", b("Keep the video's own sound"), "."] });
   }
+  // ---- one that is watched: at each step the hand works the page's own controls, and the film becomes what that comes to. What is said is about what
+  // has just happened, and ends on what comes next, so one press goes with one line. A step: v, the film as it stands (sceneOf); pick, what is selected; enter,
+  // what has to be open; look, by, say, rows, then as any other; press, on its button; run, what is then done in front of them. Every step gives the whole film
+  // again, so it can be gone back from, skipped through or left half way and always comes to the same
+  const useBar = (n) => () => $(`#lanes .bar[data-use="t_${n}"]`), cardOf_ = (n) => () => $(`#bin .card[data-id="t_${n}"]`), blk = (r) => () => $(`#track .blk[data-ref="${r[0]}:t_${r}"]`);
+  const panelSel = (v) => () => [...document.querySelectorAll("#insp select")].find((x) => [...x.options].some((o) => o.value === v)), panelBtn = (t) => () => [...document.querySelectorAll("#insp button")].find((x) => x.textContent === t);
+  const row_ = (find) => () => { const n = find(); return n && (n.closest(".pr") || n); }, level = () => [...document.querySelectorAll("#insp .pr")].filter((x) => /^Level/.test(x.textContent.trim())).map((x) => x.querySelector("input[type=range]")).find(Boolean);
+  const heard = () => { const n = $("#insp .spokenc"); return n && (n.closest(".part") || n); }, soundSec = () => $('#insp [data-sec="film:audio"]'), dlg = () => ($("#veil").classList.contains("open") ? $("#dlg") : null);
+  const at_ = (r, off) => () => { const n = blk(r)(); if (!n) return null; const q = n.getBoundingClientRect(), len = TUTS.sound.film.shots[+r[1]][r[0] === "j" ? "join" : "len"]; return { getBoundingClientRect: () => new DOMRect(q.left + off / (len.len || len) * q.width - 1, q.top, 2, q.height) }; };
+  const UPTO = "medium shot of Johnny on the left and zara on the right walking along the path amongst tombstones in graveyard. ", COVER = [124, 192, 209, 175];   // COVER: what Cover it comes to there, at 10 s and with cuts
+  const EFFECTS = ["footsteps", "moan", "clap"], quiet_ = (...n) => Object.fromEntries(n.map((x) => [x, { db: 0 }]));
+  // the film at one point: shots, "one", "cover" or all of the owner's; written, whether its prompts are there, or only the "first"; lines, whether they were found; on, the sounds on it: { name: what is different about its bar }
+  function sceneOf(P, { shots, written, lines, on = {}, copy, loud }) {
+    const last = () => "s:" + P.shots[P.shots.length - 1].id;
+    if (written !== true) P.shots.forEach((s, k) => { if (k || written !== "first") s.text = k ? "" : UPTO; s.join.text = ""; });
+    if (shots === "one") P.shots.length = 1;
+    if (shots === "cover") P.shots = COVER.map((len, k) => { const s = k ? page.newShot() : P.shots[0]; if (k) { s.id = "t_c" + k; s.join.id = "t_d" + k; } s.len = s.frames = len; s.join.kind = "cut"; return s; });
+    const kind = (u) => P.cards.find((c) => c.id === u.card).kind, name = (u) => P.cards.find((c) => c.id === u.card).name;
+    P.uses = P.uses.filter((u) => (kind(u) === "sound" ? on[name(u)] : !shots || name(u) !== "zombie"));
+    for (const u of P.uses) { if (shots) u.b = last(); if (kind(u) === "sound") Object.assign(u, on[name(u)]); }
+    if (copy) P.uses.push({ ...P.uses.find((u) => name(u) === copy.of), id: "t_copy", ...copy.bar });
+    if (!lines) delete P.cards.find((c) => c.name === "dialogue").speech;
+    if (!loud) P.settings.volume = "off";
+    P.zoom = Math.max(10, Math.min(44, (innerWidth - 300) / 37));   // all of it in sight
+  }
+  const plain = (use) => ({ use, db: null }), SOUND = [
+    { id: "cards", n: 1, v: { shots: "one" }, in: ["bin", "tl"], enter: () => { const n = cardOf_("clap")(); if (n) n.scrollIntoView({ block: "end" }); }, look: () => around(cardOf_("dialogue")(), cardOf_("clap")()), by: cardOf_("strings"),
+      say: ["Sound files get cards too. Drop a file on the page, or press ", b("+ New"), " and pick ", b("Sound file"), ". These six are for one scene: its dialogue, and everything you hear around it."],
+      then: ["The dialogue is a recording from an old film. Yours could be you, or a voice you made in something like ElevenLabs. Press ", b("Show me"), " to put it on the timeline."],
+      run: () => drop("dialogue", "s0", 0) },
+    { id: "past", n: 2, v: { shots: "one", on: { dialogue: {} } }, in: ["tl"], look: () => around(useBar("dialogue")(), $("#lanes .sndrest")), by: () => { const n = useBar("dialogue")(), q = around(n, $("#lanes .sndrest")); return q && { ...q, closest: (s) => n && n.closest(s) }; },
+      say: ["A sound starts right where you drop it. This one is 30 seconds long and the shot is only 5, so most of it still needs shots to play over."],
+      then: ["If people talk in a recording, have the page find what they say before you add any."],
+      run: async () => { await press(useBar("dialogue")); await press(panelBtn("Find the spoken lines"), true); await pause(900); } },
+    { id: "lines", n: 2, v: { shots: "one", lines: true, on: { dialogue: {} } }, pick: ["use", "dialogue"], in: ["insp", "tl"], look: heard,
+      say: ["Here's every line it heard. They're on the timeline too, right where they're spoken."],
+      rows: [["A word is wrong", "Click in the line and correct it."], ["Two people in one line", "Put the cursor between them and press Enter to split it."], ["The first time", "It downloads a speech model (1.6 GB)."]],
+      run: () => press(() => $("#lanes .songmore")) },
+    { id: "cover", n: 3, v: { shots: "one", lines: true, on: { dialogue: {} } }, pick: ["use", "dialogue"], in: ["tl"], enter: () => { if (!dlg() && $("#lanes .songmore")) $("#lanes .songmore").click(); }, look: dlg,
+      say: ["Press ", b("Add shots to cover it"), " at the end of the bar and this opens. It adds as many shots as the recording needs, and puts every cut in a pause between two lines."],
+      rows: [["Longest clip", "The longest any one shot or bridge can be."], ["Joined by", [b("Bridges"), " run one shot into the next. ", b("Cuts"), " don't."]]],
+      run: async () => { await press(() => [...document.querySelectorAll("#dlg .seg button")].find((x) => x.textContent === "Cuts")); await slide(() => $("#dlg input[type=range]"), 10); await press(() => $("#dlg .dfoot .go"), true); } },
+    { id: "covered", n: 3, v: { shots: "cover", lines: true, on: { dialogue: {} } }, in: ["tl"], look: () => around(...document.querySelectorAll("#track .blk")), by: () => $("#track .blk"),
+      say: ["Now there's a shot for all of it. They're ordinary shots, so you can change them like any others. We dragged some of ours around and made one a bridge."],
+      then: ["Next they need prompts."],
+      run: async () => { scene({ lines: true, on: { dialogue: {} } }); await pause(1500); await press(blk("s0")); await write(() => $("#insp .words textarea"), "Johnny says /1 Zara says /2 with an annoyed look on her face."); await pause(500); } },
+    { id: "who", n: 4, v: { lines: true, written: "first", on: { dialogue: {} } }, pick: ["shot", "s:t_s0"], in: ["insp", "tl"], look: () => $("#insp .fld.words"),
+      say: ["Write who says what, so the right person talks. The lines you hear in a shot are listed under its prompt. Click one to put it in, or type its number like we did: /1 turns into line 1."],
+      then: ["The rest are written the same way. Let's hear some of it."], press: "Play it",
+      run: async () => { scene({ written: true, lines: true, on: { dialogue: {} } }); await hear(0, 222); } },
+    { id: "copy", n: 5, v: { written: true, lines: true, on: { dialogue: {} } }, pick: ["use", "dialogue"], in: ["tl"], look: useBar("dialogue"),
+      say: ["This is a ", b("Direct copy"), ", which is what every sound file starts as. It's the only sound while it plays, and the picture is made to match it, down to the lips."],
+      then: ["H3 won't add any wind or footsteps under it, so we'll put those in. Ambience first."],
+      run: async () => { await drop("ambience", "s0", 0); scene({ written: true, lines: true, on: { dialogue: {}, ambience: plain("copy") } }); await pause(500); await press(useBar("ambience")); } },
+    { id: "used", n: 6, v: { written: true, lines: true, on: { dialogue: {}, ambience: plain("copy") } }, pick: ["use", "ambience"], in: ["insp", "tl"], look: row_(panelSel("amb")),
+      say: [b("Used as"), " is where you choose what a sound file does:"],
+      rows: [["Direct copy", "It's the only sound, and the picture is made to match. For dialogue and sound effects."], ["Overlay", "It plays once, over the finished shots. For music."], ["Ambience", "It loops under the finished shots. For rain, wind or a busy street."], ["Reference", "H3 makes a sound of its own that's like it. We'll cover that in another tutorial."]],
+      run: async () => { await choose(panelSel("amb"), "amb"); await slide(level, -12); await pause(400); } },
+    { id: "amb", n: 6, v: { written: true, lines: true, on: { dialogue: {}, ambience: {} } }, pick: ["use", "ambience"], in: ["tl"], look: useBar("ambience"),
+      say: ["That's an 8 second recording, looped to the end of the film with no seam. Drag either end of the bar to say where it starts and stops."],
+      then: ["Now some music, for when the zombie shows up."],
+      run: async () => { await drop("strings", "j2", 101); scene({ written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: plain("copy") } }); await pause(500); await press(useBar("strings")); await choose(panelSel("amb"), "under"); await pause(300); } },
+    { id: "over", n: 7, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {} } }, pick: ["use", "strings"], in: ["tl"], look: useBar("strings"),
+      say: ["An ", b("Overlay"), " starts where you drop it and plays once. People can talk right over it. H3 never hears an overlay or ambience, so you can change them after you render, and nothing has to render again."],
+      press: "Play it", run: () => hear(596, 712) },
+    { id: "effects", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {} } }, in: ["bin", "tl"], look: blk("s3"),
+      say: ["The last shot has a zombie walking through leaves, a moan and some polite clapping. We want to see those happen as we hear them, so they're going in as ", b("Direct copies"), "."],
+      run: async () => { const on = { dialogue: {}, ambience: {}, strings: {} }; for (const [n, r, off] of [["footsteps", "j2", 165], ["moan", "s3", 69], ["clap", "s3", 118]]) { await drop(n, r, off); on[n] = { db: 0 }; scene({ written: true, lines: true, on: { ...on } }); await pause(350); } } },
+    { id: "match", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, ...quiet_(...EFFECTS) } }, pick: ["shot", "s:t_s3"], in: ["insp", "tl"], look: () => $("#insp .fld.words"),
+      say: ["Drop each one where you want it to happen, and write it in the prompt too. Sounds can overlap, and they can run on from one shot into the next, like the footsteps do."],
+      rows: [["footsteps", "\u201cstepping through some leaves\u201d"], ["moan", "\u201cmakes a gutteral screech\u201d"], ["clap", "\u201cclapping politely\u201d"]],
+      then: ["The footsteps are too quiet, though."],
+      run: async () => { await press(useBar("footsteps")); await slide(level, 10); await pause(300); } },
+    { id: "level", n: 9, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, footsteps: {}, ...quiet_("moan", "clap") } }, pick: ["use", "footsteps"], in: ["insp", "tl"], look: row_(() => level()),
+      say: [b("Level"), " sets how loud a sound is. What 0 means depends on how it's used:"],
+      rows: [["Direct copy", "As loud as the file is."], ["Overlay, Ambience", "As loud as the rest of the scene. Go below 0 to put it in the background."]],
+      then: ["We turned the clap up a little too. Here's how it all sounds."], press: "Play it",
+      run: async () => { scene({ written: true, lines: true, loud: false, on: ALL }); await hear(676, 879); } },
+    { id: "bars", n: 9, v: { written: true, lines: true, on: "all" }, pick: ["use", "clap"], in: ["tl"], look: useBar("clap"),
+      say: ["If something lands in the wrong spot, fix it right on the timeline."], press: "Show me",
+      run: async () => {
+        const v = (bar, copy) => scene({ written: true, lines: true, on: { ...ALL, clap: bar }, copy }), px = page.P().zoom / 24;
+        await shift("clap", -48 * px); v({ off: 70 }); await pause(700);
+        await stretch(() => $(".h.r", useBar("clap")()), useBar("clap"), -50 * px); v({ off: 70, run: 55 }); await pause(700);
+        await shift("clap", 56 * px, "Alt"); v({ off: 70, run: 55 }, { of: "clap", bar: { off: 126 } }); await pause(1000); } },
+    { id: "moved", n: 9, v: { written: true, lines: true, on: "all" }, pick: ["use", "clap"], in: ["tl"], look: useBar("clap"),
+      say: ["We moved it, shortened it, made a copy, and put it all back."],
+      rows: [["Drag the bar", "Moves it."], ["Drag an end", "Shortens it."], ["Alt and drag", "Makes a copy."], ["Choose its part", "On its card. Picks which stretch of the file is used."]],
+      then: ["One last thing, for the film as a whole."],
+      run: async () => { await press(() => $("#toFilm")); const s = await until(soundSec); await seen(s); if (!s.open) await press(() => $("summary", soundSec())); await choose(panelSel("match"), "match"); } },
+    { id: "film", n: 10, v: { written: true, lines: true, loud: true, on: "all" }, in: ["insp"], enter: async () => { const s = await until(soundSec); if (s && !s.open) s.open = true; }, look: soundSec,
+      say: [b("Loudness normalization"), " brings your saved video to a common loudness for online video. Nothing renders again when you change it."],
+      rows: [["Whole film", "One change for all of it, so quiet parts stay quieter than loud ones."], ["Moment by moment", "Quiet parts come up and loud parts come down."]], press: "Next", run: null },
+  ], ALL = Object.fromEntries(["dialogue", "ambience", "strings", ...EFFECTS].map((n) => [n, {}]));
+  const scene = (v) => give(TUTS[which()], (P) => sceneOf(P, v.on === "all" ? { ...v, on: ALL } : v), mark().pics, true);
+  const stepAt = () => SOUND.findIndex((w) => !(mark().read || []).includes(w.id));
+  const stands = () => { const P = page.P(); return JSON.stringify([P.cards.map((c) => [c.id, c.name, !!c.speech]), P.shots.map((s) => [s.id, s.len, s.text, s.join.kind, s.join.len, s.join.text]), P.uses.map((u) => [u.id, u.a, u.b, u.use, u.off, u.run, u.db])]); };
+  let acting = false, stood = "";
+  async function stand(k) {   // the film as it is at that step, and what is open there
+    const w = SOUND[k]; if (dlg()) page.closeDialog();
+    scene(w ? w.v : { written: true, lines: true, loud: true, on: "all" });
+    if (w && w.pick) page.select(w.pick[0], w.pick[0] === "use" ? "t_" + w.pick[1] : w.pick[1]);
+    const sc = $("#tlscroll"); if (sc) sc.scrollLeft = 0;
+    stood = stands();
+    if (w && w.enter) await w.enter();
+  }
+  async function advance(k, by) {   // by: 1, what comes next, in front of them; -1, back a step
+    if (acting) return; acting = true;
+    const w = SOUND[k], q = $("#tutfx .gotit").getBoundingClientRect(); stop();
+    try {
+      if (by > 0 && w.run) {
+        if (stands() !== stood) await stand(k);   // they changed something meanwhile
+        const r = running = { moves: [], made: [], x: q.left + q.width / 2, y: q.top + q.height / 2 };
+        put(el("div", { class: "hush" })); put(el("div", { class: "skip", text: "Click anywhere to skip" }));
+        r.hand = put(el("i", { class: "hand", style: `left:${r.x}px;top:${r.y}px` }));
+        try { await w.run(); await pause(250); } catch (e) { if (!r.off) console.error(e); }
+        page.player.pause(); if (running === r) stop();
+      }
+      if (!on() || !TUTS[which()].watch) return;
+      const read = mark().read || []; keep({ read: by > 0 ? [...read, w.id] : read.filter((x) => x !== SOUND[k - 1].id) });
+      await stand(k + by); page.save();
+    } finally { acting = false; }
+  }
+  function watching(P, read) {
+    if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
+    const k = stepAt(), w = SOUND[k];
+    if (w) return { ...w, watch: k };
+    const s = finish(P, 11, [b("Render")], { busy: "Your film is rendering. It's four shots and a bridge, so give it a few minutes.", end: (n) => `That's ${n} seconds, and every sound in it came from a file. Press play to watch it.`,
+      seen: ["Got a script? Have a voice made for all of it as one recording, then cover it with shots like we did here."] });
+    if (s.id === "renderfalse") Object.assign(s, { show: null, done: true, say: ["That's the whole scene. Press ", b("Render"), " to see it, or ", b("Done"), " if you came to watch."] });
+    return s;
+  }
+  // what the hand does there, for real: over the page like Show me, and then on the control itself
+  async function until(find) { for (let k = 0; k < 60; k++) { const n = find(); if (n && n.getBoundingClientRect().width) return n; if (running) await pause(50); else await wait(50); } if (running) throw new Error("not on the page: " + find); return null; }
+  async function seen(n) { const p = n.closest("#insp, #bin"), q = p && p.getBoundingClientRect(), a = n.getBoundingClientRect(); if (q && (a.top < q.top || a.bottom > q.bottom)) { n.scrollIntoView({ block: "center", behavior: "smooth" }); await pause(500); } }
+  async function press(find, only) {   // only: shown, and what it comes to is given instead
+    const n = await until(find);
+    await seen(n); await click(find); if (!only) { const x = find(); if (x.matches(".blk")) page.select("shot", x.dataset.ref); else x.click(); } await pause(350);   // a shot is chosen as the mouse goes down
+  }
+  async function drop(name, r, off) { const n = await until(cardOf_(name)); await seen(n); await pull(cardOf_(name), at_(r, off)); }
+  async function choose(find, value) {
+    const n = await until(find); await seen(n); await go(mid(n), 750); await tap();
+    const q = n.getBoundingClientRect(), list = put(el("div", { class: "choices", style: `left:${q.left}px;top:${q.bottom + 2}px;min-width:${q.width}px` }, ...[...n.options].map((o) => el("div", { class: o.value === n.value ? "on" : "", text: o.text }))));
+    fx.append(running.hand); await pause(700);
+    const it = list.children[[...n.options].findIndex((o) => o.value === value)]; await go(mid(it), 700); it.classList.add("to"); await tap(); await pause(200); list.remove();
+    const x = find(); x.value = value; x.dispatchEvent(new Event("change", { bubbles: true })); await pause(400);
+  }
+  async function slide(find, value) {
+    const n = await until(find); await seen(n);
+    const q = n.getBoundingClientRect(), from = +n.value, x = (v) => q.left + 8 + (v - n.min) / (n.max - n.min) * (q.width - 16), y = q.top + q.height / 2, N = Math.max(1, Math.abs(value - from));
+    await go({ x: x(from), y }, 750); await move(running.hand, [{ scale: 1 }, { scale: 0.72 }], 160);
+    await Promise.all([go({ x: x(value), y }, 900), (async () => { for (let k = 1; k <= N; k++) { await pause(900 / N); const m = find(); m.value = from + (value - from) * k / N; m.dispatchEvent(new Event("input", { bubbles: true })); } })()]);
+    find().dispatchEvent(new Event("change", { bubbles: true })); await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160); await pause(300);
+  }
+  async function write(find, text) {   // into the box itself, so what it makes of it is seen
+    const n = await until(find); await seen(n); const q = n.getBoundingClientRect(); await go({ x: q.left + q.width * 0.6, y: q.bottom - 12 }, 750); await tap();
+    n.focus({ preventScroll: true }); n.setSelectionRange(n.value.length, n.value.length);
+    for (const ch of text) { const t = find(); t.setRangeText(ch, t.selectionStart, t.selectionEnd, "end"); t.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ch })); await pause(ch === "/" ? 500 : /\d/.test(ch) ? 900 : 34); }
+  }
+  async function shift(name, px, key) {   // a bar dragged along, or with key held
+    const n = useBar(name)(); if (!n) return; const q = n.getBoundingClientRect(); await go(mid(n), 700); await move(running.hand, [{ scale: 1 }, { scale: 0.72 }], 160);
+    const g = put(el("i", { class: "hit", style: `left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px` }, key ? el("b", { text: key }) : null)); fx.append(running.hand); if (key) await pause(500);
+    await go({ x: running.x + px, y: running.y }, 1100, g); await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160); g.remove();
+  }
+  async function hear(a, z) {
+    const p = page.player, r = running; r.hand.style.display = "none"; p.seek(a); p.play();
+    try { for (;;) { await wait(50); live(r); const f = p.frameNow(); if (f >= z || f < a) break; } } finally { p.pause(); r.hand.style.display = ""; }
+  }
+  for (const t of ["keydown", "keyup"]) window.addEventListener(t, (e) => { if (!acting) return; if (t === "keydown") stop(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
   // several things looked at as one
   const around = (...ns) => { const q = ns.filter(Boolean).map((n) => n.getBoundingClientRect()); if (!q.length) return null;
     const l = Math.min(...q.map((r) => r.left)), t_ = Math.min(...q.map((r) => r.top)), r_ = Math.max(...q.map((r) => r.right)), m = Math.max(...q.map((r) => r.bottom)); return { matches: () => false, getBoundingClientRect: () => new DOMRect(l, t_, r_ - l, m - t_) }; };
@@ -600,6 +803,7 @@ window.H3Tutorial = (page) => {
     strip = el("div", { id: "tut" }); fx = el("div", { id: "tutfx" }); drawn = "";
     $("#top").after(strip); document.body.append(fx); $("#app").classList.add("tut");
     page.applyLay(); page.draw();
+    if (TUTS[which()].watch && SOUND[stepAt()]) stand(stepAt());
   }
   function restore() {
     Object.assign(lay, lay.before); delete lay.before;
@@ -629,7 +833,8 @@ window.H3Tutorial = (page) => {
     const words = (q) => q.filter(Boolean).map((x) => (typeof x === "string" ? x : el("b", { class: x.kind || "", text: x.text }))), eg = [s.eg || ""].flat();
     const said = [el("div", { class: "say" }, ...words(s.say)),
       s.eg ? el("div", { class: "eg" }, el("div", { class: s.copy ? "brief" : "" }, ...eg.map((x) => (x.lit ? el("mark", { text: x.text }) : x.text || x)))) : null, s.live ? el("div", { class: "live" }) : null];
-    const press = [s.copy ? el("button", { class: "copy", text: copied === s.copy ? "Copy again" : "Copy", onpointerdown: (e) => e.preventDefault(), onclick: () => copyOut(s.text || s.eg) }) : null,
+    const press = [s.watch > 0 ? el("button", { text: "Back", onclick: () => advance(s.watch, -1) }) : null, s.watch != null ? el("button", { class: "gotit", text: s.press || "Show me", onclick: () => advance(s.watch, 1) }) : null,
+      s.copy ? el("button", { class: "copy", text: copied === s.copy ? "Copy again" : "Copy", onpointerdown: (e) => e.preventDefault(), onclick: () => copyOut(s.text || s.eg) }) : null,
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
       s.next && s.look ? gotIt(s) : s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer.name}.jpg to your computer`, onclick: () => hand(s.offer) }, el("img", { src: picURL(s.offer.pic), draggable: "false" }), "No picture? Save this one") : null,
@@ -646,7 +851,7 @@ window.H3Tutorial = (page) => {
     const covered = (n) => veil && !(n.nodeType && ($("#dlg").contains(n) || strip.contains(n)));   // by a window it isn't in
     // up: a text box's name sits on its top edge, and is part of it
     for (const [k, find] of [["act", !inHand && s.act], ["also", !inHand && s.also], ["goal", s.goal], ["look", s.look]]) {
-      const n = (find && find()) || null, own = !!n && !!note && !!n.nodeType && note.contains(n), r = n && n.getBoundingClientRect(), far = (k === "act" || k === "look") && r ? out(n) : 0, hid = !r || !r.width || own || over || covered(n) || running || !!far;
+      const n = (find && find()) || null, own = !!n && !!note && !!n.nodeType && note.contains(n), r = n && n.getBoundingClientRect(), far = (k === "act" || k === "look") && r ? out(n) : 0, hid = !r || !r.width || own || over || covered(n) || running || acting || !!far;
       if (n && !own && (k === "act" || k === "look")) reach(n, far);
       let g = fx.querySelector(".ring." + k); if (!g) fx.append(g = el("i", { class: "ring " + k }));
       g.style.display = hid ? "none" : "";
@@ -657,7 +862,7 @@ window.H3Tutorial = (page) => {
       if (!note) continue;
       const at = (s.by && s.by()) || (own ? null : n), q = at && at.getBoundingClientRect();
       for (const x of note.querySelectorAll(".next, .copy")) x.classList.toggle("now", x === n);
-      note.style.display = over || inHand || far || (at && covered(at)) ? "none" : "";
+      note.style.display = over || inHand || acting || far || (at && covered(at)) ? "none" : "";
       if (!held || !note.dataset.side) beside(note, at, q);
     }
   }

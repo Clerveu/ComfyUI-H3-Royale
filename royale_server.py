@@ -1,7 +1,7 @@
 """The Royale results page, served by Comfy itself: http://<comfy>:8188/h3royale
 
   GET  /h3royale                      the page (royale_page/index.html, read from disk on every request)
-  GET  /h3royale/page/<file>          the page's own .js and .css files, and the tutorials' pictures and videos
+  GET  /h3royale/page/<file>          the page's own .js and .css files, and the tutorials' pictures, videos and sounds
   GET  /h3royale/musicvideo            the music video page (royale_page/musicvideo.html): a song, its lyrics and
                                       a timeline of shots, written out as a storyboard for the Royale node
   GET  /h3royale/storyboard           the storyboard page (royale_page/storyboard.html): a film as shots, joins and
@@ -80,7 +80,7 @@ RUN_ID = re.compile(r"^[0-9]{8}_[0-9]{6}$")
 FILE = re.compile(r"^[A-Za-z0-9_.-]+\.(json|mp4|png|jpg)$")
 SB_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 SB_FILE = re.compile(r"^[A-Za-z0-9_-]{1,80}\.mp4$")
-PAGE_FILE = re.compile(r"^[a-z0-9_.-]+\.(js|css|jpg|mp4)$")
+PAGE_FILE = re.compile(r"^[a-z0-9_.-]+\.(js|css|jpg|mp4|mp3|wav)$")
 BOOT = time.time()
 CACHES = ("pieces", "read", "masks", "places")   # read: what pieces' words and references were read as, under the pieces' limit
 
@@ -971,8 +971,9 @@ def register(routes):
         name = request.match_info["file"]
         if not PAGE_FILE.match(name) or not os.path.isfile(os.path.join(PAGE_DIR, name)):
             raise web.HTTPNotFound()
-        if name.endswith((".jpg", ".mp4")):
-            return web.FileResponse(os.path.join(PAGE_DIR, name), headers={"Content-Type": "image/jpeg" if name.endswith(".jpg") else "video/mp4"})
+        kind = {".jpg": "image/jpeg", ".mp4": "video/mp4", ".mp3": "audio/mpeg", ".wav": "audio/wav"}.get(os.path.splitext(name)[1])
+        if kind:
+            return web.FileResponse(os.path.join(PAGE_DIR, name), headers={"Content-Type": kind})
         return await static(name, "text/css" if name.endswith(".css") else "application/javascript")(request)
 
     @routes.get("/h3royale/howto")

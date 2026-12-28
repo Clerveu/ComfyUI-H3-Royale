@@ -7780,7 +7780,7 @@ void main() {
   // what each card does (cards.js), at #cards
   const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => greet() });
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, select, player, making: () => making && making.c }) : null;
 
   // the first thing anyone sees: what the page adds to their words and how to change it (once, and not to be skipped); then, for someone new, where to begin
   async function greet() {
