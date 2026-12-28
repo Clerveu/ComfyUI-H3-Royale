@@ -7363,14 +7363,21 @@ void main() {
   window.addEventListener("beforeunload", (e) => { if (auto()) saveNow(); else if (unsaved()) { e.preventDefault(); e.returnValue = ""; } noteView(true); });
 
   // what each card does (cards.js), at #cards
-  const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => { if (P && !lay.tools && !$("#veil").classList.contains("open") && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools(); } });
+  const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => greet() });
   // the tutorial (tutorial.js), only at ?tutorial for now
   const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, making: () => making && making.c }) : null;
+
+  // the first thing anyone sees: what the page adds to their words and how to change it (once, and not to be skipped); then, for someone new, where to begin
+  async function greet() {
+    if (!P || guide.up() || $("#veil").classList.contains("open")) return;
+    if (tutorial && !pref["sb.how"]) await tutorial.start("how");
+    if (!lay.tools && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools();
+  }
 
   (async () => {
     try { await panelInfo(); } catch (e) { say("This page needs the H3 Royale boxes loaded in Comfy: " + e.message, true); }
     await H3P.ready;   // the person's settings, kept in Comfy
-    if (H3P.has("sb.tools")) lay.tools = pref["sb.tools"]; else if (lay.tools) H3P.keep("sb.tools", lay.tools);   // picked in this browser before Comfy kept it
+    if (H3P.has("sb.tools")) lay.tools = pref["sb.tools"]; else if (lay.tools && !lay.before) H3P.keep("sb.tools", lay.tools);   // picked in this browser before Comfy kept it (before: a tutorial has it on Basic)
     applyTools(); applyMotion();
     readLib().then(() => { if (P) drawBin(); });
     await readMods();   // the RefMod library, where there is one
@@ -7380,6 +7387,6 @@ void main() {
       if (!(list.length && await openProject(list[0].id))) await newProject();
     }
     if (tutorial) $("#bTuts").style.display = "";
-    if (!lay.tools && !guide.up() && !(tutorial && (tutorial.on() || tutorial.browsing())) && !$("#veil").classList.contains("open")) askTools();
+    greet();
   })();
 })();

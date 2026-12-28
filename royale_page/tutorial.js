@@ -15,11 +15,18 @@ window.H3Tutorial = (page) => {
   const NELL = { kind: "person", name: "nell", pron: "she", pic: "nell" }, KITCHEN = { kind: "place", name: "kitchen", pic: "kitchen" };
   // each stands on its own (the owner): what it is offered as, its window, how many parts it has, and film: what it comes to when it is finished.
   // With begin, the tutorial starts on that film, and begin takes out what the person is to do; own: the first of its shots they add themselves
+  const FILM1 = { cards: [{ ...NELL, is: LIKE.person }, { ...KITCHEN, is: LIKE.place }], shots: [{ len: 124, text: FIRST("Nell") }] };
   const TUTS = {
+    // what the page adds to their words, and how to change it: before anything else the first time the page is opened (the owner, 12-27), so it isn't
+    // offered with the others. words: its window, in place of what they'll learn. Its film is only there to be looked at, and is gone afterwards
+    how: { launch: true, title: "What this tool does", steps: 5, go: "Show me how",
+      words: ["H3 needs a lot of specific formatting in its prompts to work well. You write what happens in a shot, and this tool adds that formatting for you.",
+        "Sometimes what it adds won't suit your shot. If something comes out in a way you didn't ask for, you can look at everything that was added, and change it or take it out."],
+      film: FILM1, begin: () => {} },
     first: { offer: "Make your first shot", what: "Someone, somewhere, saying something", title: "Your first shot", steps: 7,
       learn: ["What's where on the page", "What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"],
       end: ["You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", ["good"], " further down the line."],
-      film: { cards: [{ ...NELL, is: LIKE.person }, { ...KITCHEN, is: LIKE.place }], shots: [{ len: 124, text: FIRST("Nell") }] } },
+      film: FILM1 },
     take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 5,
       learn: ["How to keep the background still from one shot to the next", "What a bridge is, and how it gets from one shot into another", "What to write in a bridge, and how long to make it"],
       end: ["You'll finish with two shots and a bridge that play as one take, longer than any single shot can be."],
@@ -128,7 +135,7 @@ window.H3Tutorial = (page) => {
   const cameFrom = () => { const m = mark(), P = page.P(); return on() && m.back ? m.back : P && P.id; };   // from one tutorial into another: what was open before the first
   // a film of its own, always: what they had open is left as it is, and opened again when this is over. again: from the start, if it was left part way
   async function start(id, again) {
-    const T = TUTS[id], half = (tuts()[id] || {}).film, back = cameFrom();
+    const T = TUTS[id], half = (tuts()[id] || {}).film, back = T.launch && !(on() && which() === id) ? page.P().id : cameFrom();   // launch: back to what was open, another tutorial too
     browse(false);
     if (half && !again) {
       const ok = page.P().id === half || await page.openProject(half);
@@ -139,7 +146,7 @@ window.H3Tutorial = (page) => {
     if (!await page.newProject("last")) return;
     if (half) await page.deleteFilm(half).catch(() => {});
     ready(T, T.begin, pics);
-    if (!H3P.has("sb.tools")) H3P.keep("sb.tools", "basic");
+    if (!H3P.has("sb.tools") && !T.launch) H3P.keep("sb.tools", "basic");   // launch: they are asked after it
     saved = copied = null; played = tried = false;
     keep({ which: id, read: [], over: false, back, pics }); setTut(id, { film: page.P().id });
     page.save(); page.draw();
@@ -177,7 +184,7 @@ window.H3Tutorial = (page) => {
       if (how === "later") page.say(`${TUTS[id].title} is in Tutorials, where you left it.`);
     } finally { going = false; }
   }
-  const stopNow = () => leave(mark().read.includes("hello") ? "later" : "never");
+  const stopNow = () => leave(TUTS[which()].launch ? "drop" : mark().read.includes("hello") ? "later" : "never");
   function ending() {   // is the film they made kept: asked at the end of every tutorial
     if ($("#tutend")) return;
     const end = el("div", { id: "tutend", class: "tutwin" }), go = (how) => () => { end.remove(); leave(how); }, keep_ = el("button", { class: "go", text: "Save it", onclick: go("save") });
@@ -241,6 +248,7 @@ window.H3Tutorial = (page) => {
     const best = (kind) => of(kind).find(used) || of(kind).find((c) => (c.pics || []).length) || of(kind)[0];
     const star = best("person"), place = best("place");
 
+    if (which() === "how") return added(P, read, sel);
     if (which() === "take") return long(P, read, sel);
     if (which() === "motion") return motion(P, read, sel, star, place);
     if (which() === "move") return crossing(P, read, sel);
@@ -380,6 +388,33 @@ window.H3Tutorial = (page) => {
     if (!played) return { n: 5, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), say: [`That's one take, ${secs(all)} seconds long, with no cut in it. Press play to watch it.`] };
     return { n: 5, id: "seen", bar: true, done: true, say: ["If a bridge ever cuts or jumps, compare the two shots beside it. The more they differ, the more the bridge's prompt has to say about how to get from one to the other. And watch out for camera movement, because a bridge tends to carry on whatever its shots were doing."] };
   }
+  // What the page adds to a shot's words: seen, one line of it taken out or changed, and where to put it back. All on the page's own controls, where they
+  // are in any film. The line is the one after what someone says: plain words, and easy to want gone
+  function added(P, read, sel) {
+    if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
+    const sh = P.shots[0], at = "s:" + (sh || {}).id, sent = b("What it is sent"), whole = b("Whole film"), WAS = "She stops talking.";
+    if (!sh) return { n: 1, id: "broken", by: () => $("#tl"), say: ["Something this needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
+    const line = () => $('#sentpre [data-pid="say:stop"]'), theirs = (o) => Object.entries(o || {}).find(([k, v]) => k !== "say:stop" || v !== WAS), own = theirs(sh.parts), it = own || theirs(P.parts);
+    const pressed = (q, t) => () => [...document.querySelectorAll(q + " button")].find((x) => x.textContent === t), button = pressed("#insp", "What it is sent"), film = () => $("#toFilm");
+    if (it && read.includes("gone")) {
+      if (!own && sel.type) return { n: 5, in: ["insp"], id: "tofilm", act: film, show: () => click(film), say: ["You changed it in every shot, so it's kept in ", whole, ". Press it."] };
+      return { n: 5, in: ["insp"], id: "back", look: () => [...document.querySelectorAll("#insp .setrow, #insp .fs-line")].find((x) => /Put back/.test(x.textContent)), next: "back", after: () => { H3P.keep("sb.how", true, true); leave("drop"); },
+        say: [b("Put back"), " undoes it."], then: ["To write everything a shot is sent yourself, switch to ", b("Full"), " and press ", b("Send it as written"), " under ", sent, "."] };
+    }
+    if (!sel.ids || sel.ids.length !== 1 || sel.ids[0] !== at) return { n: 1, in: ["tl"], id: "open", act: block(sh), show: () => click(block(sh)), say: ["This is a shot. Click it to open it."] };
+    if (!lay.sentView) return { n: 2, in: ["insp"], id: "sent", act: button, show: () => click(button), say: ["This box is where you write. Press ", sent, " to see everything H3 gets."] };
+    if (it && (!$("#sentpre *") || (line() && line().textContent === WAS))) return { n: 4, in: ["insp"], id: "going", quiet: true, say: [] };   // said once it is seen to go
+    if (it) return { n: 4, in: ["insp"], id: "gone" + !!it[1], look: it[1] ? line : () => $('#sentpre [data-pid="words"]'), next: "gone", say: [it[1] ? "That's what H3 gets now." : "It's gone, and H3 won't get it."] };
+    const ta = () => $("#dlg .partta");
+    if ($("#veil").classList.contains("open") && ta()) return ta().value.trim() === WAS ? { n: 4, id: "change", act: ta, say: ["Delete this to leave it out, or write what you want there."] }
+      : { n: 4, id: "put", act: pressed("#dlg", "On this shot"), also: pressed("#dlg", "In the whole film"), say: ["Now pick where: only ", b("On this shot"), ", or ", b("In the whole film"), "."] };
+    return { n: 3, in: ["insp"], id: "line", act: line, show: () => click(line), say: ["Everything in ", b("orange"), " was added for you. This line is there so she doesn't babble once she's done talking. Say you don't want it. Click it."] };
+  }
+  // the first time, nothing but what it points at can be pressed: it can't be closed, or wandered away from
+  const must = () => on() && !!TUTS[which()].launch && !H3P.pref["sb.how"];
+  const meant = (n) => { if (!n || !n.closest || n.closest("#tutfx, #tuthello, #dlg, #veil2")) return true; const q = step && !step.hello ? [step.act, step.also].map((f) => f && f()) : []; return q.some((a) => a && a.contains(n)); };
+  for (const t of ["pointerdown", "mousedown", "click", "dblclick", "contextmenu", "dragstart", "dragover", "drop", "beforeinput", "keydown"])
+    window.addEventListener(t, (e) => { if (!must() || meant(e.target)) return; e.stopImmediatePropagation(); if (t !== "keydown") e.preventDefault(); }, true);
   // Continuous motion: one prompt repeated with small changes, the place held in one framing, and a keystone under all of it. The
   // film is given; the keystone, the framing, and the prompt pasted twice and changed once are theirs to do
   function motion(P, read, sel, star, place) {
@@ -573,7 +608,7 @@ window.H3Tutorial = (page) => {
   function now() {
     const s = here(), at = () => $('#binp .tabs [data-tab="film"]');
     if ((s.in || []).includes("bin") && lay.binTab === "lib") return { n: s.n, eg: s.eg, id: "library", say: ["Go back to this film's cards."], act: at, show: () => click(at) };
-    s.note = !s.bar && !s.hello;
+    s.note = !s.bar && !s.hello && !s.quiet;
     return s;
   }
   let lastKey = 0, played = false, tried = false;   // tried: a render was asked for here, so what is said in red is about it
@@ -586,7 +621,7 @@ window.H3Tutorial = (page) => {
   const FOLDS = { bin: false, insp: false, tl: false, lanes: {}, kfold: {}, hideShy: false, tlH: null }, fresh = (k) => JSON.parse(JSON.stringify(FOLDS[k]));
   function unfold() { const was = JSON.stringify(Object.keys(FOLDS).map((k) => lay[k] || null)); for (const k in FOLDS) lay[k] = fresh(k); return JSON.stringify(Object.keys(FOLDS).map((k) => lay[k] || null)) !== was; }
   function open() {
-    if (!lay.before) { lay.before = {}; for (const k in FOLDS) lay.before[k] = lay[k] === undefined ? fresh(k) : lay[k]; }
+    if (!lay.before) { lay.before = {}; for (const k in FOLDS) lay.before[k] = lay[k] === undefined ? fresh(k) : lay[k]; if (TUTS[which()].launch) { lay.before.sentView = !!lay.sentView; lay.sentView = false; } }
     lay.tools = "basic"; page.applyTools();   // for this film; the choice they made is kept as it was, and is back when this is over
     unfold(); page.keepLay();
     if (lay.binTab !== "film") lay.binTab = "film";
@@ -596,17 +631,17 @@ window.H3Tutorial = (page) => {
   }
   function restore() {
     Object.assign(lay, lay.before); delete lay.before;
-    if (H3P.has("sb.tools")) lay.tools = H3P.pref["sb.tools"];
+    lay.tools = H3P.has("sb.tools") ? H3P.pref["sb.tools"] : null;
     page.applyTools(); page.applyLay(); page.keepLay(); page.draw();
+    if (!lay.tools && !browsing()) page.askTools();   // someone new, after what is shown first
   }
   function close() { stop(); for (const h of document.querySelectorAll("#tuthello, #tutend")) h.remove(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut", "tutbar"); barred = false; }
   // what it is for, in a window before the first line (the owner's words)
   function hello() {
-    const T = TUTS[which()], go_ = el("button", { class: "go", text: "Let's make one", onclick: () => keep({ read: [...(mark().read || []), "hello"] }) });
+    const T = TUTS[which()], go_ = el("button", { class: "go", text: T.go || "Let's make one", onclick: () => keep({ read: [...(mark().read || []), "hello"] }) });
     document.body.append(el("div", { id: "tuthello", class: "tutwin" }, el("div", { class: "dlg" },
-      el("div", { class: "dhead" }, el("h2", { text: T.title }), el("button", { class: "x", text: "✕", title: "Not now", onclick: stopNow })),
-      el("p", { text: "In this tutorial you'll learn:" }),
-      el("ul", {}, ...T.learn.map((t) => el("li", { text: t }))),
+      el("div", { class: "dhead" }, el("h2", { text: T.title }), must() ? null : el("button", { class: "x", text: "✕", title: "Not now", onclick: stopNow })),
+      ...(T.words ? T.words.map((t) => el("p", { text: t })) : [el("p", { text: "In this tutorial you'll learn:" }), el("ul", {}, ...T.learn.map((t) => el("li", { text: t })))]),
       T.end ? el("p", {}, ...T.end.map((t) => (typeof t === "string" ? t : el("i", { text: t[0] })))) : null,
       el("div", { class: "dfoot" }, el("span", { class: "grow" }), go_))));
     go_.focus();
@@ -628,7 +663,7 @@ window.H3Tutorial = (page) => {
       s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
       s.done ? el("button", { class: "go", text: "Done", onclick: ending }) : null, el("span", { class: "grow" }),
       el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" })))].filter(Boolean);
-    const out_ = el("button", { class: "x", text: "✕", title: "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow });
+    const out_ = must() ? null : el("button", { class: "x", text: "✕", title: TUTS[which()].launch ? "Close" : "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow });
     if (s.note) fx.append(el("div", { class: "note" }, out_, ...said, s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), el("span", {}, ...words([v].flat()))))) : null, s.then ? el("div", { class: "say then" }, ...words(s.then)) : null, el("div", { class: "press" }, ...press)));
     if (s.bar) strip.append(el("div", {}, ...said.filter(Boolean)), ...press, out_);
     if ($("#app").classList.toggle("tutbar", !!s.bar) !== barred) { barred = !!s.bar; page.applyLay(); page.draw(); }
@@ -672,7 +707,7 @@ window.H3Tutorial = (page) => {
   }
   // a panel too short for what is in it: it is brought into sight, until they scroll it themselves; from then on, which way it is
   let theirs_ = false, went = 0;
-  const holder = (n) => (n && n.nodeType && n.closest("#insp, #bin")) || null;
+  const holder = (n) => { if (!n || !n.nodeType) return null; const v = n.closest(".sv"), a = n.getBoundingClientRect(), q = v && v.getBoundingClientRect(); return q && (a.bottom > q.bottom || a.top < q.top) && a.height < q.height ? v : n.closest("#insp, #bin"); };   // .sv scrolls inside the panel
   function out(n) {
     const p = holder(n); if (!p) return 0;
     const a = n.getBoundingClientRect(), q = p.getBoundingClientRect(); if (!a.width) return 0;
@@ -775,7 +810,7 @@ window.H3Tutorial = (page) => {
         el("div", { class: "in" }, el("div", { class: "hd" }, el("h3", { text: T.offer }), half ? el("span", { class: "st half", text: "Part way" }) : t.done ? el("span", { class: "st done", text: "✓ Done" }) : null), el("div", { class: "what", text: T.what }), el("ul", {}, ...T.learn.map((x) => el("li", { text: x }))),
           el("div", { class: "acts" }, btn(half ? "Continue" : t.done ? "Do it again" : "Start", () => start(id), "go"), half ? btn("Start over", over) : null, el("span", { class: "grow" }), btn("Open the finished film", () => look(id)))));
     };
-    shelf = el("div", { id: "tutshelf" }, el("div", { class: "wrap" }, el("div", { class: "top" }, el("h2", { text: "Tutorials" }), el("span", { class: "grow" }), el("button", { text: "Back to your film", onclick: putAway })), el("button", { class: "cardsway", onclick: page.cards }, el("b", { text: "What each card does" }), el("span", { class: "dim", text: "Every kind of card, with an example" })), el("div", { class: "tiles" }, ...Object.entries(TUTS).map(tile))));
+    shelf = el("div", { id: "tutshelf" }, el("div", { class: "wrap" }, el("div", { class: "top" }, el("h2", { text: "Tutorials" }), el("span", { class: "grow" }), el("button", { text: "Back to your film", onclick: putAway })), el("button", { class: "cardsway", onclick: page.cards }, el("b", { text: "What each card does" }), el("span", { class: "dim", text: "Every kind of card, with an example" })), el("button", { class: "cardsway", onclick: () => start("how", true) }, el("b", { text: "What this tool adds to your prompts" }), el("span", { class: "dim", text: "And how to change it or take it out" })), el("div", { class: "tiles" }, ...Object.entries(TUTS).filter(([, T]) => !T.launch).map(tile))));
     document.body.append(shelf);
   }
   window.addEventListener("hashchange", () => (browsing() || location.hash === "#cards" ? shelve() : putAway()));   // #cards: the card guide, over this page (cards.js)
@@ -783,5 +818,5 @@ window.H3Tutorial = (page) => {
   window.addEventListener("keydown", (e) => { if (!shelf && !$("#tutend")) return; if ($("#veil2").classList.contains("open")) return; if (e.key === "Escape") { if ($("#tutend")) $("#tutend").remove(); else putAway(); } e.stopImmediatePropagation(); }, true);
 
   tick(); shelve();
-  return { on, start, nextShot, browse, browsing, list: Object.entries(TUTS).map(([id, t]) => ({ id, offer: t.offer, what: t.what })) };
+  return { on, start, nextShot, browse, browsing, list: Object.entries(TUTS).filter(([, t]) => !t.launch).map(([id, t]) => ({ id, offer: t.offer, what: t.what })) };
 };
