@@ -11,11 +11,11 @@ window.H3Tutorial = (page) => {
   // the lines to type, the owner's to the letter with their names in them
   const FIRST = (N) => `${N} walks in and says "First tip - make sure you give characters enough to say or do, or they'll babble."`;
   // how a card is best described: a short phrase that starts with "a", what it is and what stands out, as H3's guide and the owner's own cards have it. Of the two drawn pictures
-  const LIKE = { person: "a woman with a dark bob and an orange jacket", place: "a kitchen with teal cabinets and red curtains" };
-  const NELL = { kind: "person", name: "nell", pron: "she", pic: "nell" }, KITCHEN = { kind: "place", name: "kitchen", pic: "kitchen" };
+  const LIKE = { person: "a clown woman with red pigtails and a rainbow striped top", place: "a circus tent with a popcorn cart and a teal ring" };
+  const ZARA = { kind: "person", name: "zara", pron: "she", pic: "zaraflat" }, CIRCUS = { kind: "place", name: "circus", pic: "circus" };
   // each stands on its own (the owner): what it is offered as, its window, how many parts it has, and film: what it comes to when it is finished.
   // With begin, the tutorial starts on that film, and begin takes out what the person is to do; own: the first of its shots they add themselves
-  const FILM1 = { cards: [{ ...NELL, is: LIKE.person }, { ...KITCHEN, is: LIKE.place }], shots: [{ len: 124, text: FIRST("Nell") }] };
+  const FILM1 = { cards: [{ ...ZARA, is: LIKE.person }, { ...CIRCUS, is: LIKE.place }], shots: [{ len: 124, text: FIRST("Zara") }] };
   const TUTS = {
     // what the page adds to their words, and how to change it: before anything else the first time the page is opened (the owner, 12-27), so it isn't
     // offered with the others. words: its window, in place of what they'll learn. Its film is only there to be looked at, and is gone afterwards
@@ -88,37 +88,11 @@ window.H3Tutorial = (page) => {
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
   // ---- two pictures for someone with none to hand: saved to their computer, to be picked there like any other
-  const PICS = {
-    nell: { w: 1024, h: 1024, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400"><rect width="400" height="400" fill="#f3dcc0"/><circle cx="200" cy="190" r="165" fill="#f8e9d4"/>
-      <path d="M108 178c0-74 40-116 94-116s92 42 92 116v84c0 16-14 26-30 26H138c-18 0-30-10-30-26z" fill="#3a2430"/>
-      <path d="M52 400c4-66 44-96 100-106h96c56 10 96 40 100 106z" fill="#e8a020"/><path d="M152 294l48 58 48-58 20 6-34 100h-68l-34-100z" fill="#c9830f"/><path d="M166 290h68l-34 50z" fill="#fff4e2"/>
-      <path d="M176 236h48v52c0 16-48 16-48 0z" fill="#d99a78"/><path d="M138 164c0-46 26-68 62-68s62 22 62 68c0 56-30 98-62 98s-62-42-62-98z" fill="#efb794"/>
-      <path d="M132 176c-4-60 24-92 70-92 44 0 70 30 68 92-10-10-18-28-22-46-28 18-72 22-96 8-4 16-10 30-20 38z" fill="#3a2430"/>
-      <g fill="none" stroke="#3a2430" stroke-width="5" stroke-linecap="round"><path d="M158 158c8-6 18-6 26-1M216 157c8-5 18-5 26 1"/></g>
-      <ellipse cx="172" cy="178" rx="8" ry="10" fill="#2b1a22"/><ellipse cx="229" cy="178" rx="8" ry="10" fill="#2b1a22"/><circle cx="175" cy="175" r="2.6" fill="#fff"/><circle cx="232" cy="175" r="2.6" fill="#fff"/>
-      <path d="M201 184c-3 10-7 17-6 20 2 3 8 3 11 1" fill="none" stroke="#c98463" stroke-width="4" stroke-linecap="round"/><path d="M177 224c12 13 35 13 47 0" fill="none" stroke="#b3434a" stroke-width="6" stroke-linecap="round"/>
-      <circle cx="156" cy="206" r="11" fill="#e88f7c" opacity=".45"/><circle cx="245" cy="206" r="11" fill="#e88f7c" opacity=".45"/>
-      <circle cx="200" cy="366" r="6" fill="#8a5606"/></svg>` },
-    kitchen: { w: 1280, h: 720, svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360"><rect width="640" height="360" fill="#cfe0d2"/><rect y="282" width="640" height="78" fill="#b98a5e"/>
-      <g stroke="#a37548" stroke-width="2"><path d="M0 306h640M0 332h640M90 282l-40 78M210 282l-18 78M330 282v78M450 282l20 78M560 282l44 78"/></g>
-      <g fill="#dcebe0" stroke="#bcd2c1" stroke-width="1.5"><rect y="140" width="640" height="44"/><path d="M0 162h640M40 140v44M80 140v44M120 140v44M160 140v44M200 140v44M240 140v44M280 140v44M320 140v44M360 140v44M400 140v44M440 140v44M480 140v44M520 140v44M560 140v44M600 140v44" fill="none"/></g>
-      <rect x="236" y="26" width="168" height="112" rx="4" fill="#fff"/><rect x="244" y="34" width="152" height="96" fill="#9fd4ee"/><path d="M244 130v-26c24-18 44-10 64 0 26-20 60-16 88-2v28z" fill="#7dbb74"/><circle cx="366" cy="56" r="12" fill="#fff3b0"/><path d="M320 34v96M244 82h152" stroke="#fff" stroke-width="6"/>
-      <path d="M228 20h60c-4 40-24 66-52 76zM412 20h-60c4 40 24 66 52 76z" fill="#e2684f"/><rect x="222" y="16" width="196" height="7" rx="3.5" fill="#7a5230"/>
-      <rect x="0" y="186" width="640" height="12" fill="#f4efe4"/><rect y="198" width="640" height="88" fill="#3f7f86"/>
-      <g fill="#4b929a"><rect x="14" y="208" width="92" height="68" rx="4"/><rect x="118" y="208" width="92" height="68" rx="4"/><rect x="222" y="208" width="92" height="68" rx="4"/><rect x="534" y="208" width="92" height="68" rx="4"/></g>
-      <g fill="#f0c75e"><circle cx="96" cy="222" r="4"/><circle cx="128" cy="222" r="4"/><circle cx="304" cy="222" r="4"/><circle cx="544" cy="222" r="4"/></g>
-      <rect x="386" y="180" width="136" height="106" rx="4" fill="#eceff1"/><rect x="386" y="180" width="136" height="16" rx="4" fill="#59636b"/><rect x="402" y="222" width="104" height="52" rx="5" fill="#39434b"/><path d="M402 212h104" stroke="#9aa5ac" stroke-width="5" stroke-linecap="round"/><g fill="#59636b"><circle cx="404" cy="203" r="3.5"/><circle cx="420" cy="203" r="3.5"/><circle cx="488" cy="203" r="3.5"/><circle cx="504" cy="203" r="3.5"/></g>
-      <path d="M408 178c0-22 12-34 28-34s28 12 28 34z" fill="#d9453d"/><path d="M462 162l20-12" stroke="#d9453d" stroke-width="8" stroke-linecap="round"/><path d="M418 146c2-20 34-20 36 0" fill="none" stroke="#2f2f33" stroke-width="5"/>
-      <rect x="28" y="92" width="150" height="8" rx="2" fill="#7a5230"/><g><circle cx="54" cy="74" r="17" fill="#fff"/><circle cx="54" cy="74" r="10" fill="#d8e6ee"/><circle cx="92" cy="74" r="17" fill="#fff"/><circle cx="92" cy="74" r="10" fill="#f3d3c6"/><rect x="124" y="66" width="18" height="26" rx="3" fill="#e8a020"/><rect x="148" y="58" width="18" height="34" rx="3" fill="#7dbb74"/></g>
-      <path d="M560 0v46" stroke="#444" stroke-width="3"/><path d="M526 78c4-24 18-34 34-34s30 10 34 34z" fill="#e8a020"/><ellipse cx="560" cy="80" rx="18" ry="7" fill="#fff3b0"/>
-      <rect x="60" y="160" width="60" height="26" rx="3" fill="#c98f54"/><path d="M70 160c4-16 36-16 40 0z" fill="#e0b27a"/><path d="M176 186v-14h22v14z" fill="#c2603f"/><path d="M187 172c-14-6-12-22-4-26 2 8 6 8 6 16 2-10 8-12 12-10-2 10-6 16-14 20z" fill="#4f9a55"/></svg>` },
-  };
-  for (const [name, p] of Object.entries(PICS)) {
-    const im = new Image();
-    im.onload = () => { const c = Object.assign(document.createElement("canvas"), { width: p.w, height: p.h }); c.getContext("2d").drawImage(im, 0, 0, p.w, p.h); c.toBlob((b) => { p.file = new File([b], name + ".png", { type: "image/png" }); }, "image/png"); };
-    im.src = p.url = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(p.svg);
+  const picURL = (pic) => `/h3royale/page/tutorial_${pic}.jpg`;
+  async function hand(c) {
+    const r = await fetch(picURL(c.pic)).catch(() => null); if (!r || !r.ok) return page.say("The picture couldn't be saved: it isn't there", true);
+    const u = URL.createObjectURL(await r.blob()); el("a", { href: u, download: c.name + ".jpg" }).click(); setTimeout(() => URL.revokeObjectURL(u), 60000); saved = c.name;
   }
-  function hand(name) { const u = URL.createObjectURL(PICS[name].file), a = el("a", { href: u, download: name + ".png" }); a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); saved = name; }
   let saved = null;
   let inHand = false;   // anything being dragged: what it is dragged to is what is pointed at then
   document.addEventListener("dragstart", () => { inHand = true; });
@@ -199,9 +173,7 @@ window.H3Tutorial = (page) => {
     page.say("Getting the film ready…");
     try {
       for (const c of F.cards) if (c.pic) {
-        for (let k = 0; PICS[c.pic] && !PICS[c.pic].file && k < 50; k++) await wait(100);   // drawn as the page opens
-        if (PICS[c.pic]) { pics[c.pic] = await page.upload(PICS[c.pic].file); continue; }
-        const r = await fetch(`/h3royale/page/tutorial_${c.pic}.jpg`); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" }));
+        const r = await fetch(picURL(c.pic)); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" }));
       } else if (c.vid) {
         const r = await fetch(`/h3royale/page/tutorial_${c.vid}.mp4`); if (!r.ok) throw new Error(`its video ${c.name} isn't there`); pics[c.vid] = await page.upload(new File([await r.blob()], c.vid + ".mp4", { type: "video/mp4" }));
       }
@@ -237,7 +209,7 @@ window.H3Tutorial = (page) => {
   const nextOne = () => $("#tutfx .note .next");
   const card = (c) => () => $(`#bin .card[data-id="${c.id}"]`) || $("#bin .binhead.shut") || $("#bin input.find");
   const block = (sh) => () => $(`#track .blk[data-ref="s:${sh.id}"]`);
-  const PIC = { person: "nell", place: "kitchen" };
+  const MADE = { person: ZARA, place: CIRCUS };
   const b = (text, kind) => ({ text, kind });   // a name in its card's colour, or something to find on the page
   const nameOf = (c) => b(c.kind === "person" ? cap(c.name) : c.name, c.kind);
   const typing = (at) => { const n = at(); return !!n && (n === document.activeElement || n.contains(document.activeElement)); };
@@ -274,12 +246,12 @@ window.H3Tutorial = (page) => {
         return { n, id: kind + "add", act: add, show: () => click(add), say: ["That's all ", nameOf(c), " needs. Press ", b("Add to film"), "."] };
       }
       if (!its) return { n, in: ["bin"], id: kind + "open", act: card(c), show: () => click(card(c)), say: ["Click ", nameOf(c), "'s card to open it."] };
-      if (unnamed || typing(name)) return { n, in: where, id: kind + "name" + unnamed, by: name, act: () => (unnamed || Date.now() - lastKey < 1200 ? name() : nextOne()), next: unnamed ? null : "blur", show: unnamed ? () => type(name, PIC[kind]) : null,
+      if (unnamed || typing(name)) return { n, in: where, id: kind + "name" + unnamed, by: name, act: () => (unnamed || Date.now() - lastKey < 1200 ? name() : nextOne()), next: unnamed ? null : "blur", show: unnamed ? () => type(name, MADE[kind].name) : null,
         say: one ? ["Give them a name, in one word. Typing that name in a shot's prompt is what adds them to the shot."] : ["Give it a name, in one word."] };
       if (unseen) {
-        const box = () => $(at + ".add.wide") || $(at + ".pics .add"), pic = PIC[kind];
-        return { n, in: where, id: kind + "pic" + (saved === pic), act: box, show: () => click(box), offer: saved === pic ? null : pic,
-          say: saved === pic ? [`It's in your downloads as ${pic}.png. Press `, b("+ Pictures"), " and pick it."] : one ? ["Press ", b("+ Pictures of them"), " and pick a photo or a drawing from your computer, so they look the same in every shot."] : ["Give it a picture the same way: press ", b("+ Pictures of the place"), "."] };
+        const box = () => $(at + ".add.wide") || $(at + ".pics .add"), ours = MADE[kind];
+        return { n, in: where, id: kind + "pic" + (saved === ours.name), act: box, show: () => click(box), offer: saved === ours.name ? null : ours,
+          say: saved === ours.name ? [`It's in your downloads as ${ours.name}.jpg. Press `, b("+ Pictures"), " and pick it."] : one ? ["Press ", b("+ Pictures of them"), " and pick a photo or a drawing from your computer, so they look the same in every shot."] : ["Give it a picture the same way: press ", b("+ Pictures of the place"), "."] };
       }
       if (untold) return { n, in: where, id: kind + "is" + blank, by: described, eg: LIKE[kind], act: () => (blank || Date.now() - lastKey < 1200 ? described() : nextOne()), next: blank ? null : "blur", show: blank ? () => type(described, LIKE[kind]) : null,
         say: one ? ["Under ", b("Who this is"), ", say what they are and what stands out about them, in a short phrase that starts with \"a\" or \"an\". Like this:"] : ["Describe the place the same way, under ", b("What this place is"), ". Like this:"] };
@@ -660,7 +632,7 @@ window.H3Tutorial = (page) => {
     const press = [s.copy ? el("button", { class: "copy", text: copied === s.copy ? "Copy again" : "Copy", onpointerdown: (e) => e.preventDefault(), onclick: () => copyOut(s.text || s.eg) }) : null,
       s.show ? el("button", { class: "how", text: "Show me", onclick: () => play(step) }) : null,
       s.next && s.look ? gotIt(s) : s.next ? el("button", { class: "go next", text: "Next", onclick: () => { if (s.next === "blur") document.activeElement.blur(); else past(s); } }) : null,
-      s.offer ? el("button", { class: "offer", title: `Save ${s.offer}.png to your computer`, onclick: () => hand(s.offer) }, el("img", { src: PICS[s.offer].url, draggable: "false" }), "No picture? Save this one") : null,
+      s.offer ? el("button", { class: "offer", title: `Save ${s.offer.name}.jpg to your computer`, onclick: () => hand(s.offer) }, el("img", { src: picURL(s.offer.pic), draggable: "false" }), "No picture? Save this one") : null,
       s.done ? el("button", { class: "go", text: "Done", onclick: ending }) : null, el("span", { class: "grow" }),
       el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" })))].filter(Boolean);
     const out_ = must() ? null : el("button", { class: "x", text: "✕", title: TUTS[which()].launch ? "Close" : "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow });
@@ -806,7 +778,7 @@ window.H3Tutorial = (page) => {
     const tile = ([id, T]) => {
       const t = tuts()[id] || {}, half = !!t.film, btn = (text, fn, cls) => el("button", { class: cls || "", text, onclick: fn });
       const over = async () => { if (await page.ask(`Start “${T.title}” over? The film you have in it so far is deleted.`, { yes: "Start over" })) start(id, true); };
-      return el("div", { class: "tile", "data-tut": id }, el("div", { class: "pics" }, ...T.film.cards.filter((c) => c.pic || c.vid).map((c) => (c.vid ? el("video", { src: `/h3royale/page/tutorial_${c.vid}.mp4`, muted: true, preload: "metadata" }) : el("img", { src: PICS[c.pic] ? PICS[c.pic].url : `/h3royale/page/tutorial_${c.pic}.jpg`, class: c.kind, draggable: "false" })))),
+      return el("div", { class: "tile", "data-tut": id }, el("div", { class: "pics" }, ...T.film.cards.filter((c) => c.pic || c.vid).map((c) => (c.vid ? el("video", { src: `/h3royale/page/tutorial_${c.vid}.mp4`, muted: true, preload: "metadata" }) : el("img", { src: picURL(c.pic), class: c.kind, draggable: "false" })))),
         el("div", { class: "in" }, el("div", { class: "hd" }, el("h3", { text: T.offer }), half ? el("span", { class: "st half", text: "Part way" }) : t.done ? el("span", { class: "st done", text: "✓ Done" }) : null), el("div", { class: "what", text: T.what }), el("ul", {}, ...T.learn.map((x) => el("li", { text: x }))),
           el("div", { class: "acts" }, btn(half ? "Continue" : t.done ? "Do it again" : "Start", () => start(id), "go"), half ? btn("Start over", over) : null, el("span", { class: "grow" }), btn("Open the finished film", () => look(id)))));
     };
