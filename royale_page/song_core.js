@@ -107,8 +107,13 @@
   // a cut through a line later.
   // o: {frames, lines: where sung lines start (frames from the stretch's start), beats: the same for beats, max: the
   //     longest clip in seconds, bridges: true | false, exact: the stretch has shots after it, so it ends on its last
-  //     frame or as near as H3's lengths allow}
-  // -> {pieces: [{shot, bridge}] (frames; bridge: the bridge after it as rendered, 0 = a cut or the end), used: frames covered}
+  //     frame or as near as H3's lengths allow, ends: where each line ends, for talk, where that is known: a cut then
+  //     goes in the pause between two lines however short it is, and the last clip runs past the recording's end where
+  //     stopping short would lose words ([] with no lines: nobody knows where the words are), after: the stretch starts
+  //     with the bridge out of a shot that is there already}
+  // Clips joined by cuts add up to 17k + 5 for each of them, so which frame they can end on is set by how many there
+  // are: the last few frames are never worth another clip, or the count comes from that and not from the longest clip.
+  // -> {pieces: [{shot, bridge}] (frames; bridge: the bridge after it as rendered, 0 = a cut or the end), used: frames covered, lead: that first bridge on screen}
   function fill(o) {
     const end = Math.floor(o.frames), H = 5, lines = [...(o.lines || [])].sort((a, b) => a - b), beats = o.beats || [];
     if (end < MIN_LEN) return { pieces: [], used: 0 };
@@ -118,11 +123,19 @@
     // how long a line is taken to last, where o.ends doesn't say (in the lines' own order, which is then by time): to the next line, or one and a half times the usual gap (3 to 8 s)
     const gaps = lines.slice(1).map((t, i) => t - lines[i]).sort((a, b) => a - b), usual = gaps.length ? gaps[gaps.length >> 1] : 4 * FPS;
     const D = Math.min(8 * FPS, Math.max(3 * FPS, 1.5 * usual)), ends = o.ends || lines.map((t, i) => Math.min(i + 1 < lines.length ? lines[i + 1] : Infinity, t + D));
-    const top = end + 9, cut = new Float32Array(top + 1);   // what a cut at each frame costs
+    const talk = !!o.ends && !o.exact, limit = o.exact ? end + 8 : talk ? end + 16 : end;
+    const top = limit + 1, cut = new Float32Array(top + 1);   // what a cut at each frame costs
     let li = 0, bi = 0;
     for (let f = 0; f <= top; f++) {
       while (li < lines.length && ends[li] <= f) li++;          // lines[li]: the first line not over yet
       while (bi < beats.length && beats[bi] < f - 1.5) bi++;
+      if (o.ends) {   // talk: both ends of every line are known
+        const a = li < lines.length ? lines[li] : Infinity, z = li ? ends[li - 1] : -Infinity, to = a - f, since = f - z;
+        if (to < 0) cut[f] = Math.min(-to, ends[li] - f) > 3 ? 40 : 4;   // inside a line, or on the edge of one
+        else if (to <= 1.2 * FPS) cut[f] = 0.02 * Math.abs(to - Math.min(0.5 * FPS, (a - z) / 2)) + (Math.min(to, since) < 2 ? 0.5 : 0);   // in the pause ahead of a line
+        else cut[f] = 0.6;
+        continue;
+      }
       let lead = Infinity, hit = false;
       for (let k = li; k < lines.length && lines[k] - f <= 1.2 * FPS; k++) { const d = lines[k] - f;
         if (d < 0.25 * FPS && d >= -0.75 * FPS) hit = true;        // on a line, or in its first 0.75 s: what the page flags
@@ -135,9 +148,13 @@
     // a clip under 2.5 s only when nothing else fits; and of two ways with as many clips, the one without a short one among long ones
     const short = (n) => (n < 60 ? 0.8 * (60 - n) / 60 : 0) + 0.15 * Math.pow(Math.max(0, maxF - n) / maxF, 2);
     const INF = 1e18, cs = new Float64Array(top + 1).fill(INF), cb = new Float64Array(top + 1).fill(INF), ps = new Int32Array(top + 1).fill(-1), pb = new Int32Array(top + 1).fill(-1);
-    const limit = o.exact ? end + 8 : end, last = (e) => (o.exact ? 60 * Math.abs(end - e) : 600 * (end - e) / FPS);   // the stretch is covered, whatever the cuts cost
+    const said = Math.min(end, lines.length ? Math.max(...ends) : end);   // talk: where the last word ends, as far as is known
+    const last = (e) => { const d = Math.abs(end - e);   // what ending there costs: under one of H3's steps short of the end is let go, more is not
+      if (o.exact) return d <= 8 ? 0.25 * d : 60 * d;
+      if (e >= end) return d ? 0.5 + 0.02 * d : 0;
+      return d < 17 && (!talk || d < 3 || said <= e + 2) ? 0.02 * d : 600 * d / FPS; };
     let best = INF, bestAt = -1, bestLen = 0;
-    cs[0] = 0;
+    (o.after ? cb : cs)[0] = 0;
     for (let f = 0; f <= limit; f++) {
       if (cs[f] < INF) for (const g of shots) {   // a shot from f: the film's last, or on to what follows
         const e = f + g; if (e > limit) break;
@@ -154,12 +171,12 @@
       }
     }
     if (bestAt < 0) return { pieces: [], used: 0 };
-    const out = [{ shot: bestLen, bridge: 0 }];
+    const out = [{ shot: bestLen, bridge: 0 }]; let lead = 0;
     for (let f = bestAt; f > 0;) {   // back along the way it came
-      if (o.bridges) { const b0 = ps[f], s0 = pb[b0]; out.unshift({ shot: b0 - s0, bridge: f - b0 + 2 * H }); f = s0; }
+      if (o.bridges) { const b0 = ps[f], s0 = pb[b0]; if (!b0) { lead = f; break; } out.unshift({ shot: b0 - s0, bridge: f - b0 + 2 * H }); f = s0; }
       else { const s0 = ps[f]; out.unshift({ shot: f - s0, bridge: 0 }); f = s0; }
     }
-    return { pieces: out, used: bestAt + bestLen };
+    return { pieces: out, used: bestAt + bestLen, lead };
   }
 
   window.SONG = { FPS, LANGS, analyze, beats, findLyrics, parseLRC, toLRC, autoOffset, fill };

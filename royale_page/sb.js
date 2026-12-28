@@ -6317,7 +6317,7 @@ void main() {
         say(s.lines.length ? `${s.lines.length} spoken line${s.lines.length === 1 ? "" : "s"} found.` : "No speech was heard in it.");
         return;
       }
-    } catch (e) { reading.delete(file); say("Couldn't find the spoken lines: " + e.message, true); drawInspector(); }
+    } catch (e) { const m = "Couldn't find the spoken lines: " + e.message; reading.delete(file); say(m, true); drawInspector(); return m; }
   }
   const pieces_ = (t) => (/[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]/.test(t) ? t.match(/\s*[^\s]/gu) : t.match(/\s*\S+/g)) || [];
   // a line's words typed over: those still there keep their times, the new ones share the time between them
@@ -6391,25 +6391,38 @@ void main() {
   function linesTick(F, raw) { for (const { sp, l, raw: r } of laneLines) { const f = r ? raw : F; sp.classList.toggle("now", f >= l.a && f < l.z); } }
 
   // ---- shots for the rest of a recording: from the film's end, or in place of its last shot while that is still blank.
-  // Every cut just ahead of a spoken line, as Auto timeline's are of a sung one
-  // The bridge out of a last shot that stays is the length nearest the usual that doesn't end inside a line
+  // Every cut in a pause between spoken lines, as Auto timeline's are ahead of a sung one
+  // start: from there, a shot first; else with bridges, a last shot that stays has the bridge out of it settled too (over)
   function talkPlan(u, o, start) {
-    const K = timesOf(u), last = P.shots[P.shots.length - 1], redo = isBlank(last), all = spokenAll().filter((l) => howOf(l.u) === "copy"), end = filmEnd(K);
-    const usual = newJoin().len, over = [...BRIDGES].filter((b) => b <= o.max * FPS).sort((p, q) => Math.abs(p - usual) - Math.abs(q - usual)).find((b) => !all.some((l) => end + b > l.a - 6 && end + b < l.z)) || usual;
-    const from = start != null ? start : redo ? K.at.get(sref(last)) : end + (o.bridges ? over : 0), ls = all.filter((l) => l.z > from);
-    return { redo, over, ...shotsFor(wouldEnd(u, K) - from, ls.map((l) => l.a - from), o, false, [], ls.map((l) => l.z - from)) };
+    const K = timesOf(u), last = P.shots[P.shots.length - 1], redo = isBlank(last), after = start == null && !redo && o.bridges;
+    const from = start != null ? start : redo ? K.at.get(sref(last)) : filmEnd(K), ls = spokenAll().filter((l) => howOf(l.u) === "copy" && l.z > from);
+    const { shots, lead: over } = shotsFor(wouldEnd(u, K) - from, ls.map((l) => l.a - from), { ...o, after }, false, [], ls.map((l) => l.z - from));
+    return { redo, over, shots };
   }
-  function askTalkCover(id) {
-    const u = P.uses.find((x) => x.id === id); if (!u || !P.shots.length) return;
-    const c = cardOf(u.card), keep_ = lay.talk || {}, o = { max: keep_.max || Math.max(5, Math.ceil(rawOn(P.shots[P.shots.length - 1]) / FPS)), bridges: keep_.bridges == null ? joinsAs() !== "cut" : keep_.bridges };
-    const go = el("button", { class: "go", onclick: () => { closeDialog(); lay.talk = o; keepLay(); coverTalk(u, o); } }), how = el("div", { class: "seg" });
-    const paint = () => { const n = talkPlan(u, o).shots.length; go.textContent = `Cover it (${n} shot${n === 1 ? "" : "s"})`; go.disabled = !n;
-      how.replaceChildren(...[[true, "Bridges", "One shot runs into the next with no cut"], [false, "Cuts", "The next shot simply starts"]].map(([k, t, tip]) => el("button", { class: o.bridges === k ? "on" : "", text: t, title: tip, onclick: () => { o.bridges = k; paint(); } }))); };
-    paint();
-    const known = c.speech && c.speech.file === c.file;
-    dialog(dlgHead(`Cover all of ${cardName(c)}`),
-      known ? null : el("div", { class: "row" }, el("span", { class: "note grow", text: "Find its spoken lines first to have the cuts fall between them." }), el("button", { text: "Find the spoken lines", onclick: async () => { closeDialog(); await findSpoken(c); if (P.uses.some((x) => x.id === id) && linesOf(cardOf(c.id)).length) askTalkCover(id); } })),
-      slider("Longest clip", { min: 2, max: 15, step: 1, value: Math.min(15, o.max), rest: 15, fmt: (v) => v + " s", set: (v) => { o.max = v; paint(); }, tip: "Each shot and bridge runs as long as this allows and ends just ahead of a spoken line." }),
+  function askTalkCover(id) {   // where the lines aren't known yet, finding them is what the window asks for first
+    const use = () => P && P.uses.find((x) => x.id === id), u0 = use(); if (!u0 || !P.shots.length) return;
+    const keep_ = lay.talk || {}, o = { max: Math.min(15, keep_.max || Math.max(5, Math.ceil(rawOn(P.shots[P.shots.length - 1]) / FPS))), bridges: keep_.bridges == null ? joinsAs() !== "cut" : keep_.bridges };
+    const go = el("button", { onclick: () => { const u = use(); closeDialog(); if (!u) return; lay.talk = o; keepLay(); coverTalk(u, o); } }), how = el("div", { class: "seg" }), first = el("div", { class: "linesfirst" });
+    let failed = "";
+    const count = () => { const u = use(), c = u && cardOf(u.card), n = u ? talkPlan(u, o).shots.length : 0, known = c && c.speech && c.speech.file === c.file;
+      go.textContent = `Cover it${known ? "" : " without them"} (${n} shot${n === 1 ? "" : "s"})`; go.className = known ? "go" : ""; go.disabled = !n; };
+    const joins = () => how.replaceChildren(...[[true, "Bridges", "One shot runs into the next with no cut"], [false, "Cuts", "The next shot simply starts"]].map(([k, t, tip]) => el("button", { class: o.bridges === k ? "on" : "", text: t, title: tip, onclick: () => { o.bridges = k; joins(); count(); } })));
+    const lines = () => {
+      const u = use(), c = u && cardOf(u.card); if (!c) return;
+      const job = reading.get(c.file), known = c.speech && c.speech.file === c.file; count();
+      if (job) {
+        first.replaceChildren(el("div", { class: "note warn spokenwait", "data-file": c.file, text: job.say }));
+        const wait = () => setTimeout(() => { if (!first.isConnected) return; if (reading.has(c.file)) wait(); else lines(); }, 300);
+        wait(); return;
+      }
+      if (known) { first.replaceChildren(...(linesOf(c).length ? [] : [el("div", { class: "note", text: "No speech was heard in it." })])); return; }
+      const need = el("div", { class: "note", style: "display:none", text: "The first time, this downloads a speech model (1.6 GB)." }); hasSpeech().then((ok) => { if (!ok) need.style.display = ""; });
+      first.replaceChildren(...[el("div", { class: "note warn", text: "Find the spoken lines first, so no shot or bridge ends in the middle of one." }), failed ? el("div", { class: "note warn", text: failed }) : null,
+        el("button", { class: "go", text: "Find the spoken lines", onclick: () => { failed = ""; findSpoken(c).then((e) => { failed = e || ""; }); lines(); } }), need].filter(Boolean));
+    };
+    joins(); lines();
+    dialog(dlgHead(`Cover all of ${cardName(cardOf(u0.card))}`), first,
+      slider("Longest clip", { min: 2, max: 15, step: 1, value: o.max, rest: 15, fmt: (v) => v + " s", live: (v) => { o.max = v; count(); }, set: (v) => { o.max = v; count(); }, tip: "Each shot and bridge runs as long as this allows and ends between two spoken lines." }),
       prow("Joined by", how), dlgFoot(null, el("button", { text: "Cancel", onclick: closeDialog }), go));
   }
   function coverTalk(u, o) {
@@ -6794,10 +6807,10 @@ void main() {
   // clips over a stretch of `frames`, their joins set; lineAt, beatAt: where sung lines start and where the beats fall
   // in it, in frames. Shots and bridges alike get the words for every clip
   function shotsFor(frames, lineAt, o, exact, beatAt, lineEnds) {
-    const r = SONG.fill({ frames, lines: lineAt, ends: lineEnds, beats: beatAt || [], max: o.max, bridges: o.bridges, exact }), every = (o.every || "").trim();
+    const r = SONG.fill({ frames, lines: lineAt, ends: lineEnds, beats: beatAt || [], max: o.max, bridges: o.bridges, after: o.after, exact }), every = (o.every || "").trim();
     const shots = r.pieces.map((p) => { const s = Object.assign(newShot(), { len: p.shot, frames: p.shot, text: every });
       Object.assign(s.join, holdPatch(P.flowHold || 0)); if (p.bridge) Object.assign(s.join, { kind: "flow", len: p.bridge - 10, frames: p.bridge, text: every }); else s.join.kind = "cut"; return s; });
-    return { shots, used: r.used };
+    return { shots, used: r.used, lead: r.lead };
   }
   function layShots(k0, k1, shots, song) {   // shots in place of P.shots[k0 .. k1], inside an edit
     const at = startsAt(), lastS = P.shots[k1], isEnd = k1 === P.shots.length - 1, from = at.get(sref(P.shots[k0]));
