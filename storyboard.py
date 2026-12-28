@@ -50,7 +50,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              piece, on a line of its own: from the take's first frame. -audio 4 on a later line
                              stops it. A sound on its own, not a video's soundtrack
      mix audio 4 -8         the media loader's sound 4 is laid under the finished take's own sound from this
-                             shot on, 8 dB below it (the number is optional: -8 when left out). H3 never hears
+                             shot on, 8 dB below it (the number is optional: 0 when left out). H3 never hears
                              it. On a later shot, mix audio 4 -4 changes its level, gliding across the bridge
                              before that shot; -audio 4 stops it the same way. Above the first piece, on a line
                              of its own: from the take's first frame. mix audio 4 frame 48 -8 starts it on frame 48
@@ -265,7 +265,7 @@ REF_LINE = re.compile(r"(?i)^\s*(video|audio)s?\s+(\d+(?:\s*,\s*(?:(?:video|audi
 COPY_LINE = re.compile(r"(?i)^\s*copy\s+audio\s+(\d+)\s*$")
 ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
 MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?(\s+loop(?:\s+(\d+))?(?:\s+fade\s+(\d+))?)?\s*$")
-MIX_LEVEL = -8.0   # dB under the take's own sound, when a mix line gives no number
+MIX_LEVEL = 0.0   # dB under the take's own sound, when a mix line gives no number
 LOOP_FADE = 12     # frames a looped sound comes in and goes out over, when its line doesn't say
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture|lora)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")

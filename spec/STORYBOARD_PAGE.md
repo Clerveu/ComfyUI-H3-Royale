@@ -198,7 +198,7 @@ Fixed in code today:
 the place's clip length (73 frames) and which frame is taken (the middle)
 which frame of shot 1 is the still (the middle); which frame is the keystone (shot 1's first)
 head handle length (17; the engine takes 34, 51 ...)
-mix: -8 dB default, glide = the bridge before, no ducking
+mix: 0 dB default, glide = the bridge before, no ducking
 colour match: 3 frames compared at each end, left alone above 6 levels of difference
 keyframe bridge: 5-frame crossfade
 drawn lock: edge thresholds, tracking window, detection threshold, how blank the silhouette is

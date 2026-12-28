@@ -508,7 +508,7 @@
   // ambience (u.use "amb") is an overlay looped for as long as its bar is (rolling_timeline.looped): u.run frames, or to
   // the film's end; u.fade, the frames it comes in and goes out over
   const looped = (u) => u.use === "amb", ambFade = (u) => (u.fade == null ? 12 : +u.fade);
-  const dbOf = (u) => (u.db != null ? +u.db : looped(u) ? -18 : howOf(u) === "under" ? -8 : 0);
+  const dbOf = (u) => (u.db != null ? +u.db : looped(u) ? -10 : 0);
   const timesOf = (u) => (howOf(u) === "under" ? { at: screenAt(), len: (r) => (blockLen(r) ? onScreen(blockOf(r)) : 0) } : { at: startsAt(), len: blockLen });
   const recLen = (u) => { if (looped(u)) return 1e7; const c = cardOf(u.card), n = (+c.t1 || c.dur || 0) - (+c.t0 || 0); return n > 0 ? Math.max(1, Math.round(n * FPS) - (+u.in || 0)) : null; };   // frames of it there are to play; null: not known
   const soundFrom = (u, K = timesOf(u)) => (K.at.get(u.a) || 0) + (placed(u) ? +u.off || 0 : 0);
@@ -526,7 +526,7 @@
     for (const u of P.uses) {
       if (!placed(u)) continue;
       if (u.use === "copy" && u.music == null) u.music = musicUse(u);
-      if (looped(u)) { if (u.db == null) u.db = -18; delete u.in; }
+      if (looped(u)) { if (u.db == null) u.db = -10; delete u.in; }
       const K = timesOf(u), on = refs.filter((r) => K.len(r) > 0), end = filmEnd(K), rec = recLen(u); if (!on.length) continue;
       if (u.off == null) {   // a bar from before they sat by time, or one that was a reference: it goes on ending where it ended
         u.off = 0; const n = K.at.get(u.b) + K.len(u.b) - K.at.get(u.a);
@@ -5195,11 +5195,11 @@
         note("In each shot's words: " + (p1 || "zara") + " sings “…”."));
       else out.push(note(`Write what is heard in each shot: ${p1 || "zara"} says “…”, ${p2 || p1 || "ben"} laughs, the door slams.`));
     } else if (u.use === "under") {
-      if (u.db == null) u.db = -8;
-      out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -8, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -8 = a bed under talk.", set: (v) => edit(() => { u.db = v; }) }));
+      if (u.db == null) u.db = 0;
+      out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: 0, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. 0 = as loud as the scene is.", set: (v) => edit(() => { u.db = v; }) }));
     } else if (looped(u)) {
-      if (u.db == null) u.db = -18;
-      out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -18, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -18 = a quiet bed.", set: (v) => edit(() => { u.db = v; }) }),
+      if (u.db == null) u.db = -10;
+      out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -10, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. 0 = as loud as the scene is.", set: (v) => edit(() => { u.db = v; }) }),
         slider("Fade in and out", { min: 0, max: 5, step: 0.25, value: ambFade(u) / FPS, rest: 0.5, fmt: (v) => v + " s", tip: "Overlap two ambiences by this much and one passes into the other.", set: (v) => edit(() => { if (v === 0.5) delete u.fade; else u.fade = Math.round(v * FPS); }) }),
         start ? null : note("Drag either end of its bar to where the ambience starts and stops."));
     } else if (u.use === "ref" && c.kind === "video") { /* the prompts say it */ }
@@ -6527,7 +6527,7 @@ void main() {
     if (c && c.kind === "sound" && musicUse(u) && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound") && (P.mv || lyricLines().length)) { theSong().card = c.id; P.mv = true; }
     if (u.use !== v && ["copy", "under", "amb"].includes(v)) delete u.db;   // the two levels aren't measured against the same thing
     u.use = v;
-    if (v === "under" && u.db == null) u.db = -8;
+    if (v === "under" && u.db == null) u.db = 0;
   }
   const isMV = () => !!P && (!!P.mv || !!songUse());
   const theSong = () => (P.song = P.song || { artist: "", title: "", lines: [], offset: 0, version: null });
@@ -7168,7 +7168,7 @@ void main() {
   function filmPanel(box) {
     if (isMV()) box.append(phead("This music video"), songSection());
     else if (!P.shots.length) box.append(el("div", { class: "note", text: "Start with “+ shot” on the timeline and say what happens in it." }));
-    wholeFilm(box);   // basic: every section below Render settings is in the Advanced fold
+    wholeFilm(box);   // basic: every section below Render settings and Sound is in the Advanced fold
     const sets = el("div", { class: "setbody" }); box.append(sets);
     const adv = advFold(box, "film", basic() ? [] : null);
     drawSettings(sets, adv).then(() => { if (scrollKeep != null && $("#insp").contains(sets)) { $("#insp").scrollTop = scrollKeep; scrollKeep = null; } }, () => { scrollKeep = null; });
@@ -7362,7 +7362,7 @@ void main() {
   }
   // which bucket of the settings inventory each row is in (1 everyone, 2 advanced, 3 expert, 4 the box's own route to
   // something the page does its own way); marked on the row for the toolsets to come, nothing more yet
-  const TIER = { model: 1, aspect_ratio: 1, megapixels: 1, resolution: 1, steps: 1, loras: 1, upscale_megapixels: 1, upscale_steps: 1, model_kind: 2, sound: 2, volume: 2 };
+  const TIER = { model: 1, aspect_ratio: 1, megapixels: 1, resolution: 1, steps: 1, loras: 1, upscale_megapixels: 1, upscale_steps: 1, model_kind: 2, sound: 1, volume: 1 };
   // Render settings, open at the top of the film's settings, in the order they are reached for (the owner, 12-26); the two of Upscale are one row
   const GO = ["aspect_ratio", "resolution", "megapixels", "model", "steps", "upscale_megapixels", "loras"], INGO = new Set([...GO, "upscale_steps"]);
   // the sections under it, most used first: the Royale box's group each one shows, its title, its hover text
@@ -7476,11 +7476,12 @@ void main() {
     const rows = pn.fields.filter((f) => !HIDE.has(f.key) && shown(f));
     const secs = [...FSECS, ...pn.groups.filter(([g]) => !FSECS.some(([x]) => x === g)).map(([g, t]) => [g, t])], first = (f) => { const k = FIRST.indexOf(f.key); return k < 0 ? 99 : k; };
     go.append(...GO.map((k) => rows.find((f) => f.key === k)).filter(Boolean).map(rowOf));
-    for (const [g, t, tip] of secs) {   // basic: in the Advanced fold
+    for (const [g, t, tip] of secs) {   // basic: in the Advanced fold, but Sound
       const fs = rows.filter((f) => f.group === g && !INGO.has(f.key)).sort((a, b) => first(a) - first(b)), join = g === "long" && !basic();
       if (!fs.length && !join) continue;
       const kids = fs.map(rowOf); if (join) kids.push(bridgesJoin());
-      (adv || body).append(fsec(`film:${g}`, t, kids, { tier: adv ? 2 : fs.length ? Math.min(...fs.map((f) => TIER[f.key] || 3)) : 3, tip: tip || null }));
+      const out = adv && g === "audio";   // in sight in basic too, right after the LoRAs
+      (out ? body : adv || body).append(fsec(`film:${g}`, t, kids, { tier: out ? 1 : adv ? 2 : fs.length ? Math.min(...fs.map((f) => TIER[f.key] || 3)) : 3, tip: tip || null }));
     }
   }
   async function writeTemplates(all) {
