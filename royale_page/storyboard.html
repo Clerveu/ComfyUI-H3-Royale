@@ -153,6 +153,15 @@
   .pics img, .pics .p video { width:100%; aspect-ratio:1; object-fit:cover; border-radius:5px; display:block; }
   .pics.draws { grid-template-columns:repeat(2, minmax(0, 1fr)); } .pics.draws img { aspect-ratio:auto; object-fit:contain; cursor:pointer; }
   .pics.draws .p.on img { outline:2px solid var(--sel); }
+  /* a place's picture made from words: the tile beside + Pictures, its render on the way, and its pictures one at a time */
+  .picsrc { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:6px; margin-top:6px; } .picsrc > .add.wide { margin-top:0; } .picsrc > .add.mk { padding-right:10px; }
+  .pics > .add.mk > span { font-size:11px; }
+  .mkwait { display:flex; align-items:center; gap:10px; margin-top:10px; padding:9px 10px; border:1px solid var(--line); border-radius:6px; font-size:12px; line-height:1.4; } .mkwait .grow { flex:1; min-width:0; } .mkwait button { flex:none; }
+  .mkwait i { flex:none; width:8px; height:8px; border-radius:50%; background:var(--place); animation:pulse 1.6s ease-in-out infinite; }
+  .mkpick .note { margin:2px 0 0; }
+  #dlg:has(> .picsee) { width:min(1080px, 94vw); }
+  .seen { display:flex; align-items:center; gap:10px; } .seen > button { flex:none; width:38px; height:64px; padding:0; font-size:24px; }
+  .seenpic { flex:1; min-width:0; height:min(64vh, 620px); position:relative; } .seenpic img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; visibility:hidden; } .seenpic img.on { visibility:visible; }
   .pics .p button { position:absolute; top:2px; right:2px; width:20px; height:20px; padding:0; background:#000a; border-color:transparent; opacity:0; transition:opacity .12s; } .pics .p:hover button { opacity:1; }
   .pics > .add { aspect-ratio:1; }
   /* a RefMod among a card's pictures: its preview, or its kind where it has none, with its name along the bottom */
@@ -320,7 +329,8 @@
   .ph .ib + .sw { margin-left:-2px; }
   /* a card's text boxes: as tall as what is in them (or what to write in them), up to a point */
   #insp .fld.cf textarea { min-height:52px; max-height:320px; field-sizing:content; }
-  #insp .fld.draww .hl textarea { min-height:60px; max-height:320px; field-sizing:content; overflow-y:auto; }
+  #insp .fld.draww .hl textarea, .making .fld.draww .hl textarea { min-height:60px; max-height:320px; field-sizing:content; overflow-y:auto; }
+  .picsrc + .fld.draww, .pics + .fld.draww { margin-top:18px; }
   /* a section that opens on a text box: room inside the fold for the box's name, which sits above its edge */
   #insp details.sec:has(> summary + .fld.cf, > summary + .fld.draww)::details-content { padding-top:11px; }
   #insp details.sec > summary + .fld.cf, #insp details.sec > summary + .fld.draww { margin-top:0; }

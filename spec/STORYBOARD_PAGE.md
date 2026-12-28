@@ -861,7 +861,7 @@ In this order:
   bridge: its state in the heading, the words (What it is sent on the box's edge), the cards on it as chips (one the
   words don't name is outlined), Takes with the render button, Length, After rendering, then in Full pictures on frames
   and its own settings. A card: thumbnail, name and colour in the heading; its words; its pictures (one tile takes
-  pictures and videos; a place's Have H3 draw it under them); Keep only once it has a picture; a voice; actions last.
+  pictures and videos; a place's Create a picture from a description beside them); Keep only once it has a picture; a voice; actions last.
   A bar: On these shots, then The card. The film (the Whole film tab; 12-26): what is sent to every shot, its language, the
   keystone; Render settings, always open (template, shape, megapixels, model, steps, upscale, LoRAs: the owner's order); the rest folded, most used
   first. The box's own routes (pins list, places, long videos) aren't on the page and are off in its runs.

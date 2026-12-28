@@ -237,7 +237,7 @@ window.H3Tutorial = (page) => {
       const plus = () => $("#bin .newbtn"), item = () => $(`#newmenu [data-kind="${kind}"]`), one = kind === "person";
       if (!c && menu) return { n, id: kind + "kind", act: item, by: () => menu, say: one ? ["These are all the kinds of card you can make. For a person or an animal, press ", b("Character"), "."] : ["This time, press ", b("Place"), "."] };
       if (!c) return { n, in: ["bin"], id: kind + "new", act: plus, show: () => click(plus), say: [...first, b("+ New"), "."] };
-      const name = () => $(at + "input[data-k=name]"), its = !!mine || (sel.type === "card" && sel.ids[0] === c.id), unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !used(c) && (one || !(c.is || "").trim() || typing(() => $(at + "textarea[data-k=is]")));
+      const name = () => $(at + "input[data-k=name]"), its = !!mine || (sel.type === "card" && sel.ids[0] === c.id), unnamed = /^(?:person|place)?\d*$/.test(c.name), unseen = !(c.pics || []).length && !(c.clips || []).length && !c.drawIt && !used(c) && (one || !(c.is || "").trim() || typing(() => $(at + "textarea[data-k=is]")));
       const described = () => $(at + "textarea[data-k=is]"), blank = !(c.is || "").trim(), untold = !c.narrator && (blank || (its && typing(described)));
       const unsaid = one && !c.pron && !c.narrator && !read.includes("pron");   // "she" until they say: always asked, or "She stops talking." is written about a man
       if (!unnamed && !unseen && !untold && !unsaid && !(its && typing(name))) {
