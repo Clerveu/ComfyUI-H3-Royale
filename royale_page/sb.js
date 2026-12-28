@@ -646,6 +646,8 @@
   const NOT = /\b(writes?|written|wrote|writing|reads?|label(?:led|ed)|titled|called|named|spell(?:s|ed)?|printed|engraved|painted|carved|tattooed|nicknamed)\b/i;
   // a thing that carries words: what it "says" is writing, unless someone is named between it and the quote
   const THING = /\b(signs?|labels?|title|letters?|lettering|text|caption|banner|poster|placard|note|card|screen|tattoo|logo|headline|nickname|subtitle|graffiti)\b/i;
+  // someone does something with it "and says": their line, not its writing ("looks at the sign and says"; not "a sign that is lit and says")
+  const AND_SAYS = new RegExp("^(?!\\w+\\s+(?:that|which)\\b)[\\s\\S]*\\b(?:and|then)(?:\\s+(?:then|just|\\w+ly),?)*\\s+" + SAY.source, "i");
   const lastOf = (rx, t) => { let i = -1, x; const r = new RegExp(rx.source, "gi"); while ((x = r.exec(t))) i = x.index; return i; };
   const baseOf = (c) => (c.of ? cardOf(c.of) || c : c);
   // One card can be on a block in several looks (itself, its variants), each a subject of its own there. kinOn: those
@@ -701,9 +703,9 @@
       const lead = before.slice(Math.max(...[".", "!", "?", "\n"].map((ch) => before.lastIndexOf(ch))) + 1);
       const after = text.slice(z, z + 40).split(/[.!?\n"“]/)[0];
       let say = lastOf(SAY, lead), verb = SAY;   // verb: which of the two led in
-      const thing = lastOf(THING, lead.replace(/\boff-screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
+      const thing = lastOf(THING, lead.replace(/\boff[- ]screen\b/gi, "off_screen")), o = (b.said || {})[inner] || {};
       const someone = new RegExp(`\\b(she|he|they${ppl.map((p) => "|" + nameRxOf(cards, p)).join("")})\\b`, "i");
-      const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) ? lead.length : -1);
+      const not = Math.max(lastOf(NOT, lead), thing >= 0 && !someone.test(lead.slice(thing)) && !(someone.test(lead.slice(0, thing)) && AND_SAYS.test(lead.slice(thing))) ? lead.length : -1);
       if (say <= not) { const i = lastOf(SAYING, lead); if (i >= 0 && (i > not || say < 0)) { say = i; verb = SAYING; } }
       const sing = !!cards.song && lastOf(SING, lead) >= 0 && lastOf(SING, lead) >= say;   // a line of the copied song
       const speech = o.speech != null ? o.speech : sing || say > not || (say < 0 && not < 0 && (!lead.trim() || SAY.test(after)));
