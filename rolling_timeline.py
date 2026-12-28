@@ -4066,8 +4066,14 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             tell(piece=r["i"], stage="dec", state="doing")
         samples = r["hi"] if r["hi"] is not None else r["lo"]
         imgs = nodes.VAEDecode().decode(vae, {"samples": samples})[0].float().cpu()
-        aud = vae_decode_audio(audio_vae, {"samples": samples})
-        wf, sr = aud["waveform"].float().cpu(), aud["sample_rate"]
+        if r.get("i") is not None and pieces[r["i"]]["cps"] is not None and pieces[r["i"]]["snd"] is not None:
+            # a recording copied into it: at its own level. Comfy's node turns each loud clip down by itself, so a
+            # recording running over a cut would change level there
+            wf = audio_vae.decode(samples.unbind()[-1]).movedim(-1, 1).float().cpu()
+            sr = int(getattr(audio_vae, "audio_sample_rate_output", getattr(audio_vae, "audio_sample_rate", 44100)))
+        else:
+            aud = vae_decode_audio(audio_vae, {"samples": samples})
+            wf, sr = aud["waveform"].float().cpu(), aud["sample_rate"]
         if paste and r.get("i") is not None and pastes(r["i"]):
             imgs = pasted(r["i"], imgs)
         lead = r.get("lead", 0)

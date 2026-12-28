@@ -15,6 +15,10 @@
   POST /h3royale/sb/keep              {project, name, run, file, start, frames, cache: [names]}: that stretch of a
                                       run's take saved as the project's own clip, and its pieces held in the piece
                                       cache whatever the cache's size; answers {file}
+  POST /h3royale/sb/speech            {file}: the spoken lines of a sound in the input folder, read in the background
+                                      (royale_speech.py): {id}
+  GET  /h3royale/sb/speech            {model}: whether the speech model is there; ?id= that reading: {state, doing, at,
+                                      lines, language, error}
   GET  /h3royale/sb/take/<project>/<file>    a clip kept that way
   GET  /h3royale/sb/rev/<project>/<file>     that clip backwards and silent, written the first time it is asked for
   GET  /h3royale/sb/proxy/<project>/<file>   ?rev=1: a small silent copy of that clip (or of it backwards) with every
@@ -67,7 +71,7 @@ from aiohttp import web
 
 import folder_paths
 
-from . import royale_config, royale_proxy
+from . import royale_config, royale_proxy, royale_speech
 
 PAGE_DIR = os.path.join(os.path.dirname(__file__), "royale_page")
 RUN_ID = re.compile(r"^[0-9]{8}_[0-9]{6}$")
@@ -687,6 +691,24 @@ def register(routes):
                 with open(held, "a", encoding="utf-8") as f:
                     f.write("".join(n + "\n" for n in new))
         return _json({"file": clip})
+
+    @routes.post("/h3royale/sb/speech")
+    async def sb_speech(request):
+        d = await request.json()
+        name = str((d if isinstance(d, dict) else {}).get("file") or "")
+        root = os.path.realpath(folder_paths.get_input_directory())
+        path = os.path.realpath(os.path.join(root, name))
+        if not name or not path.startswith(root + os.sep) or not os.path.isfile(path):
+            return _fail(f"{name or 'the sound'} isn't in the input folder")
+        return _json({"id": royale_speech.start(path)})
+
+    @routes.get("/h3royale/sb/speech")
+    async def sb_speech_look(request):
+        jid = request.query.get("id")
+        if not jid:
+            return _json({"model": royale_speech.have()})
+        job = royale_speech.look(jid)
+        return _json(job) if job else _fail("that reading is gone: Comfy was restarted", 404)
 
     @routes.get("/h3royale/sb/take/{project}/{file}")
     async def sb_take(request):
