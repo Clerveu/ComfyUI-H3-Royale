@@ -1477,6 +1477,7 @@ def dialed_sampler(sampler_name, dials):
 # clip's first frame on), and under an edit it is held the way a copied sound is, without being a reference.
 
 SOURCE_MODES = ("off", "pins", "continue", "edit")
+SAM3 = "sam3.1_multiplex_fp16.safetensors"   # what follows someone through a video (rolling_core._track_windows)
 
 
 def read_source(value, video=None, mask=None):
@@ -2740,6 +2741,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     ve = None
     if any(p.get("pedit") for p in pieces):
         ve = rolling_refmods.video_edit()
+        import folder_paths
+        if SAM3 not in folder_paths.get_filename_list("checkpoints"):
+            raise ValueError(f"Remake only around who they replace needs {SAM3} in models/checkpoints: "
+                             "https://huggingface.co/Comfy-Org/sam3.1/tree/main/checkpoints")
         for p in pieces:
             if p.get("pedit") and p.get("key"):
                 p["key"] = False

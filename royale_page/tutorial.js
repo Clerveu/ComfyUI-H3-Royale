@@ -70,6 +70,13 @@ window.H3Tutorial = (page) => {
             join: { len: 250, seed: 385542579, text: "zara says \"Just prompt the change in the bridge and use the new reference in the next shot\". A dragon enters frame right, only it's massive head in frame. It breathes a torrential jet of fire all over Zara. Zara screams as she is engulfed in flames. The dragon stops breathing fire and leaves the shot, leaving zara standing alone, her armor and cloak now scorched and burnt, tendrils of smoke rising off of her. She stares at the camera with an annoyed look on her face." } },
           { len: 124, seed: 3451139, text: "zara stands in castle with tendrils of smoke rising off of her and says. \"Jesus Christ, are you serious?\" before storming off the left side of the screen. " }] },
       begin: (P) => { const v = P.cards.find((c) => c.of), z = "s:" + P.shots[1].id; P.cards = P.cards.filter((c) => c !== v); P.uses = P.uses.filter((u) => u.card !== v.id); for (const u of P.uses) u.b = z; } },
+    swap: { offer: "Put your character in a video", what: "They take the place of someone who's in it, moves and all", title: "Character swap", steps: 7,
+      learn: ["How to swap your character in for someone in a video", "Why your film should be the same shape as the video", "How to leave the rest of the video as it was filmed", "How to describe your character so they're copied well"],
+      // the owner's own film (12-27), to the letter but for her name, on his clip cropped to its picture. vid: a video that ships with the page; bar: what its bar is for
+      film: { shape: "4:3 (Standard)", cards: [{ kind: "person", name: "zara", is: "a clown woman with a blue shirt, grey pants, and bandanas around her neck and waist", keep: "her appearance and clothing", pron: "she", pic: "zaratap" },
+          { kind: "video", name: "tapdancing", vid: "tapdancing", dur: 13.041667, hasAudio: true, bar: { use: "swap", who: ["zara"], of: "the man dancing" } }],
+        shots: [{ len: 311, seed: 597498957, text: "zara performs a short tap dancing routine." }] },
+      begin: (P) => { const v = P.cards.find((c) => c.kind === "video"); P.uses = P.uses.filter((u) => u.card !== v.id); P.shots[0].len = P.shots[0].frames = 124; P.settings.aspect_ratio = "16:9 (Widescreen)"; } },
   };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -188,6 +195,8 @@ window.H3Tutorial = (page) => {
         for (let k = 0; PICS[c.pic] && !PICS[c.pic].file && k < 50; k++) await wait(100);   // drawn as the page opens
         if (PICS[c.pic]) { pics[c.pic] = await page.upload(PICS[c.pic].file); continue; }
         const r = await fetch(`/h3royale/page/tutorial_${c.pic}.jpg`); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" }));
+      } else if (c.vid) {
+        const r = await fetch(`/h3royale/page/tutorial_${c.vid}.mp4`); if (!r.ok) throw new Error(`its video ${c.name} isn't there`); pics[c.vid] = await page.upload(new File([await r.blob()], c.vid + ".mp4", { type: "video/mp4" }));
       }
     } catch (e) { page.say("The tutorial's film couldn't be made ready: " + e.message, true); return null; }
     page.say("");
@@ -196,12 +205,13 @@ window.H3Tutorial = (page) => {
   function give(T, begin, pics) {
     const P = page.P(), F = T.film;
     page.given(() => {
-      P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = "16:9 (Widescreen)";   // the shape of its picture
-      P.cards = F.cards.map(({ pic, under, ...c }) => ({ id: page.uid(), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...c }));
+      P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = F.shape || "16:9 (Widescreen)";   // the shape of its picture
+      P.cards = F.cards.map(({ pic, vid, bar, under, ...c }) => ({ id: page.uid(), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid ? { file: pics[vid], t0: 0, t1: 0 } : {}), ...c }));
       for (const c of P.cards) if (c.of) c.of = P.cards.find((x) => x.name === c.of).id;
       P.shots = F.shots.map(({ join, ...s }) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); return n; });
       const all = ["s0", "s" + (P.shots.length - 1)], ref = (r) => (r[0] === "j" ? "j:" + P.shots[+r[1]].join.id : "s:" + P.shots[+r[1]].id);
-      P.uses = P.cards.map((c, k) => ({ id: page.uid(), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}) }));   // named in what the film is
+      P.uses = P.cards.map((c, k) => ({ id: page.uid(), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}),   // named in what the film is
+        ...(F.cards[k].bar ? { ...F.cards[k].bar, who: F.cards[k].bar.who.map((n) => P.cards.find((x) => x.name === n).id) } : {}) }));
       begin(P);
     });
   }
@@ -235,6 +245,7 @@ window.H3Tutorial = (page) => {
     if (which() === "motion") return motion(P, read, sel, star, place);
     if (which() === "move") return crossing(P, read, sel);
     if (which() === "look") return wardrobe(P, read, sel);
+    if (which() === "swap") return swapping(P, read, sel);
 
     if (!read.includes("hello") && !P.cards.length && !P.shots.length) return { n: 1, id: "hello", hello: true, say: [] };
     if ($("#veil").classList.contains("open") && $("#dlg [data-kind]")) return { n: star ? 2 : 1, id: "ask", by: () => $("#dlg"), say: ["Press what it is. A person or an animal is ", b("a character"), "."] };   // a picture they dropped on the page
@@ -488,6 +499,46 @@ window.H3Tutorial = (page) => {
     return finish(P, 6, [b("Render")], { busy: "Your film is rendering: both shots first, then the bridge between them.", end: (s) => `That's ${s} seconds, from clean armor to burnt. Press play to watch it.`,
       seen: ["Places and things can have variants too, like a room with the lights off."] });
   }
+  // Character swap: a video put on a shot, someone in it replaced. The film is given with its person, her prompt and the video's card; the video on
+  // the shot, what it is for, the film's shape and who is replaced are theirs to do
+  function swapping(P, read, sel) {
+    if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
+    const OF = TUTS.swap.film.cards[1].bar.of, [one] = P.shots, who = P.cards.find((c) => c.kind === "person" && c.name === "zara"), vid = P.cards.find((c) => c.kind === "video"), { use, spot } = ways(P, read, sel), quiet = Date.now() - lastKey > 1200;
+    if (!one || !who || !vid || !use(one, who)) return { n: 1, id: "broken", by: () => $("#tl"), say: ["Something this tutorial needs was taken out of the film. Press ", b("Ctrl+Z"), " until it's back."] };
+    const u = use(one, vid), bar = () => $(`#lanes .bar[data-use="${u.id}"]`);
+    if (!u) {
+      const way = () => $('#dlg .way[data-use="swap"]'), put_ = () => $("#dlg .dfoot .go");
+      if ($("#veil").classList.contains("open") && way()) return way().classList.contains("on") ? { n: 2, id: "for", act: put_, show: () => click(put_), say: ["This is where you say what a video is for. ", b("Put someone in it"), " is already picked, so press ", b("Put it on the shot"), "."] }
+        : { n: 2, id: "forother", act: way, show: () => click(way), say: ["For this one, pick ", b("Put someone in it"), "."] };
+      if (!read.includes("start")) return { n: 1, in: ["tl"], id: "start", look: spot(one), next: "start", say: ["Shot 1 has ", nameOf(who), " in it, and a prompt that says she tap dances. We're going to put her in a video of a man doing just that, in his place."] };
+      return { n: 2, in: ["bin", "tl"], id: "drop", act: card(vid), goal: spot(one), show: () => pull(card(vid), spot(one)), say: ["The video has a card too. Drag ", b(vid.name), " onto the shot."] };
+    }
+    if (u.use !== "swap") return { n: 2, in: ["tl"], id: "otheruse", by: bar, say: ["The video is on the shot for something else. Press ", b("Ctrl+Z"), ", drag it on again and pick ", b("Put someone in it"), "."] };
+    if (!read.includes("long")) return { n: 2, in: ["tl"], id: "long", look: () => around(spot(one)(), bar()), next: "long", say: ["The video has its own bar now, and the shot got longer to match it. All of the video is in there."] };
+    const mine = sel.type === "use" && sel.ids[0] === u.id, opens = (n, id, say) => ({ n, in: ["tl"], id, act: bar, show: () => click(bar), say });
+    // the film's shape: its button is only there while the two differ
+    const shape = () => [...document.querySelectorAll("#insp .cutnote button")].find((x) => x.offsetParent && x.textContent.startsWith("Make the film"));
+    if (!/^4:3/.test(P.settings.aspect_ratio || "") && !read.includes("who")) return !mine ? opens(3, "openshape", ["Click the video's bar to open it."])
+      : { n: 3, in: ["insp"], id: "shape", act: shape, show: () => click(shape), say: ["The video is 4:3, but the film is 16:9. Whenever you put someone in a video, make the film the same shape as the video first, so all of it fits. Press ", b("Make the film 4:3"), "."] };
+    const of = (u.of || "").trim(), box = () => $("#insp textarea[data-k=of]");
+    if (!of || (of !== OF && !read.includes("who"))) return !mine ? opens(4, "openof", ["Click the video's bar to open it."])
+      : { n: 4, in: ["insp"], id: "of" + (of ? "own" : copied === "of" ? "paste" : "copy"), by: box, eg: OF, copy: "of", act: () => (of && quiet ? nextOne() : of || copied === "of" ? box() : $("#tutfx .copy")), next: of ? "who" : null,
+        say: !of && copied === "of" ? ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] : [nameOf(who), " is already picked to go in. Under ", b("Who they replace"), ", say whose place she takes, in words that fit only one person in the video. Press ", b("Copy"), "."] };
+    const tick_ = () => [...document.querySelectorAll("#insp .tk")].find((x) => x.textContent === "Remake only around who they replace");
+    if (!read.includes("mask")) return !mine ? opens(5, "openmask", ["Click the video's bar again, there's one more thing in there."])
+      : { n: 5, in: ["insp"], id: "mask", letGo: true, look: tick_, next: "mask", say: ["Now that you've said who she replaces, this can be ticked. It goes by those same words."],
+        rows: [["What it does", "Normally the whole picture is made again, so the background can change a little. With this ticked, only the area around that person is, and the rest stays as it was filmed."], ["What it costs", "A little more time. Before the render starts, they have to be found and traced in every frame of the video."]],
+        then: ["Tick it when the background has to stay exactly the same. We'll leave it off here."] };
+    const part_ = (k) => () => { const n = $(`#insp textarea[data-k=${k}]`); return n && (n.closest(".fld") || n); };
+    if (!read.includes("keep")) {
+      if (sel.type !== "card" || sel.ids[0] !== who.id) return { n: 6, in: ["bin"], id: "openwho", act: card(who), show: () => click(card(who)), say: ["What she looks like comes from her card. Click ", nameOf(who), "'s card to open it."] };
+      if (!read.includes("is")) return { n: 6, in: ["insp"], id: "is", look: part_("is"), next: "is", say: [b("Who this is"), " has to say what she looks like: what she is, what she's wearing, anything that stands out. It matters even more in a swap, because it's what goes in place of the person in the video."] };
+      return { n: 6, in: ["insp"], id: "keep", look: part_("keep"), next: "keep", say: [b("Keep"), " says what to copy from her picture. This is often enough. If something isn't being copied well, be more detailed and list it piece by piece."],
+        rows: [["For example", "her face, makeup, clown nose, hair, shirt, pants, and bandanas"]] };
+    }
+    return finish(P, 7, [b("Render")], { busy: "Your film is rendering. The whole video is one shot, so give it a few minutes.", end: (s) => `That's ${s} seconds of Zara tap dancing. Press play to watch it.`,
+      seen: ["What you hear is the video's own sound. To have new sound made for it, click the video's bar and untick ", b("Keep the video's own sound"), "."] });
+  }
   // several things looked at as one
   const around = (...ns) => { const q = ns.filter(Boolean).map((n) => n.getBoundingClientRect()); if (!q.length) return null;
     const l = Math.min(...q.map((r) => r.left)), t_ = Math.min(...q.map((r) => r.top)), r_ = Math.max(...q.map((r) => r.right)), m = Math.max(...q.map((r) => r.bottom)); return { matches: () => false, getBoundingClientRect: () => new DOMRect(l, t_, r_ - l, m - t_) }; };
@@ -719,7 +770,7 @@ window.H3Tutorial = (page) => {
     const tile = ([id, T]) => {
       const t = tuts()[id] || {}, half = !!t.film, btn = (text, fn, cls) => el("button", { class: cls || "", text, onclick: fn });
       const over = async () => { if (await page.ask(`Start “${T.title}” over? The film you have in it so far is deleted.`, { yes: "Start over" })) start(id, true); };
-      return el("div", { class: "tile", "data-tut": id }, el("div", { class: "pics" }, ...T.film.cards.filter((c) => c.pic).map((c) => el("img", { src: PICS[c.pic] ? PICS[c.pic].url : `/h3royale/page/tutorial_${c.pic}.jpg`, class: c.kind, draggable: "false" }))),
+      return el("div", { class: "tile", "data-tut": id }, el("div", { class: "pics" }, ...T.film.cards.filter((c) => c.pic || c.vid).map((c) => (c.vid ? el("video", { src: `/h3royale/page/tutorial_${c.vid}.mp4`, muted: true, preload: "metadata" }) : el("img", { src: PICS[c.pic] ? PICS[c.pic].url : `/h3royale/page/tutorial_${c.pic}.jpg`, class: c.kind, draggable: "false" })))),
         el("div", { class: "in" }, el("div", { class: "hd" }, el("h3", { text: T.offer }), half ? el("span", { class: "st half", text: "Part way" }) : t.done ? el("span", { class: "st done", text: "✓ Done" }) : null), el("div", { class: "what", text: T.what }), el("ul", {}, ...T.learn.map((x) => el("li", { text: x }))),
           el("div", { class: "acts" }, btn(half ? "Continue" : t.done ? "Do it again" : "Start", () => start(id), "go"), half ? btn("Start over", over) : null, el("span", { class: "grow" }), btn("Open the finished film", () => look(id)))));
     };

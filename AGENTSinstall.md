@@ -74,8 +74,11 @@ If the person already renders H3 in this Comfy, all of it is there. If any of th
 which. The model's home is [MiniMaxAI/MiniMax-H3](https://huggingface.co/MiniMaxAI/MiniMax-H3); which build to
 download is their choice, and a download this size needs their go-ahead.
 
-Two more folders matter only for extras: the latent upscaler's model files go in `models/latent_upscale_models`, and
-the structure lock's control patch in `models/model_patches`. Neither is needed for the test.
+Three more matter only for extras: the latent upscaler's model files go in `models/latent_upscale_models`, the
+structure lock's control patch in `models/model_patches`, and
+[SAM 3.1](https://huggingface.co/Comfy-Org/sam3.1/tree/main/checkpoints) (`sam3.1_multiplex_fp16.safetensors`, about
+1.6 GB) in `models/checkpoints`. SAM follows someone through a video: the storyboard page's "Remake only around who they
+replace" needs it, and so does a structure lock the box draws itself. None of them is needed for the test.
 
 ## 4. Install the pack
 

@@ -4184,6 +4184,7 @@
           el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm, { mod: md }))), cardFiles(c, c.kind)));
         if (t[0] || t[1] || cut) put("file", el("div", { class: "note", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
+      if (!snd && !use && !(making && inLib)) put("file", vidShapeNote(c, (c.start || {}).use));
       if (!use && !inLib && !making && !P.uses.some((u) => u.card === c.id)) put("file", el("div", { class: "note", text: "Drag it onto a shot." }));
       if (!use) put("start", part(making ? "How it's used" : "When it's put on a shot", startFields(c), { tip: making ? null : "What its next bar starts as. Each bar can say otherwise for its own shots." }));
     } else if (c.kind === "picture") {
@@ -4800,19 +4801,38 @@
   }
   // the shapes a film can be, by the name its Shape setting has them under
   const FILM_SHAPES = ["1:1 (Square)", "2:3 (Portrait Photo)", "3:2 (Photo)", "3:4 (Portrait Standard)", "4:3 (Standard)", "9:16 (Portrait Widescreen)", "16:9 (Widescreen)", "21:9 (Ultrawide)"].map((k) => { const [, w, h] = /^(\d+):(\d+)/.exec(k); return [k, w / h, `${w}:${h}`]; });
+  const sameShape = (a, b) => Math.abs(a / b - 1) <= 0.04, shapeName = (r) => (FILM_SHAPES.find(([, x]) => sameShape(r, x)) || [])[2];
+  // a way to have the film take the shape nearest to r; null: none is nearer than the one it has
+  function shapeBtn(r) {
+    const far = (x) => Math.abs(Math.log(x / r)), [key, x, is] = FILM_SHAPES.reduce((m, n) => (far(n[1]) < far(m[1]) ? n : m));
+    return far(x) < far(filmShape()) - 0.01 ? el("button", { text: `Make the film ${is}`, style: "display:block;margin-top:6px", onclick: () => edit(() => { P.settings.aspect_ratio = key; }) }) : null;
+  }
+  // a video that isn't the film's shape (as its card crops it): said, with a way to have the film take the nearest one
+  const vidDims = new Map();
+  function vidShapeNote(c, use) {
+    const out = el("div", { class: "note cutnote" }), film = filmShape(); out.style.display = "none"; if (!c.file || !film) return out;
+    const show = ([w, h]) => {
+      const r = (w * (c.crop ? c.crop.w : 1)) / (h * (c.crop ? c.crop.h : 1)), go = r && !sameShape(r, film) && shapeBtn(r); if (!go) return;
+      const a = shapeName(r), b = shapeName(film);
+      out.textContent = `This video is ${a && b ? `${a} and the film is ${b}` : `${r > film ? "wider" : "taller"} than the film`}.${["ref", "own"].includes(use) ? "" : " Matching shapes work best."}`; out.append(go); out.style.display = "";
+    };
+    if (vidDims.has(c.file)) { show(vidDims.get(c.file)); return out; }
+    const v = el("video", { muted: true, preload: "metadata" });
+    v.onloadedmetadata = () => { if (v.videoWidth) { vidDims.set(c.file, [v.videoWidth, v.videoHeight]); show(vidDims.get(c.file)); } };
+    v.src = viewURL(c.file);
+    return out;
+  }
   // a place used for its exact framing whose picture isn't the film's shape: what of it isn't seen, and a way to have the film
   // take the nearest shape. The engine locks each shot
   // onto its middle at the film's shape, and calls within 4% the same shape
   function cutNote(v, c) {
     const out = el("div", { class: "note cutnote" }), file = v === "frame" && placePic(c), film = filmShape(), im = new Image();
     out.style.display = "none"; if (!file || !film) return out;
-    const same = (a, b) => Math.abs(a / b - 1) <= 0.04, name = (r) => (FILM_SHAPES.find(([, x]) => same(r, x)) || [])[2];
     im.onload = () => {
-      const r = im.naturalWidth / im.naturalHeight; if (!r || same(r, film)) return;
-      const a = name(r), b = name(film), off = r > film ? "its sides are" : "its top and bottom are";
+      const r = im.naturalWidth / im.naturalHeight; if (!r || sameShape(r, film)) return;
+      const a = shapeName(r), b = shapeName(film), go = shapeBtn(r), off = r > film ? "its sides are" : "its top and bottom are";
       out.textContent = `This picture is ${a && b ? `${a} and the film is ${b}` : `${r > film ? "wider" : "taller"} than the film`}. It's cropped to fit, so ${off} cut off. Matching shapes work best.`; out.style.display = "";
-      const far = (x) => Math.abs(Math.log(x / r)), [key, x, is] = FILM_SHAPES.reduce((m, n) => (far(n[1]) < far(m[1]) ? n : m));
-      if (far(x) < far(film) - 0.01) out.append(el("button", { text: `Make the film ${is}`, style: "display:block;margin-top:6px", onclick: () => edit(() => { P.settings.aspect_ratio = key; }) }));
+      if (go) out.append(go);
     };
     im.src = picURL(file, 240);
     return out;
@@ -4957,6 +4977,9 @@
       dialog(dlgHead(set ? `How much of ${c.name}?` : `What is ${c.name} for?`), set ? null : ways, len, dlgFoot(null, el("button", { text: "Cancel", onclick: () => { closeDialog(); done(false); } }), el("button", { class: "go", text: ks.length === 1 ? "Put it on the shot" : "Put it on the shots", onclick: put })));
     });
   }
+  // what follows someone through a video for "Remake only around who they replace": asked once whether it is there (not known: nothing is said)
+  const SAM = "sam3.1_multiplex_fp16.safetensors"; let sam = null;
+  const hasSam = () => (sam = sam || getJSON("/models/checkpoints").then((l) => !Array.isArray(l) || l.includes(SAM)).catch(() => true));
   // what each use of a sound's or a video's bar does, on hovering its list
   const USE_TIPS = { swap: "Each shot under the bar gets the stretch of the video that falls on it, from the bar's start.",
                      ref: "Each shot under the bar is handed the stretch of the video that falls on it, from the bar's start. Its name in curly brackets in a prompt means the video.",
@@ -4985,6 +5008,7 @@
     out.push(prow(c.kind === "sound" ? "Used as" : "It is for", pick((start && c.kind === "video" && !md ? [["", "choose when I put it on a shot"]] : []).concat(USES[c.kind].filter(([k]) => (md ? modUses(c).includes(k) : (c.kind !== "video" || u.a[0] === "s" || k === "own") && (k === u.use || (k !== "own" && (!basic() || !USE_TIER[k]))))).map(([k, t]) => [k, t])), u.use, change, USE_TIPS[u.use]), c.kind === "sound" ? { tip: USES.sound.filter(([k]) => k !== "own" && (!md || modUses(c).includes(k))).map(([k, t]) => `${t}: ${H3Cards.choice("sound", k)}`).join("\n") } : {}));
     if (start && making && H3Cards.choice(c.kind, u.use)) out.push(el("div", { class: "note", text: H3Cards.choice(c.kind, u.use) }));
     if (start && !u.use) return out;
+    if (c.kind === "video" && P.uses.includes(u)) out.push(vidShapeNote(c, u.use));
     if (c.kind === "video" && !["frames", "whole"].includes(howOf(u)) && P.uses.includes(u) && videoLeft(u) >= 22) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `${secs(videoLeft(u))} of the video is past this bar.` }),
       el("button", { text: "Cover all of it", title: "The bar goes on over the shots after it, and shots are added at the film's end for the rest", onclick: () => guarded(() => coverVideo(u)) })));
     if (u.use === "ref" && c.kind === "video" && P.uses.includes(u)) {
@@ -5027,9 +5051,10 @@
         ...(c.hasAudio ? [tick("Keep the video's own sound", u.sound !== false, (v) => { u.sound = v; })] : []));
       const t = tick("Remake only around who they replace", masked(u), (v) => { u.masked = v; }, { tip: "The rest of each frame stays the video's own.", disabled: !oneLine(u.of) });
       if (!oneLine(u.of)) t.title = "Say who they replace first";
-      out.push(...(masked(u) ? [t] : tier(3, t)));
+      out.push(t);
       if (masked(u)) {
-        const m = maskOf(u);
+        const m = maskOf(u), need = el("div", { class: "note warn" }, "Download ", el("a", { href: "https://huggingface.co/Comfy-Org/sam3.1/tree/main/checkpoints", target: "_blank", text: SAM }), " and put it in Comfy's models/checkpoints folder. This needs it to find who they replace.");
+        need.style.display = "none"; hasSam().then((ok) => { if (!ok) need.style.display = ""; }); out.push(need);
         out.push(px("Widen by", "grow", 0, 64, 4, m.grow), px("Soften edge", "feather", 0, 64, 4, m.feather),
           tick("Remake everything else instead", m.invert, (v) => { u.invert = v; }, { tip: "Keep who they replace as filmed and remake everything else." }),
           prow("H3 is shown it", pick([["off", "as filmed"], ["blur", "blurred"], ["invert", "a negative"], ["blur_invert", "blurred, as a negative"]], m.hide, (v) => { u.hide = v; }), { tip: "In the video H3 is shown, the area remade is:" }));

@@ -108,6 +108,7 @@ The boxes show up under **MiniMax H3/rolling**. The starter workflow is `workflo
 - A ComfyUI recent enough to include native MiniMax H3 support.
 - The H3 models, in ComfyUI's usual folders: a diffusion model ([MiniMax H3](https://huggingface.co/MiniMaxAI/MiniMax-H3)), the H3 text encoder, the video VAE and the audio VAE.
 - **ffmpeg on PATH.** Every take is written with it; a run is refused with a message if it is missing.
+- Optional: [SAM 3.1](https://huggingface.co/Comfy-Org/sam3.1/tree/main/checkpoints) (`sam3.1_multiplex_fp16.safetensors`) in `models/checkpoints`, for swapping someone in a video and leaving the rest of it as it was filmed.
 
 | Pack | Needed for |
 |---|---|
