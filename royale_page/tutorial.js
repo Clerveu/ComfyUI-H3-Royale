@@ -514,7 +514,8 @@ window.H3Tutorial = (page) => {
       return { n: 2, in: ["bin", "tl"], id: "drop", act: card(vid), goal: spot(one), show: () => pull(card(vid), spot(one)), say: ["The video has a card too. Drag ", b(vid.name), " onto the shot."] };
     }
     if (u.use !== "swap") return { n: 2, in: ["tl"], id: "otheruse", by: bar, say: ["The video is on the shot for something else. Press ", b("Ctrl+Z"), ", drag it on again and pick ", b("Put someone in it"), "."] };
-    if (!read.includes("long")) return { n: 2, in: ["tl"], id: "long", look: () => around(spot(one)(), bar()), next: "long", say: ["The video has its own bar now, and the shot got longer to match it. All of the video is in there."] };
+    if (!read.includes("long")) return { n: 2, in: ["tl"], id: "long", look: () => around(spot(one)(), bar()), next: "long", say: ["The video has its own bar now, and the shot got longer to match it. All of the video is in there."],
+      then: ["Your own videos can be as long as you want. One shot can only be 15 seconds, so for anything longer, pick ", b("Cover all of it"), " when you put it on. The page adds as many shots as it takes, with bridges between them."] };
     const mine = sel.type === "use" && sel.ids[0] === u.id, opens = (n, id, say) => ({ n, in: ["tl"], id, act: bar, show: () => click(bar), say });
     // the film's shape: its button is only there while the two differ
     const shape = () => [...document.querySelectorAll("#insp .cutnote button")].find((x) => x.offsetParent && x.textContent.startsWith("Make the film"));
