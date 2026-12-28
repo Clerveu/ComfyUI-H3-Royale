@@ -3670,7 +3670,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             m = torch.nn.functional.interpolate(edit_mask(i)[0].float(), size=v0.shape[-2:], mode="nearest")[None]
             return samples, NT((m.to(v0), torch.ones_like(a0)))
         grow, feather, invert = eset(i)
-        video, vmask, _, _, _ = ve.build_latent(vae, ex_frames(i), ex_mask(i), grow, None, None, w, h, feather=feather, invert=invert)
+        fr = ex_frames(i)
+        small = not edit and ve.budget_size(fr.shape[2], fr.shape[1], w, h)[:2] != (w, h)
+        if small:   # a loader video smaller than the take: the builder never enlarges one, and the take has its own size
+            fr = ve.resize_frames(fr, w, h)
+        video, vmask, _, _, _ = ve.build_latent(vae, fr, ex_mask(i), grow, None, None, w, h, feather=feather, invert=invert)
+        if small:   # its grow and feather are in the video's own pixels, as what is put back after decoding has them
+            vmask = edit_mask(i)
         if video.shape != v0.shape:
             raise ValueError(f"{p['name']}: the source video's stretch encodes to {tuple(video.shape)} and the piece is "
                              f"{tuple(v0.shape)}")
