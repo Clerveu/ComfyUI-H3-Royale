@@ -2394,20 +2394,94 @@ def gated_db(wf, sr):
     return None if loud.numel() == 0 else float(10 * torch.log10(loud.mean()))
 
 
+# A looped sound (mix audio N loop: ambience). One pass over the file's ends is heard as a seam, and the same pass again
+# and again as a pattern (one bird, every 8 s), so a loop is made of passes over different stretches of the file, each
+# crossfaded into the next at equal power, till there is a minute of it; the last runs into the first. The quiet a file
+# fades in from and out to is left out. Joins are where the two sides are most alike and nothing stands out. Worked out
+# from the sound alone, the same every time; the storyboard page plays the same passes (/h3royale/sb/loop).
+LOOP_HOP = 0.05     # s: what a plan is counted in
+LOOP_ROUND = 60.0   # s of it before it comes round
+
+
+def loop_plan(wf, sr):
+    """A sound [C, S] -> (the crossfade, [(from, to)]: its passes), in LOOP_HOPs of the sound."""
+    hop = round(LOOP_HOP * sr)
+    n = wf.shape[-1] // hop
+    if n < 8:
+        return 0, [(0, max(1, n))]
+    e = 10 * torch.log10(wf[:, :n * hop].float().pow(2).mean(0).reshape(n, hop).mean(-1) + 1e-9)
+    e = torch.nn.functional.avg_pool1d(e.view(1, 1, -1), 5, 1, 2, count_include_pad=False).flatten()
+    env = [round(2 * v) / 2 for v in e.tolist()]
+    mid, most = sorted(env)[n // 2], min(n // 5, round(3 / LOOP_HOP))
+    s, z = 0, n
+    while s < most and env[s] < mid - 6:
+        s += 1
+    while n - z < most and env[z - 1] < mid - 6:
+        z -= 1
+    L, need = z - s, round(LOOP_ROUND / LOOP_HOP)
+    x = max(1, min(round(2 / LOOP_HOP), L // 4))
+    if L - x >= need:
+        return x, [(s, z)]
+    level = lambda a: sum(env[a:a + x]) / x
+    lump = lambda a: max(env[a:a + x]) - sorted(env[a:a + x])[x // 2]   # something standing out of the bed there
+    r = 1
+
+    def rnd(k):
+        nonlocal r
+        r = (r * 1103515245 + 12345) & 0x7FFFFFFF
+        return (r >> 8) % k
+
+    half, passes, a, total, past = max(2 * x, (L + 1) // 2), [], s, 0, [s]
+    while True:
+        last, best = total + L - x >= need, None
+        for _ in range(40):
+            b = a + half + rnd(z - a - half + 1)
+            c = passes[0][0] if last else s + rnd(L - half + 1)
+            cost = abs(level(b - x) - level(c)) + 0.5 * (lump(b - x) + lump(c))
+            cost += 20 if abs(c - (b - x)) < x else 0   # a stretch laid over itself, a moment late, rings
+            cost += 0 if last else sum(4 for p in past[-2:] if abs(c - p) < x)
+            if best is None or cost < best[0]:
+                best = (cost, b, c)
+        passes.append((a, best[1]))
+        total += best[1] - a - x
+        if last:
+            return x, passes
+        a = best[2]
+        past.append(a)
+
+
+def looped(wf, sr):
+    """A sound [C, S] -> one round of its loop [C, S2], to be played round and round."""
+    hop = round(LOOP_HOP * sr)
+    x, passes = loop_plan(wf, sr)
+    X, P = x * hop, sum(b - a - x for a, b in passes) * hop
+    out, at = torch.zeros((wf.shape[0], P)), 0
+    ramp = torch.sin((torch.arange(X) + 0.5) / max(1, X) * math.pi / 2)
+    for a, b in passes:
+        seg = wf[:, a * hop:b * hop].float().clone()
+        if X:
+            seg[:, :X] *= ramp
+            seg[:, -X:] *= ramp.flip(0)
+        out.index_add_(1, (torch.arange(seg.shape[-1]) + at) % P, seg)
+        at += (b - a - x) * hop
+    return out
+
+
 def mix_events(pieces, starts):
     """The storyboard's mixed sounds, from the whole timeline, before a solo run cuts it down: {(j, n): [(what, db,
     glide, at)]}, the frames counted on the whole film as it is shown (shown_plan: a song runs on under a shot that
     is trimmed, sped up, reversed or held, and isn't cut with it). A level change or a stop glides across the bridge
-    before the shot it is on."""
+    before the shot it is on. A start that is looped has a fifth: (the frame it ends on, the frames it fades over)."""
     events = {}
-    plan, _ = shown_plan(pieces, starts)
+    plan, end = shown_plan(pieces, starts)
     for i, p in enumerate(pieces):
         for j, n, what, db, where, *more in p.get("mix") or ():
             at = 0 if where == "take" else plan[i]["at"] + (more[0] if more else 0)
             glide = at
             if where != "take" and what != "start" and i and pieces[i - 1]["kind"] == "bridge":   # from the bridge's first frame, the ones it holds of the shot before included
                 glide = max(plan[i - 2]["at"] if i > 1 else 0, plan[i - 1]["at"] - pieces[i - 1]["hin"])
-            events.setdefault((j, n), []).append((what, db, glide, at))
+            loop = more[1] if len(more) > 1 else None
+            events.setdefault((j, n), []).append((what, db, glide, at) + (((min(end, at + loop[0]) if loop[0] else end, loop[1]),) if loop else ()))
     return events
 
 
@@ -2427,9 +2501,17 @@ def mix_under(out, sr, events, refs, tag="", shift=0, env=None):
     for (j, n), evs in events.items():
         snd = refs["sounds"][j]
         wf, ssr = snd["waveform"][0].float(), int(snd["sample_rate"])
+        loops = any(len(e) > 4 for e in evs)
+        if loops:   # planned on the file as it is, as the page does; a little of each end round the other, for the resampling
+            wf = looped(wf, ssr)
+            h = min(round(LOOP_HOP * ssr), wf.shape[-1]) if ssr != sr else 0
+            wf = torch.cat([wf[:, wf.shape[-1] - h:], wf, wf[:, :h]], -1) if h else wf
         if ssr != sr:
             import torchaudio
             wf = torchaudio.functional.resample(wf, ssr, sr)
+            if loops:
+                h = round(h * sr / ssr)
+                wf = wf[:, h:wf.shape[-1] - h]
         if wf.shape[0] != out.shape[1]:
             wf = wf.mean(0, keepdim=True).expand(out.shape[1], -1)
         own = gated_db(wf, sr)
@@ -2442,14 +2524,14 @@ def mix_under(out, sr, events, refs, tag="", shift=0, env=None):
             lo, hi = max(0, a), min(T, b)
             if hi > lo:
                 gain[lo:hi] = v if not torch.is_tensor(v) else v[lo - a:hi - a]
-        runs, s0, cur, pos = [], None, None, 0
-        for what, db, g0, a in evs:
+        runs, s0, cur, pos, till = [], None, None, 0, None   # till: a looped one's (last sample, samples it fades over)
+        for what, db, g0, a, *lp in evs:
             g0, a = S(g0), S(a)
             if what == "start":
                 if s0 is not None:
                     put(pos, a, cur)
-                    runs.append((s0, a))
-                s0, cur, pos = a, db, a
+                    runs.append((s0, a, till))
+                s0, cur, pos, till = a, db, a, (S(lp[0][0]), round(lp[0][1] * spf)) if lp else None
                 continue
             if s0 is None:
                 continue
@@ -2458,24 +2540,30 @@ def mix_under(out, sr, events, refs, tag="", shift=0, env=None):
             if a > g0:
                 put(g0, a, torch.linspace(cur, new, a - g0))
             if what == "stop":
-                runs.append((s0, a))
+                runs.append((s0, a, till))
                 s0, pos = None, a
                 continue
             cur, pos = new, a
         if s0 is not None:
             put(pos, T, cur)
-            runs.append((s0, T))
+            runs.append((s0, T, till))
         laid = []
-        for r0, r1 in runs:   # each run plays the sound from its own start
-            lo, hi = max(0, r0), min(T, r1, r0 + wf.shape[-1])
+        for r0, r1, till in runs:   # each run plays the sound from its own start
+            lo, hi = max(0, r0), min(T, r1, till[0] if till else r0 + wf.shape[-1])
             if hi <= lo:
                 continue
             lin = 10 ** ((gain[lo:hi] + scene - own) / 20)
             lin[torch.isinf(gain[lo:hi])] = 0
             if env is not None:
                 lin = lin * env[lo:hi]
-            out[0, :, lo:hi] += wf[:, lo - r0:hi - r0] * lin
-            laid.append(f"{lo / sr:.2f}s")
+            if till:   # round and round, in and out at equal power, so two that overlap by their fades pass into each other
+                t, over = torch.arange(lo, hi), min(till[1], (till[0] - r0) // 2)
+                if over > 0:
+                    lin = lin * torch.sin((torch.minimum(t - r0, till[0] - 1 - t).float() / over).clamp(0, 1) * math.pi / 2)
+                out[0, :, lo:hi] += wf[:, (t - r0) % wf.shape[-1]] * lin
+            else:
+                out[0, :, lo:hi] += wf[:, lo - r0:hi - r0] * lin
+            laid.append(f"{lo / sr:.2f}s" + (f" to {hi / sr:.2f}s, looped" if till else ""))
         if laid:
             print(f"{tag} mix: audio {n} under the take from {', '.join(laid)}, the take at {scene:.1f} dB, "
                   f"audio {n} at {own:.1f} dB, set {evs[0][1]:+g} dB under it" + (" (levels change along the take)" if len(evs) > 1 else ""))

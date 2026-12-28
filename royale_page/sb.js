@@ -497,7 +497,7 @@
   // How H3 gets a file, from what its bar is for. sound: copy (the recording is the sound), under (mixed in afterwards),
   // roll (runs along as a reference), whole (handed over as it is). video: whole, or frames (carried on from)
   const howOf = (u) => { const c = cardOf(u.card) || {}; return isMod(c) ? "whole" : c.kind === "video" ? (u.use === "continue" ? "frames" : u.use === "guide" ? "guide" : u.use === "swap" || u.use === "ref" || (u.use === "own" && u.how === "roll") ? "roll" : "whole")
-    : u.use === "copy" || u.use === "under" ? u.use : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
+    : u.use === "copy" || u.use === "under" ? u.use : u.use === "amb" ? "under" : u.use === "own" ? u.how || "whole" : u.along ? "roll" : "whole"; };
   const timed = (u) => isFile(cardOf(u.card) || {}) && (["copy", "under", "roll", "guide"].includes(howOf(u)) || keepsSound(u));   // runs along the film from where its bar starts
   const keepsSound = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.hasAudio && (u.use === "swap" ? u.sound !== false : u.use === "own" && !!u.sound); };
   // ---- a recording copied or overlaid sits on the film by time, not by blocks, as in any editor: it starts u.off frames
@@ -505,8 +505,12 @@
   // its own end). u.b, the block it ends in, is worked out from that (tidySounds). A copied one goes by the film as it is
   // rendered, an overlay by the film as it is shown, which is what it is laid under
   const placed = (u) => { const c = cardOf(u.card); return !!c && c.kind === "sound" && !isMod(c) && ["copy", "under"].includes(howOf(u)); };
+  // ambience (u.use "amb") is an overlay looped for as long as its bar is (rolling_timeline.looped): u.run frames, or to
+  // the film's end; u.fade, the frames it comes in and goes out over
+  const looped = (u) => u.use === "amb", ambFade = (u) => (u.fade == null ? 12 : +u.fade);
+  const dbOf = (u) => (u.db != null ? +u.db : looped(u) ? -18 : howOf(u) === "under" ? -8 : 0);
   const timesOf = (u) => (howOf(u) === "under" ? { at: screenAt(), len: (r) => (blockLen(r) ? onScreen(blockOf(r)) : 0) } : { at: startsAt(), len: blockLen });
-  const recLen = (u) => { const c = cardOf(u.card), n = (+c.t1 || c.dur || 0) - (+c.t0 || 0); return n > 0 ? Math.max(1, Math.round(n * FPS) - (+u.in || 0)) : null; };   // frames of it there are to play; null: not known
+  const recLen = (u) => { if (looped(u)) return 1e7; const c = cardOf(u.card), n = (+c.t1 || c.dur || 0) - (+c.t0 || 0); return n > 0 ? Math.max(1, Math.round(n * FPS) - (+u.in || 0)) : null; };   // frames of it there are to play; null: not known
   const soundFrom = (u, K = timesOf(u)) => (K.at.get(u.a) || 0) + (placed(u) ? +u.off || 0 : 0);
   function soundTo(u, K = timesOf(u)) {
     const end = K.at.get(u.b) + K.len(u.b); if (!placed(u)) return end;
@@ -515,13 +519,14 @@
   }
   const filmEnd = (K) => { const l = P.shots[P.shots.length - 1]; if (!l) return 0; const j = hasJoin(P.shots.length - 1) ? jref(l) : null; return j && K.len(j) ? K.at.get(j) + K.len(j) : K.at.get(sref(l)) + K.len(sref(l)); };
   // the part of the file a bar plays, as a card says its own
-  const partOf = (u) => { const c = cardOf(u.card); if (!placed(u) || (!u.in && u.run == null)) return c;
+  const partOf = (u) => { const c = cardOf(u.card); if (!placed(u) || looped(u) || (!u.in && u.run == null)) return c;
     const t0 = (+c.t0 || 0) + (+u.in || 0) / FPS; return Object.assign({}, c, { t0, t1: u.run != null ? Math.min(+c.t1 || c.dur || Infinity, t0 + u.run / FPS) : c.t1 }); };
   function tidySounds() {
     const refs = blockList(); if (!refs.length) return;
     for (const u of P.uses) {
       if (!placed(u)) continue;
       if (u.use === "copy" && u.music == null) u.music = musicUse(u);
+      if (looped(u)) { if (u.db == null) u.db = -18; delete u.in; }
       const K = timesOf(u), on = refs.filter((r) => K.len(r) > 0), end = filmEnd(K), rec = recLen(u); if (!on.length) continue;
       if (u.off == null) {   // a bar from before they sat by time, or one that was a reference: it goes on ending where it ended
         u.off = 0; const n = K.at.get(u.b) + K.len(u.b) - K.at.get(u.a);
@@ -533,6 +538,8 @@
       const z = soundTo(u, K); u.b = [...on].reverse().find((r) => K.at.get(r) < z) || a;
     }
   }
+  // where in a block its ambience goes out, counted from the block's start; -1: it plays on
+  function loopEnds(u, ref) { const K = timesOf(u), a = K.at.get(ref), z = soundTo(u, K); return z - ambFade(u) < a + K.len(ref) ? z - a : -1; }
   function startSound(u, f) { u.a = blockList()[0]; u.off = Math.max(0, Math.round(f)); }   // at a frame of the film; tidySounds finds the block
   // music: someone may sing it, it can have lyrics, and mouths stay closed where no one does. Anything else (talk, effects)
   // is sent as a copied recording and nothing more: what is heard in it is for the shot's words
@@ -933,7 +940,7 @@
     const pos = posMap(), out = new Map(), names = new Set();
     for (const u of [...P.uses].sort((x, y) => pos.get(x.a) - pos.get(y.a))) {
       const c = cardOf(u.card); if (!c || !isFile(c) || !(c.file || fileMod(c))) continue;
-      const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? +(u.db == null ? -8 : u.db) : null;
+      const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? dbOf(u) : null;
       const key = placed(u) ? "placed " + u.id : JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
                                   how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, vidSize(u)]);
       if (!out.has(key)) {
@@ -1066,7 +1073,7 @@
         const u = e.uses.find((x) => all.uses.includes(x)); going.set(e, u);
         if (placed(u)) {
           const off = +u.off || 0, db = e.how === "under" ? e.db : +u.db || 0, sign = (v) => (v > 0 ? "+" : "") + v;
-          names.push(e.how === "under" ? `mix ${e.name}${off ? ` frame ${off}` : ""} ${e.db}` : off || db || !shot ? `copy ${e.name}${off ? ` frame ${off}` : ""}${db ? " " + sign(db) : ""}` : e.name);
+          names.push(e.how === "under" ? `mix ${e.name}${off ? ` frame ${off}` : ""} ${e.db}${looped(u) ? ` loop${u.run != null ? " " + Math.round(u.run) : ""} fade ${ambFade(u)}` : ""}` : off || db || !shot ? `copy ${e.name}${off ? ` frame ${off}` : ""}${db ? " " + sign(db) : ""}` : e.name);
           continue;
         }
         names.push(e.how === "under" ? `mix ${e.name} ${e.db}` : e.how === "roll" ? `roll ${e.name}` : e.how === "guide" ? `guide ${e.name} ${+(e.like.strength ?? 1)}` : e.name);
@@ -1276,8 +1283,8 @@
           return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };
         const out = new Map();
         const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && cardOf(u.card).file)
-          .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? +(u.db == null ? -8 : u.db) : placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0),
-            ...(placed(u) && (u.in || u.run != null) ? [+u.in || 0, u.run ?? -1] : [])]);
+          .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? dbOf(u) : placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0),
+            ...(looped(u) ? ["loop", ambFade(u), loopEnds(u, ref)] : placed(u) && (u.in || u.run != null) ? [+u.in || 0, u.run ?? -1] : [])]);
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
         const stamp = new Map(C.mods.map((m) => [m.name, m.mtime]));   // a RefMod made again under its name is another RefMod
@@ -2745,14 +2752,15 @@
     const t = $("#tlin"); t.style.width = Math.max(parseFloat(t.style.width) || 0, x + w + 140) + "px";
   }
   function barWave(bar, u, c, L, K, w) {
-    const an = anNow(c); if (!an || w > 12000) return;
-    const step = w > 3000 ? 3 : 1, cv = el("canvas", { width: Math.max(1, Math.round(w / step)), height: 30 }), g = cv.getContext("2d"), x0 = parseFloat(bar.style.left), f0 = soundFrom(u, K), t0 = (+c.t0 || 0) + (+u.in || 0) / FPS;
-    const top = an.top || (an.top = an.peaks.reduce((m, x) => Math.max(m, x), 0.01));   // against its own loudest: where it is, not how loud
+    const an = anNow(c), lp = looped(u) ? loopNow(c) : null; if (!an || w > 12000 || (looped(u) && !lp)) return;
+    const step = w > 3000 ? 3 : 1, cv = el("canvas", { width: Math.max(1, Math.round(w / step)), height: 30 }), g = cv.getContext("2d"), x0 = parseFloat(bar.style.left), f0 = soundFrom(u, K), t0 = lp ? 0 : (+c.t0 || 0) + (+u.in || 0) / FPS, src = lp || an, len = src.peaks.length;
+    const top = src.top || (src.top = src.peaks.reduce((m, x) => Math.max(m, x), 0.01));   // against its own loudest: where it is, not how loud
     g.fillStyle = "#0b0d1066";
     let a = Math.max(0, Math.floor(t0 * 100));
     for (let x = 0; x < cv.width; x++) {
       const b = Math.max(a + 1, Math.floor((t0 + (fAt(L, K, x0 + (x + 1) * step) - f0) / FPS) * 100)); let pk = 0;
-      for (let i = a; i < b && i < an.peaks.length; i++) if (an.peaks[i] > pk) pk = an.peaks[i];
+      for (let i = a; i < b && (lp || i < len); i++) if (src.peaks[i % len] > pk) pk = src.peaks[i % len];
+      if (lp) pk *= ambGain(u, f0 + a / 100 * FPS, K);
       const h = Math.max(1, pk / top * 14); g.fillRect(x, 22 - h / 2, 1, h); a = b;   // under its name
     }
     bar.prepend(cv);
@@ -2761,7 +2769,7 @@
     for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
       if (e.button) return;
       e.stopPropagation(); h.setPointerCapture(e.pointerId);
-      const left = h.classList.contains("l"), s0 = soundFrom(u, K), z0 = soundTo(u, K), head = +u.in || 0, rec = recLen(u), end = filmEnd(K); let s = s0, z = z0;
+      const left = h.classList.contains("l"), s0 = soundFrom(u, K), z0 = soundTo(u, K), head = looped(u) ? s0 : +u.in || 0, rec = recLen(u), end = filmEnd(K); let s = s0, z = z0;
       const roll = edgeScroll(e.clientX, (m) => h.onpointermove(m));
       h.onpointermove = (m) => {
         if (Math.abs(m.clientX - e.clientX) > 3) roll.at(m); else if (s === s0 && z === z0) return;
@@ -2773,7 +2781,7 @@
         roll.stop(); h.onpointermove = h.onpointerup = h.onpointercancel = null; barMoved = Date.now(); say("");
         if (m.type === "pointercancel" || (s === s0 && z === z0)) { put(s0, z0); return; }
         guarded(() => {
-          if (left) { u.in = head + s - s0; if (!u.in) delete u.in; if (u.run != null) u.run -= s - s0; startSound(u, s); }
+          if (left) { if (!looped(u)) u.in = head + s - s0; if (!u.in) delete u.in; if (u.run != null) u.run -= s - s0; startSound(u, s); }
           else if (z >= end || (rec != null && z - s0 >= rec)) delete u.run; else u.run = z - s0;
         });
       };
@@ -2818,13 +2826,13 @@
     if (!dropMark) { dropMark = el("div", { class: "dropmark" }); $("#tlin").append(dropMark); }
     dropMark.style.left = xAt(lastL, K, f) + "px"; say(`Starts ${spotOf(K, f)}`);
   }
-  const USES = { sound: [["copy", "Direct copy", "direct copy"], ["under", "Overlay", "overlay"], ["ref", "Reference", "reference"], ["own", "my own words", "own words"]],
+  const USES = { sound: [["copy", "Direct copy", "direct copy"], ["under", "Overlay", "overlay"], ["amb", "Ambience", "ambience"], ["ref", "Reference", "reference"], ["own", "my own words", "own words"]],
                  video: [["swap", "put someone in it", "swap"], ["ref", "a reference for my prompts", "reference"], ["continue", "carry on from where it ends", "carry on"], ["guide", "follow its layout and camera", "guide"], ["own", "my own words", "own words"]] };
   function useNote(u) {
     const c = cardOf(u.card); if (heardUse(u)) return " · narrator";
     if (c.kind === "place") return framingOf(u) === "frame" && placePic(c) ? " · exact framing" : "";
     const x = isFile(c) && USES[c.kind].find(([k]) => k === u.use);
-    return x ? " · " + x[2] + (u.use === "under" ? ` ${u.db == null ? -8 : u.db} dB` : u.use === "copy" && +u.db ? ` ${u.db > 0 ? "+" : ""}${u.db} dB` : "") : "";
+    return x ? " · " + x[2] + (howOf(u) === "under" ? ` ${dbOf(u)} dB` : u.use === "copy" && +u.db ? ` ${u.db > 0 ? "+" : ""}${u.db} dB` : "") : "";
   }
   function blockAtX(L, x) {   // the shot or flow under a point of the timeline (the nearest one): where a bar's end can land
     const items = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"); let best = items[0];
@@ -3315,7 +3323,7 @@
   // Order or time: with a bar that hands the shots a recording or a video as it runs, the shots sit in time against it,
   // and a shot moved or deleted always leaves its space as a blank shot, to fill (shots dropped on it) or close (Delete)
   // A sound inside one shot goes with that shot, and holds nothing else in time
-  const timeBar = () => P.uses.find((u) => cardOf(u.card) && timed(u) && !(placed(u) && u.a === u.b)) || null;
+  const timeBar = () => P.uses.find((u) => cardOf(u.card) && timed(u) && !looped(u) && !(placed(u) && u.a === u.b)) || null;
   const inTime = () => !!timeBar();
   const timeName = () => { const u = timeBar(); return u ? cardName(cardOf(u.card)) : ""; };
   const gapWhy = (s) => (!s.gap || !isBlank(s) ? "" : flowBefore(s) || flowAfter(s) ? "Blank: holds its bridges" : inTime() ? `Blank: keeps the shots after it in time with ${timeName()}` : "Blank");
@@ -5095,6 +5103,11 @@
     } else if (u.use === "under") {
       if (u.db == null) u.db = -8;
       out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -8, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -8 = a bed under talk.", set: (v) => edit(() => { u.db = v; }) }));
+    } else if (looped(u)) {
+      if (u.db == null) u.db = -18;
+      out.push(slider("Level", { min: -40, max: 12, step: 1, value: u.db, rest: -18, fmt: (v) => `${v > 0 ? "+" : ""}${v} dB`, tip: "Against the scene. -18 = a quiet bed.", set: (v) => edit(() => { u.db = v; }) }),
+        slider("Fade in and out", { min: 0, max: 5, step: 0.25, value: ambFade(u) / FPS, rest: 0.5, fmt: (v) => v + " s", tip: "Overlap two ambiences by this much and one passes into the other.", set: (v) => edit(() => { if (v === 0.5) delete u.fade; else u.fade = Math.round(v * FPS); }) }),
+        start ? null : note("Drag either end of its bar to where the ambience starts and stops."));
     } else if (u.use === "ref" && c.kind === "video") { /* the prompts say it */ }
     else if (u.use === "ref") out.push(fld("What to take from it", field(u, "of", "textarea", { placeholder: md ? "the warm, unhurried tone of the voice" : "the song playing quietly from the jukebox across the diner: background music in the room" }), { cls: "cf" }),
       md ? null : tick("It runs along with the film", u.along, (v) => { u.along = v; }, { tip: "A song: each shot gets the stretch that falls on it. Unticked: the whole recording for every shot, as a sound to imitate." }));
@@ -5696,13 +5709,17 @@ void main() {
     // rendered yet: played as read in the browser, in step with the marker
     const beds = new Map();   // a bar's id -> { src, gain, at: seconds into the file when it was started, T: when that was, file }
     const bedOff = (k) => { for (const [id, b] of k ? [[k, beds.get(k)]] : [...beds]) { if (!b) continue; try { b.src.stop(); } catch (e) { /* already over */ } b.gain.disconnect(); beds.delete(id); } };
+    const loopOff = (at, t, n) => { const d = (((at - t) % n) + n) % n; return Math.min(d, n - d); };   // how far apart two places in a loop are
     function bedFor(g, f) {   // -> [{id, file, buffer, t: seconds into it, gain}]: every recording heard there
       const out = [];
       for (const u of onAtRef(g.ref).uses) {
         const c = cardOf(u.card); if (!placed(u) || !c.file) continue;
         const an = anNow(c), K = timesOf(u); if (!an || !K.at.has(g.ref)) continue;
-        const now = K.at.get(g.ref) + (f - g.at), t = (+c.t0 || 0) + (+u.in || 0) / FPS + (now - soundFrom(u, K)) / FPS;
-        if (now >= soundFrom(u, K) && now < soundTo(u, K) && t < an.buffer.duration) out.push({ id: u.id, file: c.file, buffer: an.buffer, t, gain: Math.pow(10, (howOf(u) === "copy" ? +u.db || 0 : u.db == null ? -8 : +u.db) / 20) });
+        const lp = looped(u) ? loopNow(c) : null; if (looped(u) && !lp) continue;
+        const now = K.at.get(g.ref) + (f - g.at); if (lp && now >= soundFrom(u, K) && now < soundTo(u, K)) out.push({ id: u.id, file: c.file, buffer: lp.buffer, loop: lp.buffer.duration, t: (now - soundFrom(u, K)) / FPS % lp.buffer.duration, gain: Math.pow(10, dbOf(u) / 20) * ambGain(u, now, K) });
+        if (lp) continue;
+        const t = (+c.t0 || 0) + (+u.in || 0) / FPS + (now - soundFrom(u, K)) / FPS;
+        if (now >= soundFrom(u, K) && now < soundTo(u, K) && t < an.buffer.duration) out.push({ id: u.id, file: c.file, buffer: an.buffer, t, gain: Math.pow(10, dbOf(u) / 20) });
       }
       return out;
     }
@@ -5711,10 +5728,10 @@ void main() {
       for (const k of [...beds.keys()]) if (!M.some((m) => m.id === k)) bedOff(k);
       for (const m of M) {
         const b = beds.get(m.id);
-        if (b && b.file === m.file && Math.abs(b.at + (ctx.currentTime - b.T) - m.t) < 0.12) { b.gain.gain.setTargetAtTime(m.gain, ctx.currentTime, 0.02); continue; }
+        if (b && b.buffer === m.buffer && (m.loop ? loopOff(b.at + ctx.currentTime - b.T, m.t, m.loop) : Math.abs(b.at + (ctx.currentTime - b.T) - m.t)) < 0.12) { b.gain.gain.setTargetAtTime(m.gain, ctx.currentTime, 0.02); continue; }
         if (b) bedOff(m.id);
-        const gain = ctx.createGain(), src = ctx.createBufferSource(); gain.gain.value = m.gain; gain.connect(master); src.buffer = m.buffer; src.connect(gain); src.start(0, m.t);
-        beds.set(m.id, { src, gain, at: m.t, T: ctx.currentTime, file: m.file });
+        const gain = ctx.createGain(), src = ctx.createBufferSource(); gain.gain.value = m.gain; gain.connect(master); src.buffer = m.buffer; src.loop = !!m.loop; src.connect(gain); src.start(0, m.t);
+        beds.set(m.id, { src, gain, at: m.t, T: ctx.currentTime, buffer: m.buffer });
       }
     }
     function stop() { cancelAnimationFrame(raf); raf = 0; for (const p of pool) p.v.pause(); bedOff(); playing = false; playhead(null); }
@@ -6115,6 +6132,33 @@ void main() {
     done(`Done: ${take.rendered || 0} rendered` + (take.cached ? `, ${take.cached} from the cache` : "") + (made ? `, ${made} new take${made > 1 ? "s" : ""}` : "") + ".");
   }
 
+  // ---------------------------------------------------------------- ambience: a recording's loop, as the film gets it
+  const loops = new Map();   // a file's part -> {buffer, peaks}, null while it is made or where it can't be
+  function loopNow(c) {
+    const an = anNow(c), key = [c.file, +c.t0 || 0, +c.t1 || 0].join("|"); if (loops.has(key)) return loops.get(key);
+    if (!an) return null;
+    loops.set(key, null);
+    getJSON("/h3royale/sb/loop?" + new URLSearchParams({ file: refFile(c.file), t0: +c.t0 || 0, t1: +c.t1 || 0 })).then((L) => {
+      const from = an.buffer, sr = from.sampleRate, hop = Math.round(L.hop * sr), X = L.fade * hop, n = L.passes.reduce((k, [a, b]) => k + (b - a - L.fade) * hop, 0), t0 = Math.round((+c.t0 || 0) * sr);
+      const buffer = new AudioBuffer({ length: n, numberOfChannels: from.numberOfChannels, sampleRate: sr }), peaks = new Float32Array(Math.ceil(n / sr * 100));
+      for (let ch = 0; ch < from.numberOfChannels; ch++) {
+        const s = from.getChannelData(ch), d = buffer.getChannelData(ch); let at = 0;
+        for (const [a, b] of L.passes) {
+          const m = (b - a) * hop, i0 = t0 + a * hop;
+          for (let i = 0; i < m; i++) { const e = Math.min(i, m - 1 - i), g = e < X ? Math.sin((e + 0.5) / X * Math.PI / 2) : 1; d[(at + i) % n] += (s[i0 + i] || 0) * g; }
+          at += m - X;
+        }
+        for (let i = 0; i < n; i++) { const k = Math.floor(i / sr * 100), v = Math.abs(d[i]); if (v > peaks[k]) peaks[k] = v; }
+      }
+      loops.set(key, { buffer, peaks }); if (P && P.cards.includes(c)) drawTimeline();
+    }).catch((e) => say("Couldn't loop that sound: " + e.message, true));
+    return null;
+  }
+  function ambGain(u, f, K = timesOf(u)) {   // how loud its fades leave it at a frame of the film, 0 to 1
+    const a = soundFrom(u, K), z = soundTo(u, K), n = Math.min(ambFade(u), (z - a) / 2);
+    return n > 0 ? Math.sin(Math.max(0, Math.min(1, (f - a) / n, (z - f) / n)) * Math.PI / 2) : 1;
+  }
+
   // ---------------------------------------------------------------- the spoken lines of a recording
   // Asked for on a sound's card, read by royale_speech.py and kept on the card: c.speech = {file, language, lines}, a line
   // a list of words [from, to, text] in seconds of the file. Where the recording's bars put them on the film they are
@@ -6125,7 +6169,7 @@ void main() {
   function spokenAll() {   // -> [{u, K, k: its place on the card, n: its number, ws: [{t, a, z}], a, z}], a and z in frames of the film
     const out = [], nums = new Map();
     for (const u of P.uses) {
-      const c = cardOf(u.card); if (!linesOf(c).length || !placed(u) || musicUse(u)) continue;
+      const c = cardOf(u.card); if (!linesOf(c).length || !placed(u) || looped(u) || musicUse(u)) continue;
       const K = timesOf(u), f0 = soundFrom(u, K), end = wouldEnd(u, K) ?? Infinity, t0 = (+c.t0 || 0) + (+u.in || 0) / FPS, F = (t) => f0 + (t - t0) * FPS;
       linesOf(c).forEach((l, k) => {
         const ws = l.map((w) => ({ t: w[2], a: F(w[0]), z: F(w[1]) })).filter((w) => (w.a + w.z) / 2 >= f0 && (w.a + w.z) / 2 < end);
@@ -6216,7 +6260,7 @@ void main() {
     return out;
   }
   function spokenPart(c) {
-    if (!c.file || isMod(c) || P.uses.some((u) => u.card === c.id && musicUse(u))) return null;
+    if (!c.file || isMod(c) || P.uses.some((u) => u.card === c.id && (musicUse(u) || looped(u)))) return null;
     const job = reading.get(c.file), find = (text) => el("button", { text, onclick: () => findSpoken(c) });
     if (job) return part("Spoken lines", el("div", { class: "note spokenwait", "data-file": c.file, text: job.say }));
     if (!c.speech || c.speech.file !== c.file) {
@@ -6317,16 +6361,16 @@ void main() {
   const songCard = () => { const u = songUse(); return u ? cardOf(u.card) : null; };
   // the song's bar however it is used: its waveform, its lyrics' places and who sings it stay when it is no longer the sound
   const songBar = () => { const c = songUse() ? null : songCardAny(); return songUse() || (c && P.uses.find((u) => u.card === c.id)) || null; };
-  const SONG_IS = { copy: "The song is a direct copy: it is the sound of the shots it is on.", under: "The song is an overlay: no one sings to it.",
+  const SONG_IS = { copy: "The song is a direct copy: it is the sound of the shots it is on.", under: "The song is an overlay: no one sings to it.", amb: "The song is ambience: no one sings to it.",
                     ref: "The song is a reference: it isn't heard as it is.", own: "The song is used in your own words." };
   const songHow = () => { const u = songBar(); return u ? SONG_IS[u.use] || "" : ""; };
   // what a sound's or a video's bar is for, changed (inside an edit). In a music video (made as one, or with lyrics) the
   // song stays the song when it stops being the sound; a film a dropped tune made look like one goes back to a plain film
   function setUse(u, v) {
     const c = cardOf(u.card);
-    if (v !== "copy" && v !== "under" && placed(u)) { delete u.off; delete u.in; delete u.run; }
+    if (!["copy", "under", "amb"].includes(v) && placed(u)) { delete u.off; delete u.in; delete u.run; }
     if (c && c.kind === "sound" && musicUse(u) && v !== "copy" && !P.uses.some((x) => x !== u && x.use === "copy" && (cardOf(x.card) || {}).kind === "sound") && (P.mv || lyricLines().length)) { theSong().card = c.id; P.mv = true; }
-    if (u.use !== v && (v === "copy" || v === "under")) delete u.db;   // the two levels aren't measured against the same thing
+    if (u.use !== v && ["copy", "under", "amb"].includes(v)) delete u.db;   // the two levels aren't measured against the same thing
     u.use = v;
     if (v === "under" && u.db == null) u.db = -8;
   }

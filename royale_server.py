@@ -19,6 +19,8 @@
                                       (royale_speech.py): {id}
   GET  /h3royale/sb/speech            {model}: whether the speech model is there; ?id= that reading: {state, doing, at,
                                       lines, language, error}
+  GET  /h3royale/sb/loop              ?file, t0, t1: how a sound in the input folder is looped as ambience: {hop, fade,
+                                      passes: [[from, to]]}, in hops of that part of it (rolling_timeline.loop_plan)
   GET  /h3royale/sb/take/<project>/<file>    a clip kept that way
   GET  /h3royale/sb/rev/<project>/<file>     that clip backwards and silent, written the first time it is asked for
   GET  /h3royale/sb/proxy/<project>/<file>   ?rev=1: a small silent copy of that clip (or of it backwards) with every
@@ -692,13 +694,41 @@ def register(routes):
                     f.write("".join(n + "\n" for n in new))
         return _json({"file": clip})
 
+    def in_input(name):
+        """A file of the input folder by its name there; None: it isn't one."""
+        root = os.path.realpath(folder_paths.get_input_directory())
+        path = os.path.realpath(os.path.join(root, name))
+        return path if name and path.startswith(root + os.sep) and os.path.isfile(path) else None
+
+    @routes.get("/h3royale/sb/loop")
+    async def sb_loop(request):
+        q = request.query
+        path = in_input(q.get("file") or "")
+        if not path:
+            return _fail(f"{q.get('file') or 'the sound'} isn't in the input folder")
+        try:
+            t0, t1 = float(q.get("t0") or 0), float(q.get("t1") or 0)
+        except ValueError:
+            return _fail("t0 and t1 are seconds")
+
+        def go():
+            from . import rolling_core, rolling_timeline
+            snd = rolling_core._load_audio(path, t0, t1 - t0 if t1 > t0 else None)
+            if snd is None:
+                raise ValueError("there is no sound in this file")
+            fade, passes = rolling_timeline.loop_plan(snd["waveform"][0], int(snd["sample_rate"]))
+            return {"hop": rolling_timeline.LOOP_HOP, "fade": fade, "passes": passes}
+        try:
+            return _json(await asyncio.get_running_loop().run_in_executor(None, go))
+        except Exception as e:
+            return _fail(str(e))
+
     @routes.post("/h3royale/sb/speech")
     async def sb_speech(request):
         d = await request.json()
         name = str((d if isinstance(d, dict) else {}).get("file") or "")
-        root = os.path.realpath(folder_paths.get_input_directory())
-        path = os.path.realpath(os.path.join(root, name))
-        if not name or not path.startswith(root + os.sep) or not os.path.isfile(path):
+        path = in_input(name)
+        if not path:
             return _fail(f"{name or 'the sound'} isn't in the input folder")
         if not royale_speech.busy():   # as the engine's modules are: read again, so an update needs no restart
             importlib.reload(royale_speech)

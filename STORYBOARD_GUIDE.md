@@ -287,6 +287,8 @@ a shot:             ... Her mouth stays closed; no one in the scene sings or spe
 ```
 mix audio 1 -8                     above the first piece (or on the shot it should start on)
 > mix audio 1 -16 ...              a later shot: quieter under a line, gliding across the bridge before it
+mix audio 2 -18 loop               ambience: looped to the film's end
+> mix audio 2 -18 loop 240 fade 24 ...   for 240 frames, fading in and out over 24
 ```
 - Nothing about the song in the words: H3 makes the voices, footsteps and room, and the song is laid underneath at one steady level, no ducking
 - -8 is a bed under talk; over footsteps and street sound alone a song wants 0 or above (+4, +6)
@@ -297,6 +299,8 @@ mix audio 1 -8                     above the first piece (or on the shot it shou
 - Write what is heard in each shot: `zara says "Get out."`, `ben laughs`, `the door slams`. Type a recorded line word for word
 - While one plays, H3 adds nothing: its rain or its voices stop for the length of a door slam. Put your own rain or room sound under the whole shot, or use the effect as an Overlay
 - It's music, ticked: who sings it, lyrics, and mouths kept closed where no one does
+
+**Ambience, on the page.** Rain, a street, an empty room: set a sound file to Ambience under Used as, and drag its bar over the shots it should be heard under. A short file is looped without a seam. H3 never hears it. Overlap two by as much as they fade and one passes into the other.
 
 **The spoken lines, on the page.** Click the sound's card, then Find the spoken lines (the first time, it downloads a 1.6 GB speech model). Each shot and bridge then lists what is said in it under its prompt: click a line to put it in, or type its number and press Tab (`zara says /3`). Correct a misheard word on the card.
 

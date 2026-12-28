@@ -26,6 +26,7 @@ window.H3Cards = (() => {
       opts: [{ name: "Direct copy", does: "Makes your recording the only sound while it plays, and draws the picture around it.", eg: "Dialogue you recorded.", use: "copy" },
         { name: "It's music", does: "Has the people you pick sing it, and closes mouths where no one sings or speaks.", eg: "The song in a music video.", sub: true },
         { name: "Overlay", does: "Lays your file over the finished shots, at the level you set.", eg: "A song playing under people talking.", use: "under" },
+        { name: "Ambience", does: "Loops your file under the finished shots, for as long as you drag it.", eg: "Eight seconds of rain, under the whole film.", use: "amb" },
         { name: "Reference", does: "Hands your file to H3, for your prompt to use however you like.", eg: "Rain on a tin roof, for H3 to make more like it.", use: "ref" }] },
     video: { name: "Video", does: "Makes shots out of a video you have.",
       opts: [{ name: "Put someone in it", does: "Swaps your character in for someone in the video.", eg: "Zara doing the weather, in place of the presenter.", use: "swap" },

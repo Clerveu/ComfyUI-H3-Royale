@@ -109,6 +109,7 @@ Picked on the box beside the model (`text encoder`, `video VAE`, `audio VAE`); l
 - `roll audio 4` on a shot's line: sound 4 runs along the take from there, each piece handed its own stretch of it as a reference (`<Audio 4>`), timed to the frames it renders. Above the first shot: from the start. `-audio 4` stops it. H3 makes the sound itself from it: a song comes back as its own version, so not for music you want heard
 - `mix audio 4 -8` on a shot's line: sound 4 is laid under the finished take's own sound from there, 8 dB below it (the default), one steady level, no ducking. `mix audio 4 -4` later changes it, gliding across the bridge before; `-audio 4` stops it. Above the first shot: from the start. H3 never hears it, so dialogue stays H3's own. With `volume = level` the scene is ridden first and the song goes in after, so it never dips under a line
 - `mix audio 4 frame 48 -8`: the same, starting on frame 48 of that shot or bridge
+- `mix audio 4 -18 loop`: ambience, looped without a seam to the film's end. `loop 240` for 240 frames, `loop 240 fade 24` fading in and out over 24
 - Music, by what the song is doing (the storyboard cheat sheet has the words for each):
   - she sings it, a music video: `copy audio 1` above the first piece, the lyrics typed into the pieces their times fall in, "singing along to <Audio 1>, her lips matching every word"
   - a soundtrack with nobody talking: `copy audio 1`, the song as the score, "Her mouth stays closed"

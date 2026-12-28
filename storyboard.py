@@ -55,6 +55,8 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              before that shot; -audio 4 stops it the same way. Above the first piece, on a line
                              of its own: from the take's first frame. mix audio 4 frame 48 -8 starts it on frame 48
                              of this shot or bridge as it is shown
+     mix audio 4 -18 loop    the same, looped with no seam to the film's end (ambience). loop 240: for 240 frames.
+                             loop 240 fade 24: fading in and out over 24 frames (12 when left out)
    A pin holds one frame. A picture that is only pinned, on no card, is not handed over as a reference: "image 3"
    on a line hands it over from there, as any picture.
    Done to the film after rendering (the shot renders the same; the film is put together again from the cache):
@@ -228,7 +230,7 @@ SETTINGS = [
     ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("edit", re.compile(r"\[?edit\s+video\s+(\d+)\]?(?=[\s,]|$)")),
     ("continue", re.compile(r"\[?continue\s+video\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
-    ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]?\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
+    ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]?\d+(?:\.\d+)?))?(\s+loop(?:\s+(\d+))?(?:\s+fade\s+(\d+))?)?\]?(?=[\s,]|$)")),
     ("steps", re.compile(r"\[?steps\s+(\d+)\]?(?=[\s,]|$)")),
     ("sampler", re.compile(r"\[?sampler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
     ("scheduler", re.compile(r"\[?scheduler\s+([A-Za-z0-9_]+)\]?(?=[\s,]|$)")),
@@ -262,8 +264,9 @@ IMAGE_LINE = re.compile(r"(?i)^\s*images?\s+(\d+(?:\s*,\s*(?:images?\s+)?\d+)*)\
 REF_LINE = re.compile(r"(?i)^\s*(video|audio)s?\s+(\d+(?:\s*,\s*(?:(?:video|audio)s?\s+)?\d+)*)\s*:\s*(.*)$")
 COPY_LINE = re.compile(r"(?i)^\s*copy\s+audio\s+(\d+)\s*$")
 ROLL_LINE = re.compile(r"(?i)^\s*roll\s+audio\s+(\d+)\s*$")
-MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?\s*$")
+MIX_LINE = re.compile(r"(?i)^\s*mix\s+audio\s+(\d+)(?:\s+([+-]?\d+(?:\.\d+)?))?(\s+loop(?:\s+(\d+))?(?:\s+fade\s+(\d+))?)?\s*$")
 MIX_LEVEL = -8.0   # dB under the take's own sound, when a mix line gives no number
+LOOP_FADE = 12     # frames a looped sound comes in and goes out over, when its line doesn't say
 KEEP_LINE = re.compile(r"(?i)^\s*keep\s*:\s*(.*)$")
 CARD_LINE = re.compile(r"^\s*(person|place|thing|look|camera|summary|soundscape|music|sound|song|video|picture|lora)\s+([A-Za-z][A-Za-z0-9_]*(?:\.[A-Za-z0-9_]+)?)\s*:\s*(.*)$")
 IS_LINE = re.compile(r"(?i)^\s*is\s*:\s*(.*)$")
@@ -694,7 +697,8 @@ def parse(text):
             continue
         m = MIX_LINE.match(line)
         if m:
-            mix_take.append((int(m.group(1)), float(m.group(2)) if m.group(2) else None))
+            mix_take.append((int(m.group(1)), float(m.group(2)) if m.group(2) else None,
+                             [int(m.group(4) or 0), int(LOOP_FADE if m.group(5) is None else m.group(5))] if m.group(3) else None))
             cur = None
             continue
         m = KEEP_LINE.match(line)
@@ -833,7 +837,8 @@ def parse(text):
                 elif key == "continue":
                     p.setdefault("pins", []).append({"what": f"video {int(s.group(1))}", "tail": int(s.group(2) or 22), "where": "first"})
                 elif key == "mix":
-                    p.setdefault("mix", []).append((int(s.group(1)), float(s.group(3)) if s.group(3) else None, int(s.group(2) or 0)))
+                    p.setdefault("mix", []).append((int(s.group(1)), float(s.group(3)) if s.group(3) else None, int(s.group(2) or 0),
+                                                      [int(s.group(5) or 0), int(LOOP_FADE if s.group(6) is None else s.group(6))] if s.group(4) else None))
                 elif key == "hold":
                     h_in, h_out = int(s.group(1)), int(s.group(2) or s.group(1))
                     p["hold"] = [h_in, p.get("redraw", 0), h_out]   # way in, what it re-makes of the shot before, way out
@@ -1642,8 +1647,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             raise ValueError(f"{where}roll audio {n}: that is video {ref_items[n - 1][1] + 1}'s soundtrack, and it goes "
                              "with its video. Set the video's sound to \"alone\" in the loader to roll it on its own")
     # mix audio N: laid under the finished take's sound, never handed to H3. Events go on the piece they happen at:
-    # [loader sound index, its number, "start" | "level" | "stop", dB or None, "take" above the first piece]
-    mixed = {n for n, _ in sb["mix"]} | {n for p in raw for n, _, _ in p.get("mix") or ()}
+    # [loader sound index, its number, "start" | "level" | "stop", dB or None, "take" above the first piece, and for a
+    # start: the frame of the piece it starts on, [the frames it is looped for (0: to the film's end), its fades]]
+    mixed = {n for n, *_ in sb["mix"]} | {n for p in raw for n, *_ in p.get("mix") or ()}
     for n in mixed:
         if not 1 <= n <= there["audio"]:
             raise ValueError(f"mix audio {n}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
@@ -1656,9 +1662,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     # runs through the pieces after it until the sound ends or "-audio N" stops it, beside any other that is on.
     # number -> (the piece it started on, from which frame of it, dB)
     copying = {sb["copy"]: ("take", 0, 0.0)} if sb["copy"] is not None else {}
-    for n, db in sb["mix"]:
+    for n, db, loop in sb["mix"]:
         mixing[n] = MIX_LEVEL if db is None else db
-        mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"])
+        mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"] + ([0, loop] if loop else []))
 
     # roll / guide / edit video N: a loader video running along from the shot that names it (see the docstring, 3)
     vrolling, guiding, editing = {}, None, None
@@ -1861,7 +1867,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                     else:
                         del mixing[n]
                         my_mix.append([ref_items[n - 1][1], n, "stop", None, None])
-        for n, db, at in p.get("mix") or ():
+        for n, db, at, loop in p.get("mix") or ():
             if n in mixing and p["kind"] != "shot":
                 notes.append(f"{where}: mix audio {n} is playing already, and its level changes on a shot (>); on a bridge it does nothing")
                 continue
@@ -1871,7 +1877,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                     my_mix.append([ref_items[n - 1][1], n, "level", db, None])
             else:
                 mixing[n] = MIX_LEVEL if db is None else db
-                my_mix.append([ref_items[n - 1][1], n, "start", mixing[n], None] + ([at] if at else []))
+                my_mix.append([ref_items[n - 1][1], n, "start", mixing[n], None] + ([at, loop] if loop else [at] if at else []))
         have_refs["audio"] -= mixed
         clips = {n for c in mine_cards if c["kind"] in SUBJECTS and not c.get("offscreen") for n in c["clips"] if 1 <= n <= there["video"]}
         my_videos = sorted(have_refs["video"] | clips)
