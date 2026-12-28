@@ -782,6 +782,9 @@
   // its own: "[Shot 2] At 00:03.708, the shot cuts to ...". The time is how far into the shot it is as the film shows
   // it; H3's clock counts the frames the shot renders, from the 17 a shot after the first renders first, unseen
   const CUT_RX = /[ \t]*(?:\bat[ \t]+)?(?<![\w.])(\d+(?:\.\d+)?)[ \t]?(?:s|secs?|seconds?)\b[ \t]*,?[ \t]+(?:the[ \t]+(?:shot|camera)[ \t]+)?cuts?[ \t]+to\b/gi;
+  // With no time ("Cut to ...") the moment is H3's to pick: "[Shot 2] The shot cuts to ...". Only where it starts a sentence:
+  // "hair cut to her chin" is hair. As a shot's first words it stays as typed, as nothing comes before it
+  const CUT_BARE = /[ \t]*\b(?:the[ \t]+(?:shot|camera)[ \t]+)?cuts?[ \t]+to\b/i, CUT_ANY = new RegExp(`\\s*(?:${CUT_RX.source}|${CUT_BARE.source})`, "gi");
   const cutsOf = (b) => (isFlow(b) ? [] : [...(b.text || "").matchAll(CUT_RX)].map((m) => { const t = +m[1], f = Math.round(t * FPS); return { t, f, ok: f > 0 && f < onScreen(b) }; }));
   const clockH3 = (s) => { const m = Math.floor(s / 60), r = s - 60 * m; return `${String(m).padStart(2, "0")}:${r.toFixed(3).padStart(6, "0")}`; };
   // info, when given, is told which cards on the block its words never name: info.unnamed. marks: the page's own
@@ -888,11 +891,15 @@
       line = line && said("say:quiet", line);
       if (line) out = (out + (out && !/[.!?>]$/.test(out) ? "." : "") + " " + line).trim();
     }
-    if (!isFlow(b) && cutsOf(b).length) {   // the cuts typed in it, outside its spoken lines; one past its end isn't made
-      let n = 1;
-      out = out.split(/(<d>[\s\S]*?<\/d>)/).map((part, k) => (k % 2 ? part : part.replace(CUT_RX, (m0, sec, off, str) => {
-        const f = Math.round(+sec * FPS); if (!(f > 0 && f < onScreen(b))) return "";   // the warning under the words says so; the words after it stay
+    if (!isFlow(b) && text.search(CUT_ANY) >= 0) {   // the cuts typed in it, outside its spoken lines; one past its end isn't made
+      let n = 1, first = new RegExp("^\\s*" + CUT_BARE.source, "i").test(text);
+      out = out.split(/(<d>[\s\S]*?<\/d>)/).map((part, k) => (k % 2 ? part : part.replace(CUT_ANY, (m0, sec, off, str) => {
         const before = unmark(str.slice(0, off)).trim(), dot = before && !/[.!?>:]["”]?$/.test(before) ? "." : "";
+        if (sec == null) {
+          if (first) { first = false; return m0; }
+          return dot && !/^\s*\n/.test(m0) ? m0 : dot + "\n" + M("fmt:cut", `[Shot ${++n}] The shot cuts to`);
+        }
+        const f = Math.round(+sec * FPS); if (!(f > 0 && f < onScreen(b))) return "";   // the warning under the words says so; the words after it stay
         return dot + "\n" + M("fmt:cut", `[Shot ${++n}] At ${clockH3(((lead || 0) + shownToRaw(b, f)) / FPS)}, the shot cuts to`);
       }))).join("").replace(/^\n+/, "");
     }
