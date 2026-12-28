@@ -2488,7 +2488,10 @@
     let moved = false;
     on.onpointermove = (m) => { if (!moved) { moved = true; player.scrubbing(true); } seekX(null, tlX(m)); };
     on.onpointerup = on.onpointercancel = () => { on.onpointermove = on.onpointerup = on.onpointercancel = null; player.scrubbing(false); };
+    leaveBox();
   }
+  // a press that moves the marker takes the cursor out of the box being typed in, so Space plays
+  function leaveBox() { const a = document.activeElement; if (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) a.blur(); }
   function seekX(L, x) {   // the film's frame at x on the timeline: inside a shot or flow, its own frame; in a gap, the next block's first
     const items = (L || lastL).items.filter(onTime);
     if (!items.length) return;
@@ -3755,8 +3758,9 @@
   const saidNames = (cards) => [...new Set(cards.filter((c) => (isSubject(c) || c.kind === "picture") && c.name && baseOf(c).name).map(cardName))];
   // The start of a card's name typed: the rest of it, faint, right after the cursor; Tab writes it. names(): what can be
   // meant in this box, the likelier first; wrote(): after Tab. A text box can't make room for it, so while it is there the
-  // layer behind, which has the same text, is what shows the words. codes(): spoken lines by their number, the same way:
-  // /3 typed shows line 3, and Tab puts it there in its place. -> draw, for after that layer is drawn again
+  // layer behind, which has the same text, is what shows the words. codes(): spoken lines by their number: /3 typed becomes
+  // line 3. Where /13 is a line here too, /1 shows its line and becomes it at the next key that isn't a digit (or Tab).
+  // -> draw, for after that layer is drawn again
   function nameAhead(ta, back, names, wrote, codes) {
     let at = -1, rest = "", code = null;   // at: where typing left the cursor; moved from there, nothing is offered
     const find = () => {
@@ -3783,7 +3787,19 @@
       back.scrollTop = ta.scrollTop;
     };
     const soon = () => { if (rest) requestAnimationFrame(draw); };
-    ta.addEventListener("input", (e) => { at = e.isComposing ? -1 : ta.selectionStart; draw(); });
+    const lineTyped = () => {   // only as it is typed: Ctrl+Z brings the /3 back, and it stays
+      const m = /(?:^|[\s"“(])\/(\d{1,3})(\D?)$/.exec(ta.value.slice(Math.max(0, at - 6), at)); if (!m || /\d/.test(ta.value[at] || "")) return false;
+      const all = codes(), said = all.get(+m[1]), longer = [...all.keys()].some((n) => n !== +m[1] && String(n).startsWith(m[1])), to = at - m[2].length;
+      if (!said || longer === !m[2]) return false;
+      putSaid(ta, said, to - m[1].length - 1, to);
+      if (m[2]) { at = ta.selectionStart + 1; ta.setSelectionRange(at, at); }
+      if (wrote) wrote();
+      return true;
+    };
+    ta.addEventListener("input", (e) => {
+      at = e.isComposing ? -1 : ta.selectionStart;
+      if (!(codes && at > 0 && /^insert(Text|LineBreak)$/.test(e.inputType) && lineTyped())) draw();
+    });
     ta.addEventListener("keydown", (e) => {
       if (e.key !== "Tab" || !rest || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) { soon(); return; }
       e.preventDefault();
@@ -6286,7 +6302,7 @@ void main() {
     box.textContent = ""; box.style.display = here.length ? "" : "none"; if (!here.length) return;
     box.append(el("button", { class: "spokenh" + (open ? " open" : ""), text: "Spoken here", title: open ? "Hide them" : "Show them", onpointerdown: (e) => e.preventDefault(), onclick: () => { lay.spoken = !open; keepLay(); spokenHere(box, ref, ta); } }));
     if (!open) return;
-    box.append(el("div", { class: "note", text: `Click a line to put it in your prompt, or type /${(here.find((l) => !has.includes(bare(l.text))) || here[0]).n} and press Tab.` }));
+    box.append(el("div", { class: "note", text: `Click a line to put it in your prompt, or type /${(here.find((l) => !has.includes(bare(l.text))) || here[0]).n}.` }));
     for (const l of here) {
       const inIt = has.includes(bare(l.text));
       box.append(el("button", { class: "spokenl" + (inIt ? " in" : ""), "data-n": l.n, title: inIt ? "It is in your prompt" : "Put it in your prompt", onpointerdown: (e) => e.preventDefault(),
@@ -6630,7 +6646,7 @@ void main() {
       const sp = el("span", { class: "ly" + (past ? " past" : "") + (o.k === lineNow ? " now" : ""), "data-k": o.k, style: `left:${o.x}px;max-width:${Math.max(6, room)}px`, text: o.l.text, title: `${mmss(o.l.t + M.off)}  ${o.l.text}\nClick: the marker here. Drag: where it is sung` });
       sp.onpointerdown = (e) => {
         if (e.button) return;
-        e.stopPropagation(); e.preventDefault(); sp.setPointerCapture(e.pointerId);
+        e.stopPropagation(); e.preventDefault(); sp.setPointerCapture(e.pointerId); leaveBox();
         const x0 = e.clientX; let moved = false, t = o.l.t;
         sp.onpointermove = (m) => { if (!moved && Math.abs(m.clientX - x0) < 3) return; moved = true; sp.classList.add("drag");
           const f = frameAtX(L, o.x + m.clientX - x0); t = Math.max(0, +(M.T(f) - M.off).toFixed(2)); sp.style.left = frameX(L, M.F(t + M.off)) + "px"; sp.title = mmss(t + M.off); };
@@ -7695,7 +7711,7 @@ void main() {
     }
     if (e.key === " " && !typing && $("#veil.open .trim button")) { e.preventDefault(); $("#veil.open .trim button").click(); return; }
     if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && !askEnd && $("#veil.open .picsee")) { e.preventDefault(); $(`#veil.open .picsee .${e.key === "ArrowLeft" ? "prev" : "next"}`).click(); return; }
-    if (typing || askEnd || $("#veil").classList.contains("open")) return;
+    if ((typing && !(e.key === " " && document.activeElement.type === "range")) || askEnd || $("#veil").classList.contains("open")) return;   // Space means nothing to a slider: it plays
     const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase(), shots = sel.type === "shot" && sel.ids.length;
     if (e.key === "Delete") { e.preventDefault(); removeSelected(); }
     else if (mod && (key === "y" || (key === "z" && e.shiftKey))) { e.preventDefault(); redoOne(); }
