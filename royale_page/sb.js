@@ -538,8 +538,6 @@
       const z = soundTo(u, K); u.b = [...on].reverse().find((r) => K.at.get(r) < z) || a;
     }
   }
-  // where in a block its ambience goes out, counted from the block's start; -1: it plays on
-  function loopEnds(u, ref) { const K = timesOf(u), a = K.at.get(ref), z = soundTo(u, K); return z - ambFade(u) < a + K.len(ref) ? z - a : -1; }
   function startSound(u, f) { u.a = blockList()[0]; u.off = Math.max(0, Math.round(f)); }   // at a frame of the film; tidySounds finds the block
   // music: someone may sing it, it can have lyrics, and mouths stay closed where no one does. Anything else (talk, effects)
   // is sent as a copied recording and nothing more: what is heard in it is for the shot's words
@@ -1040,7 +1038,7 @@
     }
     for (const e of entries) {
       const L = e.lines, kind = e.card.kind === "video" ? "video" : e.how === "copy" ? "song" : "sound";
-      if (e.mod && opt.noMods) continue;
+      if ((e.mod && opt.noMods) || (opt.raw && e.how === "under")) continue;   // laid under the film afterwards: never in a take
       head.push(e.mod ? `${kind} ${e.name}:` : `${kind} ${e.name}: ${kind === "video" ? "video" : "audio"} ${e.n}${L.sung ? ", sung by " + L.sung : L.plain ? ", as it is" : ""}`);
       if (e.mod) modLine(e.mod, kind === "video" ? "look" : "voice");
       if (kind === "video" && masked(e.like)) head.push(`  mask: ${oneLine(e.like.of)}`);
@@ -1068,7 +1066,7 @@
         if (!on.includes(w)) on.push(w);
       });
       for (const w of lw) if (!on.includes(w)) { names.push(w); on.push(w); }
-      const shot = ref[0] === "s", here = entries.filter((e) => !(e.mod && opt.noMods) && e.uses.some((u) => all.uses.includes(u)));
+      const shot = ref[0] === "s", here = entries.filter((e) => !(e.mod && opt.noMods) && !(opt.raw && e.how === "under") && e.uses.some((u) => all.uses.includes(u)));
       for (const [e, u0] of [...going]) if ((!here.includes(e) && (shot || e.how !== "under")) || (shot && here.includes(e) && !e.uses.some((u) => u === u0 && all.uses.includes(u)))) {   // a mixed sound stops on a shot, gliding over the flow before it; on another bar of it, it starts again
         if (!(placed(u0) && e.how === "under")) names.push("-" + e.name);   // an overlay ends by itself
         going.delete(e);
@@ -1291,9 +1289,9 @@
             howOf(u) === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, masked(u) ? [oneLine(u.of), maskWords(u)] : 0]);
           return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };
         const out = new Map();
-        const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && cardOf(u.card).file)
-          .map((u) => [fileKey(cardOf(u.card)), howOf(u), howOf(u) === "under" ? dbOf(u) : placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0),
-            ...(looped(u) ? ["loop", ambFade(u), loopEnds(u, ref)] : placed(u) && (u.in || u.run != null) ? [+u.in || 0, u.run ?? -1] : [])]);
+        const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && howOf(u) !== "under" && cardOf(u.card).file)
+          .map((u) => [fileKey(cardOf(u.card)), howOf(u), placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0),
+            ...(placed(u) && (u.in || u.run != null) ? [+u.in || 0, u.run ?? -1] : [])]);
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
         const stamp = new Map(C.mods.map((m) => [m.name, m.mtime]));   // a RefMod made again under its name is another RefMod
@@ -5691,7 +5689,15 @@ void main() {
       pxWarm.on = false;
     }
     function seekTo(p, t) { const v = p.v, d = v.duration || 1e9; t = Math.max(0, Math.min(d - 0.001, t)); if (Math.abs(v.currentTime - t) > 0.5 / FPS && !v.seeking) v.currentTime = t; }
-    function sync(p, g, f) {   // its clip where the film is: playing at the block's speed, or held on its frame
+    // how loud a block's own sound is at its frame j: its volume, fades and dissolves; silent backwards and while a frame is held
+    function ownGain(g, j) {
+      const J = Math.floor(j); if (g.rev || (g.shot && (J < g.f1 || J >= g.core - g.f2))) return 0;
+      let gn = g.gain * fadeAudio(g, j);
+      const nx = segs.find((x) => x.d && x.at > g.at && j + g.at >= x.at && j + g.at < x.at + x.d);   // the shot dissolving in over this one
+      if (nx) gn *= 1 - Math.min(1, (g.at + j - nx.at) / nx.d);
+      return g.d && j < g.d ? gn * Math.min(1, j / g.d) : gn;
+    }
+    function sync(p, g, f, hush) {   // its clip where the film is: playing at the block's speed, or held on its frame
       const j = f - g.at, J = Math.floor(j), v = p.v;
       const moving = playing && (!g.shot || (J >= g.f1 && J < g.core - g.f2));
       if (moving) {
@@ -5700,13 +5706,7 @@ void main() {
         if (Math.abs(v.currentTime - want) > 0.15 && !v.seeking) v.currentTime = want;
         if (v.paused) v.play().catch(() => {});
       } else { if (!v.paused) v.pause(); seekTo(p, (clipFrame(g, J) + 0.5) / FPS); }
-      if (p.gain && ctx) {
-        let gn = moving && !g.rev ? g.gain * fadeAudio(g, j) : 0;
-        const nx = segs.find((x) => x.d && x.at > g.at && j + g.at >= x.at && j + g.at < x.at + x.d);   // the shot dissolving in over this one
-        if (nx) gn *= 1 - Math.min(1, (g.at + j - nx.at) / nx.d);
-        if (g.d && j < g.d) gn *= Math.min(1, j / g.d);
-        p.gain.gain.setTargetAtTime(gn, ctx.currentTime, 0.015);
-      }
+      if (p.gain && ctx) p.gain.gain.setTargetAtTime(moving && !hush ? ownGain(g, j) : 0, ctx.currentTime, 0.015);
     }
     const fadeAudio = (g, j) => { const [fi, fo] = g.fade; return Math.max(0, Math.min(1, fi ? j / fi : 1, fo ? (g.out - j) / fo : 1)); };
     const phImg = new Map();   // a card's picture for a block with no take yet: its address -> the picture, once it has loaded
@@ -5795,32 +5795,73 @@ void main() {
       // the frame each clip has now is drawn before it is asked for the next (or a drag never shows one); a clip that
       // has none of its own yet leaves the picture on screen as it is, instead of going black
       if (shown.length === act.filter((g) => g.url).length && shown.every(([p]) => p.hasTex || (p.ready && p.v.readyState >= 2 && !p.v.seeking))) paint(F, act);
-      for (const [p, g] of shown) sync(p, g, f);
-      bed(playing && !scrub, f, act);
+      const M = playing && !scrub && ctx ? bedsAt(f, act) : [];
+      for (const [p, g] of shown) sync(p, g, f, M.some((m) => m.over === g));
+      bed(M);
       if (ui.ct) { const t = typeof cap === "function" ? cap(F) : cap; if (ui.ct.textContent !== t) ui.ct.textContent = t; }
       if (ui.bar) { ui.bar.max = Math.max(range[0], range[1] - 1); ui.bar.min = range[0]; if (!ui.bar.dragging) ui.bar.value = F; ui.time.textContent = `${secs(F - range[0])} / ${secs(range[1] - range[0])}`; ui.play.textContent = playing ? "❚❚" : "▶"; }
       playhead(F);
     }
-    // a recording on the film (a song that is the sound, or music under the scene at its level), heard where nothing is
-    // rendered yet: played as read in the browser, in step with the marker
+    // the recordings on the film, played as read in the browser, in step with the marker. An overlay or ambience is heard
+    // over every block, rendered or not: no take has it in it. A direct copy is in the takes made with it, and heard here
+    // on a block that has none yet, or whose take is from before it, in place of that take's sound
     const beds = new Map();   // a bar's id -> { src, gain, at: seconds into the file when it was started, T: when that was, file }
     const bedOff = (k) => { for (const [id, b] of k ? [[k, beds.get(k)]] : [...beds]) { if (!b) continue; try { b.src.stop(); } catch (e) { /* already over */ } b.gain.disconnect(); beds.delete(id); } };
     const loopOff = (at, t, n) => { const d = (((at - t) % n) + n) % n; return Math.min(d, n - d); };   // how far apart two places in a loop are
-    function bedFor(g, f) {   // -> [{id, file, buffer, t: seconds into it, gain}]: every recording heard there
-      const out = [];
-      for (const u of onAtRef(g.ref).uses) {
-        const c = cardOf(u.card); if (!placed(u) || !c.file) continue;
-        const an = anNow(c), K = timesOf(u); if (!an || !K.at.has(g.ref)) continue;
+    function bedsAt(f, act) {   // -> [{id, buffer, t: seconds into it, gain, over: the block whose take it is heard in place of}]
+      const out = [], g0 = act[0]; if (!g0) return out;
+      act.forEach((g, k) => {
+        const tk = picked(g.ref), j = f - g.at; if (g.url && ((tk && tk.sig === sigs.get(g.ref)) || g.sp !== 1)) return;
+        for (const u of onAtRef(g.ref).uses) {
+          const c = cardOf(u.card); if (!placed(u) || howOf(u) !== "copy" || !c.file) continue;
+          const an = anNow(c), K = timesOf(u); if (!an || !K.at.has(g.ref)) continue;
+          const now = K.at.get(g.ref) + g.a + j, t = (+c.t0 || 0) + (+u.in || 0) / FPS + (now - soundFrom(u, K)) / FPS;
+          if (now >= soundFrom(u, K) && now < soundTo(u, K) && t < an.buffer.duration) out.push({ id: k ? u.id + g.ref : u.id, buffer: an.buffer, t, gain: Math.pow(10, dbOf(u) / 20) * ownGain(g, j), over: g });
+        }
+      });
+      const laid = P.uses.filter((u) => placed(u) && howOf(u) === "under" && cardOf(u.card).file); if (!laid.length) return out;
+      const scene = sceneDb(), black = act.reduce((v, g) => v * fadeAudio(g, f - g.at), 1);
+      for (const u of laid) {
+        const c = cardOf(u.card), an = anNow(c), K = timesOf(u); if (!an || !K.at.has(g0.ref)) continue;
+        const now = K.at.get(g0.ref) + f - g0.at, from = soundFrom(u, K); if (now < from || now >= soundTo(u, K)) continue;
         const lp = looped(u) ? loopNow(c) : null; if (looped(u) && !lp) continue;
-        const now = K.at.get(g.ref) + (f - g.at); if (lp && now >= soundFrom(u, K) && now < soundTo(u, K)) out.push({ id: u.id, file: c.file, buffer: lp.buffer, loop: lp.buffer.duration, t: (now - soundFrom(u, K)) / FPS % lp.buffer.duration, gain: Math.pow(10, dbOf(u) / 20) * ambGain(u, now, K) });
-        if (lp) continue;
-        const t = (+c.t0 || 0) + (+u.in || 0) / FPS + (now - soundFrom(u, K)) / FPS;
-        if (now >= soundFrom(u, K) && now < soundTo(u, K) && t < an.buffer.duration) out.push({ id: u.id, file: c.file, buffer: an.buffer, t, gain: Math.pow(10, dbOf(u) / 20) });
+        const pt = partOf(u), buffer = lp ? lp.buffer : an.buffer, own = lp ? ownDb(buffer) : ownDb(buffer, +pt.t0 || 0, +pt.t1 || Infinity); if (own == null) continue;
+        const gain = Math.pow(10, (dbOf(u) + (scene == null ? 0 : scene - own)) / 20) * black * (lp ? ambGain(u, now, K) : 1);
+        const t = lp ? (now - from) / FPS % buffer.duration : (+pt.t0 || 0) + (now - from) / FPS;
+        if (lp || t < buffer.duration) out.push({ id: u.id, buffer, loop: lp ? buffer.duration : 0, t, gain });
       }
       return out;
     }
-    function bed(on, f, act) {
-      const M = on && ctx && act.length && act.every((x) => !x.url) ? bedFor(act[0], f) : [];
+    // how loud a sound is, as the engine measures it to lay one under the film (rolling_timeline: gated_db, mix_under): its
+    // 0.4 s stretches louder than -50 dB. An overlay's level is against the film's own sound: every block's take
+    function stretches(buffer, t0 = 0, t1 = Infinity) {
+      const sr = buffer.sampleRate, i0 = Math.round(t0 * sr), i1 = Math.min(buffer.length, Math.round(t1 * sr)), n = Math.min(Math.floor(0.4 * sr), i1 - i0), out = [];
+      const chs = Array.from({ length: buffer.numberOfChannels }, (_, k) => buffer.getChannelData(k));
+      if (n > 0) for (let i = i0; i + n <= i1; i += n) { let e = 0; for (const d of chs) for (let k = i; k < i + n; k++) e += d[k] * d[k]; out.push(e / n / chs.length); }
+      return out;
+    }
+    const gatedDb = (x) => { const l = x.filter((e) => e > 1e-5); return l.length ? 10 * Math.log10(l.reduce((a, e) => a + e, 0) / l.length) : null; };
+    const owns = new WeakMap(), takeLoud = new Map();   // a sound as read -> its parts' levels; a take's file -> its stretches, null while it is read
+    let reading = Promise.resolve();
+    function ownDb(buffer, t0 = 0, t1 = Infinity) {
+      const m = owns.get(buffer) || new Map(), k = t0 + "|" + t1; owns.set(buffer, m);
+      if (!m.has(k)) m.set(k, gatedDb(stretches(buffer, t0, t1)));
+      return m.get(k);
+    }
+    function sceneDb() {   // null: nothing is rendered, or read, yet
+      const all = []; let any = false;
+      for (const ref of blockList()) {
+        const b = blockOf(ref), file = b && clipOf(ref), url = file && takeURL(file); if (!url) continue;
+        if (!takeLoud.has(url)) {   // one after another: the clips themselves come first
+          takeLoud.set(url, null);
+          reading = reading.then(() => fetch(url)).then((r) => r.arrayBuffer()).then((x) => new OfflineAudioContext(1, 1, 44100).decodeAudioData(x)).then((x) => { takeLoud.set(url, stretches(x)); }).catch(() => { takeLoud.set(url, []); });
+        }
+        const l = takeLoud.get(url), k = b.rev ? 0 : gainOf(b) ** 2; if (!l) continue;
+        any = true; for (const e of l) all.push(e * k);
+      }
+      return any ? gatedDb(all) ?? -20 : null;
+    }
+    function bed(M) {
       for (const k of [...beds.keys()]) if (!M.some((m) => m.id === k)) bedOff(k);
       for (const m of M) {
         const b = beds.get(m.id);
@@ -5839,6 +5880,7 @@ void main() {
       show(v, prog_, r, lp, k, caption, onUse) {
         if (!cv && !setup()) { v.textContent = "This browser can't draw the film (no WebGL)."; return; }
         segs = prog_; range = r; loop = lp; cap = caption;
+        if (P.uses.some((u) => placed(u) && howOf(u) === "under")) sceneDb();   // read ahead of Play
         for (const g of segs) if (g.url && !pxTried.has(pxOf(g.url))) { pxTried.add(pxOf(g.url)); pxQueue.push(pxOf(g.url)); }
         pxWarm();
         if (ui.loop) ui.loop.classList.toggle("on", !!lp);
@@ -6005,7 +6047,7 @@ void main() {
   function besideOf(ref, more = []) {
     const i = P.shots.indexOf(shotOf(ref)), mine = ref[0] === "s" ? [i] : [i, i + 1], keys = new Set([...more, ...keyNeeds([...mine, ...more])]);
     if (i <= 0 || !(keys.size || /\{still/.test(P.scene + P.shots.map((s) => s.text + s.join.text).join("")))) return null;
-    const along = onAtRef(ref).uses.some((u) => timed(u) && u.a !== ref);
+    const along = onAtRef(ref).uses.some((u) => timed(u) && howOf(u) !== "under" && u.a !== ref);
     return along ? Array.from({ length: mine[mine.length - 1] + 1 }, (_, k) => k) : [...new Set([0, ...keys, ...mine])].sort((a, b) => a - b);
   }
   // what a run of one block brings along
