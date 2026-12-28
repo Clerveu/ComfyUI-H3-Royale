@@ -115,9 +115,9 @@
     const maxF = Math.min(MAX_LEN, Math.max(MIN_LEN, Math.round((o.max || 15) * FPS)));
     const shots = [], owns = [];   // what a shot, and a bridge, can add on screen
     for (let g = MIN_LEN; g <= MAX_LEN; g += 17) { if (g <= maxF || !shots.length) shots.push(g); if (g - 2 * H <= maxF || !owns.length) owns.push(g - 2 * H); }
-    // how long a line is taken to last: to the next line, or one and a half times the usual gap (3 to 8 s)
+    // how long a line is taken to last, where o.ends doesn't say (in the lines' own order, which is then by time): to the next line, or one and a half times the usual gap (3 to 8 s)
     const gaps = lines.slice(1).map((t, i) => t - lines[i]).sort((a, b) => a - b), usual = gaps.length ? gaps[gaps.length >> 1] : 4 * FPS;
-    const D = Math.min(8 * FPS, Math.max(3 * FPS, 1.5 * usual)), ends = lines.map((t, i) => Math.min(i + 1 < lines.length ? lines[i + 1] : Infinity, t + D));
+    const D = Math.min(8 * FPS, Math.max(3 * FPS, 1.5 * usual)), ends = o.ends || lines.map((t, i) => Math.min(i + 1 < lines.length ? lines[i + 1] : Infinity, t + D));
     const top = end + 9, cut = new Float32Array(top + 1);   // what a cut at each frame costs
     let li = 0, bi = 0;
     for (let f = 0; f <= top; f++) {

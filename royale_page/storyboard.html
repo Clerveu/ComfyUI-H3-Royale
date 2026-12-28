@@ -553,6 +553,19 @@
   .lyr .l .lw { flex:1; min-width:0; height:22px; padding:0 4px; font-size:12px; background:transparent; border-color:transparent; } .lyr .l .lw:hover { border-color:var(--line); } .lyr .l .lw:focus { background:var(--bg); border-color:var(--accent); }
   .lyr .l .lwho { flex:none; max-width:64px; height:20px; font-size:10.5px; padding:0 2px; }
   .lyr .l { position:relative; } .lyr .l .ib { display:none; flex:none; width:20px; height:20px; } .lyr .l:hover .ib, .lyr .l:focus-within .ib { display:inline-flex; }
+  /* ---- the spoken lines of a recording: under a prompt, on its card, on the timeline */
+  .spoken { margin-top:6px; } .spoken .note { margin:2px 0 4px; }
+  .spokenh { display:flex; align-items:center; gap:7px; width:100%; padding:2px 0; background:none; border:none; color:var(--dim); font-size:11px; letter-spacing:.06em; text-transform:uppercase; text-align:left; } .spokenh:hover { color:var(--text); background:none; }
+  .spokenh::before { content:""; width:5px; height:5px; margin:0 1px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); } .spokenh.open::before { transform:rotate(45deg); }
+  .spokenl { display:flex; align-items:baseline; gap:7px; width:100%; margin-top:2px; padding:3px 6px; border:none; border-left:2px solid var(--sound); border-radius:0 4px 4px 0; background:#ffffff08; text-align:left; font-size:12.5px; line-height:1.45; white-space:normal; } .spokenl:hover { background:#ffffff1a; }
+  .spokenl b { flex:none; min-width:20px; font-size:11px; font-weight:600; color:var(--sound); font-variant-numeric:tabular-nums; } .spokenl span { flex:1; min-width:0; } .spokenl i { font-style:normal; color:var(--dim); } .spokenl em { flex:none; width:11px; font-style:normal; color:var(--sound); }
+  .spokenl.in { border-left-color:var(--line); } .spokenl.in span, .spokenl.in b { color:var(--dim); }
+  .spokenc .l { align-items:flex-start; cursor:default; } .spokenc .l button.t { width:30px; padding:3px 0; background:none; border:none; text-align:left; font-size:11px; color:var(--sound); cursor:pointer; } .spokenc .l button.t:disabled { color:var(--dim); cursor:default; }
+  #insp .spokenc .l textarea.lw { width:auto; height:auto; min-height:0; padding:2px 4px; line-height:1.45; resize:none; overflow:hidden; field-sizing:content; }
+  .lane .rowl.linerow { cursor:pointer; touch-action:none; }
+  .linerow .ly { position:absolute; height:17px; line-height:17px; padding:0 4px; font-size:10.5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--text); border-left:2px solid var(--sound); background:#e0c14e24; border-radius:0 3px 3px 0; }
+  .linerow .ly b { font-weight:600; color:var(--sound); } .linerow .ly:hover { background:#e0c14e4a; } .linerow .ly.past { opacity:.5; cursor:default; } .linerow .ly.now { background:var(--sound); color:#0b0d10; } .linerow .ly.now b { color:inherit; }
+  .sndrest { position:absolute; top:0; height:28px; border:1px dashed var(--sound); border-left:none; border-radius:0 4px 4px 0; opacity:.55; pointer-events:none; } .rowl .songmore { position:absolute; top:4px; height:22px; font-size:11px; padding:0 8px; z-index:1; }
   .lyrfoot { margin-top:8px; } .pr.timing .pc { gap:4px; } .timing .pv { min-width:54px; text-align:center; font-size:11.5px; font-variant-numeric:tabular-nums; }
   .lyrtime { gap:4px; align-items:center; margin-top:8px; padding:0 2px 0 6px; } .lyrtime button { height:22px; padding:0 7px; font-size:11px; }
   .lyfind { margin-top:6px; } .lyfind input { flex:1; min-width:0; } .lyfind select { width:100%; margin-top:6px; } .lyfind .note { margin-top:5px; min-height:16px; }
@@ -630,6 +643,7 @@
     <div class="split h" id="spTl" title="Drag to resize. Double-click: as tall as it needs"></div>
     <div id="tlbar"><button class="fold" id="foldTl" title="Hide the timeline (Alt+3)">&#9662;</button><b class="sm">Timeline</b><span class="dim sm" id="tlinfo"></span><button class="sm" id="tlsent" style="display:none"><span>Sent to every shot:</span> <span></span></button><span style="flex:1"></span>
       <button class="sm" id="tlhint" title="Wheel: zoom&#10;Wheel over the names on the left: up and down the cards&#10;Shift+wheel: along the film&#10;Drag a shot: move it (Alt: a copy); onto a blank shot's middle: in its place&#10;Ctrl+click: one more shot; Shift+click: every shot from the last clicked&#10;Shift or Ctrl and drag on empty timeline: select the shots in a box&#10;Ctrl+A: every shot&#10;Ctrl+C, Ctrl+X, Ctrl+V: copy, cut, paste after the selected shot&#10;Song lane (a music video): click or drag for the marker; drag a lyric line to where it is sung&#10;Drag a shot's or a bridge's right edge: its length&#10;Drag a cut sideways: a dissolve&#10;Drag a card onto a shot: put it there&#10;Delete: remove what is selected (beside a bridge, or in time with a song or video, a shot leaves a blank shot; Delete on that closes the gap)&#10;Ctrl+Z: undo; Ctrl+Shift+Z or Ctrl+Y: redo&#10;Space: play&#10;Alt+1, Alt+2, Alt+3: fold the cards, the details, the timeline">?</button>
+      <button class="sm" id="bLines" style="display:none" title="The spoken lines of your recordings, where they are heard"></button>
       <button class="sm" id="bShy" title="Hide the rows marked shy with their eye">Hide shy rows</button></div>
     <div id="tlscroll"><div id="tlrow"><div id="tlhead"></div><div id="tlin">
       <div id="ruler"></div>

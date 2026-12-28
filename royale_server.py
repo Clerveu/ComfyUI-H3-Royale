@@ -700,6 +700,8 @@ def register(routes):
         path = os.path.realpath(os.path.join(root, name))
         if not name or not path.startswith(root + os.sep) or not os.path.isfile(path):
             return _fail(f"{name or 'the sound'} isn't in the input folder")
+        if not royale_speech.busy():   # as the engine's modules are: read again, so an update needs no restart
+            importlib.reload(royale_speech)
         return _json({"id": royale_speech.start(path)})
 
     @routes.get("/h3royale/sb/speech")

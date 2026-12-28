@@ -2369,7 +2369,7 @@
             lines[k - 1].after(r); lines[k - 1]._head.after(h); r._head = h; lines.push(r); }
         }
         ends[k] = x + (parseFloat(b.style.width) || 0) + 2;
-        if (k) { lines[k].append(b); if (b.classList.contains("run")) { lines[k].classList.add("run"); lines[k]._head.classList.add("run"); } }
+        if (k) { lines[k].append(b, ...(b._rest || [])); if (b.classList.contains("run")) { lines[k].classList.add("run"); lines[k]._head.classList.add("run"); } }
       }
     };
     const head = $("#tlhead"); head.textContent = "";
@@ -2380,6 +2380,7 @@
       head.append(el("div", { class: "top" }, el("div", { class: "shotsrow" }, el("span", { class: "dim sm", text: "Shots" }), sw)));
     }
     drawSongLane(L, lanes, head);
+    drawLinesLane(L, lanes, head);
     if (shyFor !== P.id) loadShy();
     const T = tlRows(), specs = new Map(T.rows.map((r) => [r.id, specOf(r.id)])), headOf = new Map();
     rowOrder = [];
@@ -2615,7 +2616,7 @@
   // where a dragged row, group or lane can go: the gaps between the heads, each at its y on screen
   function rowGaps(what) {
     const out = [], H = $("#tlhead"), box = (x) => x.getBoundingClientRect();
-    const laneEls = [...H.children].filter((x) => x.classList.contains("lane"));
+    const laneEls = [...H.children].filter((x) => x.classList.contains("lane") && x.firstChild.dataset.lanehead);   // not the song's, nor the spoken lines'
     if (what.type === "lane") {
       laneEls.forEach((l) => out.push({ y: box(l).top - 3, before: l.firstChild.dataset.lanehead }));
       if (laneEls.length) out.push({ y: box(laneEls[laneEls.length - 1]).bottom, before: null });
@@ -2731,6 +2732,17 @@
     if (!packed) { row.classList.add("run"); bar.classList.add("run"); if (!musicUse(u)) barWave(bar, u, c, L, K, w); }   // a song's is on its own lane
     soundEnds(bar, u, L, K, put);
     soundMove(bar, u, L, K, put, name);
+    if (!packed && howOf(u) === "copy" && !musicUse(u)) soundRest(row, bar, u, L, K);
+  }
+  // how far a recording would play with all the shots it needs, and what of that is past the film's end
+  const wouldEnd = (u, K) => { const rec = recLen(u), n = u.run != null ? Math.min(+u.run, rec == null ? +u.run : rec) : rec; return n == null ? null : soundFrom(u, K) + n; };
+  function soundRest(row, bar, u, L, K) {
+    const end = filmEnd(K), to = wouldEnd(u, K); if (to == null || to - end < GRID[0]) return;
+    const x = xAt(L, K, end, true), w = (to - end) / FPS * P.zoom;
+    bar._rest = [el("div", { class: "sndrest", style: `left:${x}px;width:${w}px` }),
+      el("button", { class: "songmore", style: `left:${x + 8}px`, text: "Add shots to cover it", title: `${secs(to - end)} of the recording is past the last shot`, onclick: (e) => { e.stopPropagation(); askTalkCover(u.id); } })];
+    row.append(...bar._rest);
+    const t = $("#tlin"); t.style.width = Math.max(parseFloat(t.style.width) || 0, x + w + 140) + "px";
   }
   function barWave(bar, u, c, L, K, w) {
     const an = anNow(c); if (!an || w > 12000) return;
@@ -3731,11 +3743,15 @@
   const saidNames = (cards) => [...new Set(cards.filter((c) => (isSubject(c) || c.kind === "picture") && c.name && baseOf(c).name).map(cardName))];
   // The start of a card's name typed: the rest of it, faint, right after the cursor; Tab writes it. names(): what can be
   // meant in this box, the likelier first; wrote(): after Tab. A text box can't make room for it, so while it is there the
-  // layer behind, which has the same text, is what shows the words. -> draw, for after that layer is drawn again
-  function nameAhead(ta, back, names, wrote) {
-    let at = -1, rest = "";   // at: where typing left the cursor; moved from there, nothing is offered
+  // layer behind, which has the same text, is what shows the words. codes(): spoken lines by their number, the same way:
+  // /3 typed shows line 3, and Tab puts it there in its place. -> draw, for after that layer is drawn again
+  function nameAhead(ta, back, names, wrote, codes) {
+    let at = -1, rest = "", code = null;   // at: where typing left the cursor; moved from there, nothing is offered
     const find = () => {
+      code = null;
       const t = ta.value; if (at < 1 || document.activeElement !== ta || ta.selectionStart !== at || ta.selectionEnd !== at || /[\w}>]/.test(t[at] || "")) return "";
+      const k = codes && /(?:^|[\s"“(])(\/\d{1,3})$/.exec(t.slice(Math.max(0, at - 6), at)), line_ = k && codes().get(+k[1].slice(1));
+      if (line_) { code = { from: at - k[1].length, said: line_ }; return ` “${line_}”`; }
       const line = t.slice(t.lastIndexOf("\n", at - 1) + 1, at), m = /(?<![{\w.<])[a-z_]\w*(?:\.\w+)?$/i.exec(line);
       if (!m || /["“]/.test(line.replace(/"[^"]*"|“[^”]*”/g, ""))) return "";   // in quotes a name is only talk
       const n = m[0].toLowerCase(), name = names().find((x) => x.length > n.length && x.startsWith(n) && (n.includes(".") || !x.includes(".")));
@@ -3759,6 +3775,7 @@
     ta.addEventListener("keydown", (e) => {
       if (e.key !== "Tab" || !rest || e.shiftKey || e.ctrlKey || e.altKey || e.metaKey) { soon(); return; }
       e.preventDefault();
+      if (code) { putSaid(ta, code.said, code.from, at); if (wrote) wrote(); return; }
       if (!document.execCommand("insertText", false, rest)) { ta.setRangeText(rest, at, at, "end"); ta.dispatchEvent(new Event("input", { bubbles: true })); }   // the first keeps the box's own Ctrl+Z
       if (wrote) wrote();
     });
@@ -3769,16 +3786,16 @@
   // Returns the box, that list, and the cards on the block as chips; the list and the chips follow the words as typed
   function wordsBox(b, ref, attrs) {
     const { moved, ...rest } = attrs; attrs = rest;   // moved: what else to draw again when typing has moved a card
-    const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" }), chips = el("div", { class: "chips" });
+    const back = el("div", { class: "back" }), ta = field(b, "text", "textarea", attrs), list = el("div", { class: "said" }), chips = el("div", { class: "chips" }), heard = el("div", { class: "spoken" });
     const hl = el("div", { class: "hl" }, back, ta), ahead = nameAhead(ta, back, () => {   // the cards on it first, then the film's, then the keystones it can open like
       const k = P.shots.indexOf(b), on = barred(ref), key = keyFrom(b);
       return [...saidNames([...on.map(baseOf), ...on, ...P.cards]), ...(key ? [keyName(key)] : []), ...keySrcs().filter((s) => P.shots.indexOf(s) < k).map(keyName)];
-    }, () => look(null));
+    }, () => look(null), () => new Map(linesIn(ref).map((l) => [l.n, l.text])));
     const put = (inner, patch) => edit(() => { b.said = b.said || {}; b.said[inner] = Object.assign({}, b.said[inner], patch); });
     const paint = () => {
       const bars = barred(ref), cards = withAway(bars, b);   // as typed: who is on it, and who speaks from away, changes
       back.innerHTML = tintHTML(b, cards); ahead();
-      list.textContent = ""; chips.textContent = "";
+      list.textContent = ""; chips.textContent = ""; spokenHere(heard, ref, ta);
       const ppl = people(cards), info = {};
       sendable(b, cards, info);
       const told = filmNames(); info.unnamed = info.unnamed.filter((c) => info.set.includes(c) || !told.has(baseOf(c)));   // named in what the film is
@@ -3858,7 +3875,7 @@
     const typed = ta.oninput; ta.oninput = () => { typed(); look(ta.selectionStart === ta.selectionEnd ? ta.selectionStart : null); paint(); };
     ta.onscroll = () => { back.scrollTop = ta.scrollTop; };
     paint();
-    return [hl, list, chips];
+    return [hl, list, chips, heard];
   }
   // what the film is: its cards' names coloured in, and typed or deleted they move the cards on every shot (filmOn)
   function aboutBox(placeholder) {
@@ -4184,6 +4201,7 @@
           el("div", { class: "row cbtns" }, el("button", { text: snd ? "Choose its part" : "Part, crop, mirror", onclick: () => trimCard(c) }), addBtn("Replace", pk, cm, { mod: md }))), cardFiles(c, c.kind)));
         if (t[0] || t[1] || cut) put("file", el("div", { class: "note", text: (t[0] || t[1] ? `It is handed ${clock(t[0])} to ${t[1] ? clock(t[1]) : "its end"}. ` : "") + (cut ? `It is ${[c.crop ? "cropped" : "", c.mirror ? "mirrored" : ""].filter(Boolean).join(" and ")}.` : "") }));
       }
+      if (snd && !making && !inLib) put("spoken", spokenPart(c));
       if (!snd && !use && !(making && inLib)) put("file", vidShapeNote(c, (c.start || {}).use));
       if (!use && !inLib && !making && !P.uses.some((u) => u.card === c.id)) put("file", el("div", { class: "note", text: "Drag it onto a shot." }));
       if (!use) put("start", part(making ? "How it's used" : "When it's put on a shot", startFields(c), { tip: making ? null : "What its next bar starts as. Each bar can say otherwise for its own shots." }));
@@ -4324,12 +4342,12 @@
       }
       const cardsHere = onAtRef(ref); let sungEl = null, ownEl = null;
       const svb = el("button", { class: lay.sentView ? "on" : "", text: "What it is sent", title: `What H3 gets for this ${isShot ? "shot" : "bridge"}, part by part`, onclick: () => { lay.sentView = !lay.sentView; keepLay(); drawInspector(); } });
-      const [words, said, chips] = wordsBox(b, ref, {
+      const [words, said, chips, heard] = wordsBox(b, ref, {
         moved: () => { const s = sungPart(b, ref, onAtRef(ref)) || el("span"), o = ownBox(b, ref, isShot); sungEl.replaceWith(s); ownEl.replaceWith(o); sungEl = s; ownEl = o; },
         placeholder: isShot ? "Say what happens: She walks to the end of the pier.\nWrite a card's name to put it on the shot (Tab finishes it), or drag it on. Words in quotes after “says” are spoken.\nNo one talks? Say so: “sits quietly”, “in silence”." : "Optional. Say what carries one shot into the next.",
         live: () => { const t = document.querySelector(`.blk[data-ref="${ref}"] .w`); if (t) t.textContent = b.text; } });
       box.append(fld(isShot ? "What happens" : "Across the bridge", words, { cls: "words", right: svb,
-        tip: "Coloured = understood: a card's name, a spoken line. Words in quotation marks after “says” are spoken; after a spoken line the page adds “She stops talking.” where only one person speaks. If no one should talk, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }), said);
+        tip: "Coloured = understood: a card's name, a spoken line. Words in quotation marks after “says” are spoken; after a spoken line the page adds “She stops talking.” where only one person speaks. If no one should talk, say so in the shot's own words (“sits quietly”, “in silence”), or give them something to do that makes a sound. Avoid “does not speak”." }), heard, said);
       box.append(chips);
       { const sung = sungPart(b, ref, cardsHere), late = tightAt().get(ref);
         box.append(sungEl = sung || el("span"));
@@ -5775,7 +5793,7 @@ void main() {
     if (!it) { for (const g of segs) g.style.display = "none"; return; }
     const b = it.kind === "shot" ? it.sh : it.sh.join;
     for (const g of segs) Object.assign(g.style, { display: "", left: it.x + (F - it.at) / Math.max(1, onScreen(b)) * (it.w - 2) + "px" });
-    mvTick();
+    mvTick(); linesTick(F, it.rat + F - it.at);
   }
 
   // ---- the viewer: always the film, where the marker is
@@ -6095,6 +6113,197 @@ void main() {
       } catch (e) { /* the blocks are kept; the film can be rendered again from the cache */ }
     }
     done(`Done: ${take.rendered || 0} rendered` + (take.cached ? `, ${take.cached} from the cache` : "") + (made ? `, ${made} new take${made > 1 ? "s" : ""}` : "") + ".");
+  }
+
+  // ---------------------------------------------------------------- the spoken lines of a recording
+  // Asked for on a sound's card, read by royale_speech.py and kept on the card: c.speech = {file, language, lines}, a line
+  // a list of words [from, to, text] in seconds of the file. Where the recording's bars put them on the film they are
+  // numbered in the order they are heard. A shot or bridge is offered the words heard in it and no others: a word a cut
+  // falls in is where most of it is. Nothing of them is sent by itself: only what someone puts in the prompt
+  const linesOf = (c) => (c && c.kind === "sound" && c.file && c.speech && c.speech.file === c.file && c.speech.lines) || [];
+  const wordsOf = (l) => l.map((w) => w[2]).join("").trim();
+  function spokenAll() {   // -> [{u, K, k: its place on the card, n: its number, ws: [{t, a, z}], a, z}], a and z in frames of the film
+    const out = [], nums = new Map();
+    for (const u of P.uses) {
+      const c = cardOf(u.card); if (!linesOf(c).length || !placed(u) || musicUse(u)) continue;
+      const K = timesOf(u), f0 = soundFrom(u, K), end = wouldEnd(u, K) ?? Infinity, t0 = (+c.t0 || 0) + (+u.in || 0) / FPS, F = (t) => f0 + (t - t0) * FPS;
+      linesOf(c).forEach((l, k) => {
+        const ws = l.map((w) => ({ t: w[2], a: F(w[0]), z: F(w[1]) })).filter((w) => (w.a + w.z) / 2 >= f0 && (w.a + w.z) / 2 < end);
+        if (ws.length) out.push({ u, K, k, ws, whole: ws.length === l.length, a: ws[0].a, z: ws[ws.length - 1].z });
+      });
+    }
+    out.sort((p, q) => p.a - q.a);
+    for (const l of out) { const id = l.u.card + ":" + l.k; if (!nums.has(id)) nums.set(id, nums.size + 1); l.n = nums.get(id); }
+    return out;
+  }
+  function linesIn(ref) {   // what is said in a block: [{n, text, from, to}]; from, to: the line goes on before it, after it
+    const out = [];
+    for (const l of spokenAll()) {
+      if (howOf(l.u) !== "copy" || !l.K.at.has(ref)) continue;
+      const a = l.K.at.get(ref), z = a + l.K.len(ref), on = l.ws.map((w) => (w.a + w.z) / 2 >= a && (w.a + w.z) / 2 < z), i = on.indexOf(true); if (i < 0) continue;
+      out.push({ n: l.n, text: l.ws.filter((w, k) => on[k]).map((w) => w.t).join("").trim().replace(/["“”]/g, ""), from: i > 0, to: on.lastIndexOf(true) < on.length - 1 });
+    }
+    return out;
+  }
+  // a spoken line put into a box's words in place of from..to: in quotation marks, unless it lands inside a pair
+  function putSaid(ta, said, from, to) {
+    const t = ta.value, line = t.slice(t.lastIndexOf("\n", from - 1) + 1, from), next = t.slice(to).split("\n")[0];
+    const open = /["“]/.test(line.replace(/"[^"]*"|“[^”]*”/g, ""));
+    let x = !open ? `"${said}"` : /["”]/.test(next) ? said : said + '"';
+    if (from && !/[\s"“(]/.test(t[from - 1])) x = " " + x;
+    if (/^[\w{“]/.test(next)) x += " ";
+    ta.focus({ preventScroll: true }); ta.setSelectionRange(from, to);
+    if (!document.execCommand("insertText", false, x)) { ta.setRangeText(x, from, to, "end"); ta.dispatchEvent(new Event("input", { bubbles: true })); }
+  }
+  function toClip(text) {   // the page is often open from another machine, where a browser has no clipboard of its own to offer
+    const t = el("textarea", { style: "position:fixed;left:0;top:0;opacity:0" }), was = document.activeElement, keep_ = was && was.selectionStart != null ? [was.selectionStart, was.selectionEnd] : null;
+    t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove();
+    if (was && was !== document.body) { was.focus({ preventScroll: true }); if (keep_) was.setSelectionRange(...keep_); }
+  }
+  const bare = (t) => ` ${(t || "").toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
+  // under a prompt: the lines heard there. A click puts one in at the cursor; one already in the words is ticked
+  function spokenHere(box, ref, ta) {
+    const here = linesIn(ref), open = lay.spoken !== false, has = bare(ta.value);
+    box.textContent = ""; box.style.display = here.length ? "" : "none"; if (!here.length) return;
+    box.append(el("button", { class: "spokenh" + (open ? " open" : ""), text: "Spoken here", title: open ? "Hide them" : "Show them", onpointerdown: (e) => e.preventDefault(), onclick: () => { lay.spoken = !open; keepLay(); spokenHere(box, ref, ta); } }));
+    if (!open) return;
+    box.append(el("div", { class: "note", text: `Click a line to put it in your prompt, or type /${(here.find((l) => !has.includes(bare(l.text))) || here[0]).n} and press Tab.` }));
+    for (const l of here) {
+      const inIt = has.includes(bare(l.text));
+      box.append(el("button", { class: "spokenl" + (inIt ? " in" : ""), "data-n": l.n, title: inIt ? "It is in your prompt" : "Put it in your prompt", onpointerdown: (e) => e.preventDefault(),
+        onclick: () => { const a = ta.selectionStart, z = ta.selectionEnd; toClip(`"${l.text}"`); putSaid(ta, l.text, a, z); } },
+        el("b", { text: "/" + l.n }), el("span", {}, l.from ? el("i", { text: "… ", title: "It starts in the shot or bridge before" }) : null, l.text, l.to ? el("i", { text: " …", title: "It goes on in the next shot or bridge" }) : null), el("em", { text: inIt ? "✓" : "" })));
+    }
+  }
+
+  // ---- on the card: found, corrected, split in two, joined
+  const reading = new Map(); let speechModel = null;   // a file being listened to -> {say}
+  const hasSpeech = () => (speechModel ? Promise.resolve(true) : getJSON("/h3royale/sb/speech").then((r) => (speechModel = !!r.model)).catch(() => true));
+  async function findSpoken(c) {
+    const file = c.file, id = c.id; if (reading.has(file)) return;
+    reading.set(file, { say: "Listening…" }); drawInspector();
+    const show = (t) => { reading.get(file).say = t; for (const n of document.querySelectorAll(".spokenwait")) if (n.dataset.file === file) n.textContent = t; };
+    try {
+      const { id: job } = await getJSON("/h3royale/sb/speech", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ file: refFile(file) }) });
+      for (;;) {
+        await new Promise((r) => setTimeout(r, 400));
+        const s = await getJSON("/h3royale/sb/speech?id=" + job), pc = Math.round((s.at || 0) * 100) + "%";
+        if (s.state === "error") throw new Error(s.error);
+        if (s.state !== "done") { show(s.doing === "download" ? `Downloading the speech model… ${pc}` : s.doing === "load" ? "Starting the speech model…" : `Listening… ${pc}`); continue; }
+        reading.delete(file); speechModel = true;
+        const now = P && P.cards.find((x) => x.id === id && x.file === file); if (!now) return;   // another film is open, or the card has another file
+        const put = () => { now.speech = { file, language: s.language, lines: s.lines }; }, typing = document.activeElement;
+        if (typing && $("#insp").contains(typing) && /^(TEXTAREA|INPUT)$/.test(typing.tagName)) { snap(); put(); changed(); drawTimeline(); typing.dispatchEvent(new Event("input", { bubbles: true })); }   // not taken from under someone's typing
+        else edit(put);
+        say(s.lines.length ? `${s.lines.length} spoken line${s.lines.length === 1 ? "" : "s"} found.` : "No speech was heard in it.");
+        return;
+      }
+    } catch (e) { reading.delete(file); say("Couldn't find the spoken lines: " + e.message, true); drawInspector(); }
+  }
+  const pieces_ = (t) => (/[\u3040-\u30ff\u3400-\u9fff\u0e00-\u0e7f]/.test(t) ? t.match(/\s*[^\s]/gu) : t.match(/\s*\S+/g)) || [];
+  // a line's words typed over: those still there keep their times, the new ones share the time between them
+  function retimed(line, text) {
+    const now = pieces_(text.trim()), A = line.map((w) => bare(w[2])), B = now.map(bare), n = A.length, m = B.length; if (!m) return [];
+    const L = Array.from({ length: n + 1 }, () => new Uint16Array(m + 1));
+    for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = A[i] === B[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+    const out = now.map((t, j) => [null, null, j && !/^\s/.test(t) && /^\s/.test((line[1] || line[0])[2]) ? " " + t : t]);
+    for (let i = 0, j = 0; i < n && j < m;) { if (A[i] === B[j]) { out[j][0] = line[i][0]; out[j][1] = line[i][1]; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+    for (let j = 0; j < m; j++) if (out[j][0] == null) {
+      let z = j; while (z < m && out[z][0] == null) z++;
+      const a = j ? out[j - 1][1] : line[0][0], b = Math.max(a + 0.02 * (z - j), z < m ? out[z][0] : line[n - 1][1]);
+      for (let k = j; k < z; k++) { out[k][0] = +(a + (b - a) * (k - j) / (z - j)).toFixed(2); out[k][1] = +(a + (b - a) * (k - j + 1) / (z - j)).toFixed(2); }
+    }
+    return out;
+  }
+  function spokenPart(c) {
+    if (!c.file || isMod(c) || P.uses.some((u) => u.card === c.id && musicUse(u))) return null;
+    const job = reading.get(c.file), find = (text) => el("button", { text, onclick: () => findSpoken(c) });
+    if (job) return part("Spoken lines", el("div", { class: "note spokenwait", "data-file": c.file, text: job.say }));
+    if (!c.speech || c.speech.file !== c.file) {
+      const need = el("div", { class: "note warn", style: "display:none", text: "The first time, this downloads a speech model (1.6 GB)." }); hasSpeech().then((ok) => { if (!ok) need.style.display = ""; });
+      return part("Spoken lines", [el("div", { class: "row cbtns" }, find("Find the spoken lines")), need]);
+    }
+    const S = c.speech, nums = new Map(), at = new Map(); for (const l of spokenAll()) if (l.u.card === c.id && !nums.has(l.k)) { nums.set(l.k, l.n); at.set(l.k, l); }
+    if (!S.lines.length) return part("Spoken lines", [el("div", { class: "note", text: "No speech was heard in it." }), el("div", { class: "row cbtns" }, find("Listen again"))]);
+    const rows = S.lines.map((line, k) => {
+      const ta = el("textarea", { class: "lw", rows: 1 }), was = line; ta.value = wordsOf(line);
+      ta.onfocus = () => snap(); ta.oninput = () => { S.lines[k] = retimed(was, ta.value.replace(/\n/g, " ")); changed(); };
+      ta.onchange = () => { if (!S.lines[k].length) edit(() => { S.lines.splice(k, 1); }); else drawTimeline(); };
+      const split = () => {
+        const t = ta.value.trim(), p = ta.selectionStart - (ta.value.length - ta.value.trimStart().length), l = retimed(was, t); let n = 0, len = 0;
+        for (const x of pieces_(t)) { if (len + x.length / 2 >= p) break; len += x.length; n++; }
+        if (!n || n >= l.length) { say("Put the cursor where the line should be split."); return; }
+        edit(() => { S.lines.splice(k, 1, l.slice(0, n), l.slice(n)); });
+      };
+      ta.onkeydown = (e) => {
+        e.stopPropagation();
+        if (e.key === "Enter") { e.preventDefault(); split(); } else if (e.key === "Escape") ta.blur();
+        else if (e.key === "Backspace" && k && !ta.selectionStart && !ta.selectionEnd) { e.preventDefault(); edit(() => { const b = S.lines[k], a = S.lines[k - 1]; if (a.length > 1 && /^\s/.test(a[1][2]) && !/^\s/.test(b[0][2])) b[0][2] = " " + b[0][2]; S.lines.splice(k - 1, 2, [...a, ...b]); }); }
+      };
+      const l = at.get(k);
+      return el("div", { class: "l" }, el("button", { class: "t", text: nums.has(k) ? "/" + nums.get(k) : "–", title: l ? "Put the marker here" : "Not in the film", disabled: !l, onclick: () => seekLine(l) }), ta,
+        el("button", { class: "ib", text: "⤶", title: "Split it in two at the cursor (Enter)", onpointerdown: (e) => e.preventDefault(), onclick: split }), ibtn("✕", "Remove this line", () => edit(() => { S.lines.splice(k, 1); })));
+    });
+    const other = S.language && P.language && S.language.toLowerCase() !== P.language.trim().toLowerCase();
+    return part("Spoken lines", [
+      other ? el("div", { class: "row" }, el("span", { class: "note warn grow", text: `It is spoken in ${S.language}. The film's language is ${P.language}.` }), el("button", { text: `Set it to ${S.language}`, onclick: () => edit(() => { P.language = S.language; }) })) : null,
+      el("div", { class: "note", text: "Correct any words it misheard. Press Enter inside a line to split it in two, or Backspace at its start to join it to the one above." }),
+      el("div", { class: "lyr spokenc" }, ...rows), el("div", { class: "row cbtns" }, find("Listen again"))]);
+  }
+
+  // ---- on the timeline: each line where it is spoken, as wide as it lasts
+  const seekLine = (l) => { if (howOf(l.u) === "copy") seekRaw(l.a); else player.seek(Math.max(0, Math.round(l.a))); };
+  let laneLines = [];
+  function drawLinesLane(L, lanes, head) {
+    const all = spokenAll(), btn = $("#bLines"), on = lay.lines !== false; laneLines = [];
+    btn.style.display = all.length ? "" : "none"; btn.textContent = on ? "Hide spoken lines" : "Show spoken lines";
+    if (!all.length || !on) return;
+    const row = el("div", { class: "rowl linerow" }), ends = [];
+    for (const l of all) {
+      const end = filmEnd(l.K), X = (f, z) => (f > end ? xAt(L, l.K, end, true) + (f - end) / FPS * P.zoom : xAt(L, l.K, f, z)), x = X(l.a), w = Math.max(8, X(l.z, true) - x - 1), text = l.ws.map((v) => v.t).join("").trim();
+      let r = ends.findIndex((e) => e <= x + 1); if (r < 0) { r = ends.length; ends.push(0); } ends[r] = x + w;
+      const sp = el("span", { class: "ly" + (l.a >= end ? " past" : ""), "data-n": l.n, style: `left:${x}px;width:${w}px;top:${19 * r + 1}px`, title: `/${l.n}  ${text}\nClick: the marker here`, onpointerdown: (e) => { if (!e.button) e.stopPropagation(); }, onclick: () => { if (l.a < end) seekLine(l); } }, el("b", { text: l.n }), " " + text);
+      row.append(sp); laneLines.push({ sp, l, raw: howOf(l.u) === "copy" });
+    }
+    row.style.height = 19 * ends.length + 2 + "px"; row.onpointerdown = (e) => { if (!e.target.closest(".ly")) scrubDrag(row, e); };
+    lanes.append(el("div", { class: "lane lines" }, el("div", { class: "ln" }), row));
+    head.append(el("div", { class: "lane lines" }, el("div", { class: "ln" }, el("span", { class: "nm", text: "Spoken lines" })), el("div", { class: "rowl", style: `height:${row.style.height}` })));
+  }
+  function linesTick(F, raw) { for (const { sp, l, raw: r } of laneLines) { const f = r ? raw : F; sp.classList.toggle("now", f >= l.a && f < l.z); } }
+
+  // ---- shots for the rest of a recording: from the film's end, or in place of its last shot while that is still blank.
+  // Every cut just ahead of a spoken line, as Auto timeline's are of a sung one
+  // The bridge out of a last shot that stays is the length nearest the usual that doesn't end inside a line
+  function talkPlan(u, o, start) {
+    const K = timesOf(u), last = P.shots[P.shots.length - 1], redo = isBlank(last), all = spokenAll().filter((l) => howOf(l.u) === "copy"), end = filmEnd(K);
+    const usual = newJoin().len, over = [...BRIDGES].filter((b) => b <= o.max * FPS).sort((p, q) => Math.abs(p - usual) - Math.abs(q - usual)).find((b) => !all.some((l) => end + b > l.a - 6 && end + b < l.z)) || usual;
+    const from = start != null ? start : redo ? K.at.get(sref(last)) : end + (o.bridges ? over : 0), ls = all.filter((l) => l.z > from);
+    return { redo, over, ...shotsFor(wouldEnd(u, K) - from, ls.map((l) => l.a - from), o, false, [], ls.map((l) => l.z - from)) };
+  }
+  function askTalkCover(id) {
+    const u = P.uses.find((x) => x.id === id); if (!u || !P.shots.length) return;
+    const c = cardOf(u.card), keep_ = lay.talk || {}, o = { max: keep_.max || Math.max(5, Math.ceil(rawOn(P.shots[P.shots.length - 1]) / FPS)), bridges: keep_.bridges == null ? joinsAs() !== "cut" : keep_.bridges };
+    const go = el("button", { class: "go", onclick: () => { closeDialog(); lay.talk = o; keepLay(); coverTalk(u, o); } }), how = el("div", { class: "seg" });
+    const paint = () => { const n = talkPlan(u, o).shots.length; go.textContent = `Cover it (${n} shot${n === 1 ? "" : "s"})`; go.disabled = !n;
+      how.replaceChildren(...[[true, "Bridges", "One shot runs into the next with no cut"], [false, "Cuts", "The next shot simply starts"]].map(([k, t, tip]) => el("button", { class: o.bridges === k ? "on" : "", text: t, title: tip, onclick: () => { o.bridges = k; paint(); } }))); };
+    paint();
+    const known = c.speech && c.speech.file === c.file;
+    dialog(dlgHead(`Cover all of ${cardName(c)}`),
+      known ? null : el("div", { class: "row" }, el("span", { class: "note grow", text: "Find its spoken lines first to have the cuts fall between them." }), el("button", { text: "Find the spoken lines", onclick: async () => { closeDialog(); await findSpoken(c); if (P.uses.some((x) => x.id === id) && linesOf(cardOf(c.id)).length) askTalkCover(id); } })),
+      slider("Longest clip", { min: 2, max: 15, step: 1, value: Math.min(15, o.max), rest: 15, fmt: (v) => v + " s", set: (v) => { o.max = v; paint(); }, tip: "Each shot and bridge runs as long as this allows and ends just ahead of a spoken line." }),
+      prow("Joined by", how), dlgFoot(null, el("button", { text: "Cancel", onclick: closeDialog }), go));
+  }
+  function coverTalk(u, o) {
+    guarded(() => {
+      let { redo, over, shots } = talkPlan(u, o); const last = P.shots[P.shots.length - 1]; if (!shots.length) return;
+      if (!redo) {   // a blank one after the last, under what the last is under, for them to take the place of
+        const sh = newShot(); if (P.loop) { sh.join = last.join; last.join = newJoin(); }
+        last.join.kind = o.bridges ? "flow" : "cut"; if (o.bridges) last.join.len = over; P.shots.push(sh); derive();
+        ({ shots } = talkPlan(u, o, startsAt().get(sref(sh)))); if (!shots.length) shots = [sh];   // from where it really starts
+        for (const x of P.uses) if (!placed(x) && (x.b === sref(last) || x.b === jref(last))) x.b = sref(sh);
+      }
+      layShots(P.shots.length - 1, P.shots.length - 1, shots, null);
+    });
   }
 
   // ---------------------------------------------------------------- music videos: a film with a song
@@ -6465,11 +6674,24 @@ void main() {
   }
   // clips over a stretch of `frames`, their joins set; lineAt, beatAt: where sung lines start and where the beats fall
   // in it, in frames. Shots and bridges alike get the words for every clip
-  function shotsFor(frames, lineAt, o, exact, beatAt) {
-    const r = SONG.fill({ frames, lines: lineAt, beats: beatAt || [], max: o.max, bridges: o.bridges, exact }), every = (o.every || "").trim();
+  function shotsFor(frames, lineAt, o, exact, beatAt, lineEnds) {
+    const r = SONG.fill({ frames, lines: lineAt, ends: lineEnds, beats: beatAt || [], max: o.max, bridges: o.bridges, exact }), every = (o.every || "").trim();
     const shots = r.pieces.map((p) => { const s = Object.assign(newShot(), { len: p.shot, frames: p.shot, text: every });
       Object.assign(s.join, holdPatch(P.flowHold || 0)); if (p.bridge) Object.assign(s.join, { kind: "flow", len: p.bridge - 10, frames: p.bridge, text: every }); else s.join.kind = "cut"; return s; });
     return { shots, used: r.used };
+  }
+  function layShots(k0, k1, shots, song) {   // shots in place of P.shots[k0 .. k1], inside an edit
+    const at = startsAt(), lastS = P.shots[k1], isEnd = k1 === P.shots.length - 1, from = at.get(sref(P.shots[k0]));
+    const before = barsBefore(), gone = P.shots.slice(k0, k1 + 1), spans = gone.map((s) => [at.get(sref(s)) - from, s]);
+    const lastNew = shots[shots.length - 1]; if (!isEnd || P.loop) lastNew.join = lastS.join; else lastNew.join.kind = "cut";
+    // each new shot is under the bars of the shot that was there where it starts
+    let f = 0; const under = new Map();
+    for (const s of shots) { const old = [...spans].reverse().find(([a]) => a <= f) || spans[0]; under.set(s, sref(old[1])); f += s.len + (s.join.kind === "flow" && s !== lastNew ? s.join.len : 0); }
+    const songOnEnd = song && (song.b === sref(lastS) || song.b === jref(lastS));
+    P.shots.splice(k0, gone.length, ...shots); derive();
+    barsAfter(before, (w, C) => { for (const s of shots) if (w.cover.has(under.get(s))) C.add(sref(s)); }, shots.map(jref));
+    if (isEnd && songOnEnd && P.uses.includes(song)) song.b = sref(lastNew);
+    sel = { type: "shot", ids: shots.map(sref) };
   }
   function autoFill(k0, k1, o) {   // P.shots[k0 .. k1] made again; at the film's end, on to the end of the song
     const M = songMap(), at = startsAt(), first = P.shots[k0], lastS = P.shots[k1]; if (!first || !lastS) return;
@@ -6479,18 +6701,9 @@ void main() {
     const beatAt = M && songAn.get(M.c.file) ? (songAn.get(M.c.file).beats || []).map((t) => M.F(t) - from).filter((f) => f >= 0 && f <= to - from) : [];
     let miss = 0;
     guarded(() => {
-      const before = barsBefore(), gone = P.shots.slice(k0, k1 + 1), spans = gone.map((s) => [at.get(sref(s)) - from, s]);
       const { shots, used } = shotsFor(to - from, lineAt, o, !isEnd, beatAt); if (!shots.length) return;
-      const lastNew = shots[shots.length - 1]; if (!isEnd) lastNew.join = lastS.join; else if (!P.loop) lastNew.join.kind = "cut";
       miss = isEnd ? 0 : used - (to - from);
-      // each new shot is under the bars of the shot that was there where it starts
-      let f = 0; const under = new Map();
-      for (const s of shots) { const old = [...spans].reverse().find(([a]) => a <= f) || spans[0]; under.set(s, sref(old[1])); f += s.len + (s.join.kind === "flow" && s !== lastNew ? s.join.len : 0); }
-      const song = M ? M.u : null, songOnEnd = song && (song.b === sref(lastS) || song.b === jref(lastS));
-      P.shots.splice(k0, gone.length, ...shots); derive();
-      barsAfter(before, (w, C) => { for (const s of shots) if (w.cover.has(under.get(s))) C.add(sref(s)); }, shots.map(jref));
-      if (isEnd && songOnEnd && P.uses.includes(song)) song.b = sref(lastNew);
-      sel = { type: "shot", ids: shots.map(sref) };
+      layShots(k0, k1, shots, M ? M.u : null);
     }).then(() => { if (miss) say(`The shots after it start ${Math.abs(miss)} frame${Math.abs(miss) === 1 ? "" : "s"} ${miss > 0 ? "later" : "earlier"}: H3's lengths don't add up to that stretch exactly.`); });
   }
   function autoDialog() {
@@ -7318,6 +7531,7 @@ void main() {
   $("#binp .phead").onclick = (e) => { if (lay.bin || e.target.closest(".fold")) foldPane("bin"); };
   $("#inspp .phead").onclick = (e) => { if (lay.insp || e.target.closest(".fold")) foldPane("insp"); };
   $("#foldTl").onclick = () => foldPane("tl");
+  $("#bLines").onclick = () => { lay.lines = lay.lines === false; keepLay(); drawTimeline(); };
   $("#bShy").onclick = () => { lay.hideShy = !lay.hideShy; keepLay(); drawTimeline(); };
   function splitter(h, key, dir, lo, hi) {   // dir: 1 grows as the pointer moves right or down, -1 as it moves left or up
     const vert = key === "tlH";

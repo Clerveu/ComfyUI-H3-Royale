@@ -2,8 +2,7 @@
 
 Whisper large-v3-turbo through transformers, which Comfy itself needs, so nothing is installed. The model (1.6 GB) is
 downloaded the first time it is asked for, into models/whisper beside Comfy's other models. One recording at a time;
-on the GPU when nothing is rendering and there is room beside what Comfy keeps there, else on the CPU, so a render
-never gives anything up for it.
+on the GPU when nothing is rendering, else on the CPU, so a render never gives anything up for it.
 
   start(path) -> id                 reads it in the background
   look(id)    -> {state: busy | done | error, doing: download | load | read, at: 0..1, lines, language, error}
@@ -12,6 +11,7 @@ never gives anything up for it.
 A line is a list of words, each [from, to, text] in seconds of the file; a word's text has the space ahead of it, if its
 language writes one. A line ends with its sentence or at a pause.
 """
+import copy
 import gc
 import os
 import re
@@ -27,7 +27,8 @@ LONGEST = 28.0       # Whisper hears 30 s at a time
 PAUSE = 0.6          # a pause this long ends a line
 ROOM = 3.5e9         # free on the card before it is used
 
-_jobs, _one = {}, threading.Lock()
+_jobs = globals().get("_jobs") or {}      # kept when the module is read again (royale_server, sb_speech)
+_one = globals().get("_one") or threading.Lock()
 
 
 def _dirs():
@@ -52,6 +53,10 @@ def _found():
 
 def have():
     return _found() is not None
+
+
+def busy():
+    return any(j["state"] == "busy" for j in _jobs.values())
 
 
 def look(jid):
@@ -118,41 +123,56 @@ def _loud(wav):
     return db, (lo + 0.25 * (hi - lo) if hi - lo > 12 else -200.0)
 
 
+def _pause(db, thr, lo, hi):
+    """The middle of the longest pause between two places, in 10 ms; None: there is none."""
+    best, run = None, None
+    for f in range(lo, hi + 1):
+        if f < hi and db[f] < thr:
+            run = f if run is None else run
+            continue
+        if run is not None and f - run >= 15 and (best is None or f - run >= best[1] - best[0]):
+            best = (run, f)
+        run = None
+    return (best[0] + best[1]) // 2 if best else None
+
+
 def _stretches(db, thr):
-    """The recording in stretches Whisper can hear at once, parted in the longest pause there is: [(from, to)] in 10 ms."""
+    """The recording in stretches Whisper can hear at once, parted in pauses: [(from, to)] in 10 ms."""
     import numpy as np
     n, out, a, most, least = len(db), [], 0, int(LONGEST * 100), 800
     soft = np.convolve(db, np.ones(15) / 15, mode="same")
     while n - a > most:
-        lo, hi = a + least, a + most
-        best, run = None, None
-        for f in range(lo, hi + 1):
-            if f < hi and db[f] < thr:
-                run = f if run is None else run
-                continue
-            if run is not None and f - run >= 15 and (best is None or f - run >= best[1] - best[0]):
-                best = (run, f)
-            run = None
-        cut = (best[0] + best[1]) // 2 if best else lo + int(np.argmin(soft[lo:hi]))
+        cut = _pause(db, thr, a + least, a + most)
+        if cut is None:
+            cut = a + least + int(np.argmin(soft[a + least:a + most]))
         out.append((a, cut))
         a = cut
     out.append((a, n))
     return out
 
 
-def _tighten(a, b, db, thr):
-    """A word's own time, without the pause Whisper leaves on it."""
-    f0, f1 = int(a * 100), min(len(db), max(int(a * 100) + 1, int(round(b * 100))))
-    on = [f for f in range(f0, f1) if db[f] >= thr]
-    if not on:
-        return None
-    # the last run of sound that isn't cut off from the word by a real pause
-    first, last = on[0], on[0]
-    for f in on[1:]:
-        if f - last > 25:
-            break
-        last = f
-    return max(a, first / 100 - 0.02), min(b, (last + 1) / 100 + 0.04)
+def _tighten(words, db, thr):
+    """Each word's own time. Whisper runs a word from where the last one ended, so one after a pause has the pause in
+    it, and often the very end of the word before."""
+    out = []
+    for s, e, text in words:
+        f0, f1 = int(s * 100), min(len(db), max(int(s * 100) + 1, int(round(e * 100))))
+        runs = []
+        for f in range(f0, f1):
+            if db[f] >= thr:
+                if runs and f - runs[-1][1] <= 20:
+                    runs[-1][1] = f
+                else:
+                    runs.append([f, f])
+        if not runs:   # nothing sounds there
+            continue
+        first, last = runs[0], runs[-1]
+        after = len(runs) > 1 and (first[1] - first[0] <= 12 or 2 * (last[1] - last[0]) >= first[1] - first[0])
+        if after and out and first[0] - f0 <= 5:
+            out[-1][1] = round(max(out[-1][1], (first[1] + 1) / 100), 2)
+        a, b = last if after else first
+        out.append([round(max(s, a / 100 - 0.02), 2), round(max(min(e, (b + 1) / 100 + 0.04), a / 100 + 0.02), 2), text])
+    return out
 
 
 SHORT = re.compile(r"(?i)^(?:mr|mrs|ms|dr|st|sr|jr|vs|prof|gen|sgt|lt|col|capt|no|[a-z])\.$")
@@ -194,8 +214,10 @@ def _read(path, job):
         import comfy.model_management as mm
         from server import PromptServer
         dev = mm.get_torch_device()
-        if dev.type == "cuda" and not PromptServer.instance.prompt_queue.currently_running and torch.cuda.mem_get_info(dev)[0] > ROOM:
-            where = dev
+        if dev.type == "cuda" and not PromptServer.instance.prompt_queue.currently_running:
+            mm.free_memory(ROOM, dev)   # what the last render left there goes back to memory, as for any node
+            if mm.get_free_memory(dev) > ROOM:
+                where = dev
     try:
         return _hear(model_dir, wav, db, thr, where, job)
     except torch.cuda.OutOfMemoryError:
@@ -216,27 +238,55 @@ def _hear(model_dir, wav, db, thr, where, job):
         proc = WhisperProcessor.from_pretrained(model_dir, local_files_only=True)
         # eager: a word's time is read from the attention, which the faster kinds don't give back
         model = WhisperForConditionalGeneration.from_pretrained(model_dir, local_files_only=True, attn_implementation="eager").to(where, dtype).eval()
-        pipe = pipeline("automatic-speech-recognition", model=model, tokenizer=proc.tokenizer, feature_extractor=proc.feature_extractor)
+        quick = copy.copy(model.config)            # the half that listens needs none of that, and is most of the work
+        quick._attn_implementation = "sdpa"
+        for m in model.get_encoder().modules():
+            if getattr(m, "config", None) is model.config:
+                m.config = quick
+        enc, last = model.get_encoder(), []
+        listen = enc.forward
+
+        def once(input_features=None, *args, **kw):
+            """A stretch is listened to once, for its language and its words alike; and what the timing asks of both
+            halves (every attention map: 6 GB for this one) is not made here, where nothing reads it."""
+            if not (last and last[0].shape == input_features.shape and torch.equal(last[0], input_features)):
+                kw["output_attentions"] = False
+                last[:] = [input_features, listen(input_features, *args, **kw)]
+            return last[1]
+
+        enc.forward = once
+        pipe = pipeline("automatic-speech-recognition", model=model, tokenizer=proc.tokenizer, feature_extractor=proc.feature_extractor,
+                        device=torch.device(where))   # said: left out, it moves the model to the card
         job.update(doing="read", at=0.0)
         words, lang = [], None
+
+        def hear(a, b):
+            """The words of a stretch: [[from, to, text]]."""
+            if (db[a:b] >= thr).sum() < 10:   # nothing is heard in it
+                return []
+            with torch.inference_mode():
+                got = pipe({"raw": wav[a * HOP:b * HOP], "sampling_rate": RATE}, return_timestamps="word", generate_kwargs={"language": lang, "task": "transcribe",
+                           "num_beams": 1 if str(where) == "cpu" else 5})   # one reading of it on the CPU, where five take minutes
+            out = []
+            for c in got.get("chunks") or []:
+                s, e = (list(c.get("timestamp") or ()) + [None, None])[:2]
+                if s is not None and c["text"].strip():
+                    s = a / 100 + s
+                    out.append([s, max(s + 0.02, min(b / 100, a / 100 + e if e is not None else s + 0.4)), c["text"]])
+            # a long stretch now and then comes back with no punctuation at all: heard again in two
+            if len(out) > 6 and not re.search(r"[.,!?…。！？、，]", got.get("text") or ""):
+                cut = _pause(db, thr, a + (b - a) // 5, b - (b - a) // 5)
+                if cut is not None:
+                    return hear(a, cut) + hear(cut, b)
+            return out
+
         for a, b in _stretches(db, thr):
-            piece = wav[a * HOP:b * HOP]
-            if (db[a:b] >= thr).sum() >= 10:   # something is heard in it
+            if lang is None and (db[a:b] >= thr).sum() >= 10:   # one language for all of it, from the first stretch with anything in it
                 with torch.inference_mode():
-                    if lang is None:   # one language for all of it, from the first stretch with anything in it
-                        feats = proc.feature_extractor(piece, sampling_rate=RATE, return_tensors="pt").input_features.to(where, dtype)
-                        code = proc.tokenizer.decode(int(model.detect_language(input_features=feats).reshape(-1)[0])).strip("<|>")
-                        lang = code if code in LANGUAGES else "en"
-                    got = pipe({"raw": piece, "sampling_rate": RATE}, return_timestamps="word", generate_kwargs={"language": lang, "task": "transcribe"})
-                t0, end = a / 100, b / 100
-                for c in got.get("chunks") or []:
-                    s, e = (list(c.get("timestamp") or ()) + [None, None])[:2]
-                    if s is None or not c["text"].strip():
-                        continue
-                    s, e = t0 + s, min(end, t0 + (e if e is not None else s + 0.4))
-                    t = _tighten(s, max(e, s + 0.02), db, thr)
-                    if t:
-                        words.append([round(t[0], 2), round(max(t[1], t[0] + 0.02), 2), c["text"]])
+                    feats = proc.feature_extractor(wav[a * HOP:b * HOP], sampling_rate=RATE, return_tensors="pt").input_features.to(where, dtype)
+                    code = proc.tokenizer.decode(int(model.detect_language(input_features=feats).reshape(-1)[0])).strip("<|>")
+                lang = code if code in LANGUAGES else "en"
+            words += hear(a, b)
             job["at"] = b / max(1, len(db))
     finally:
         del model, pipe
@@ -245,7 +295,7 @@ def _hear(model_dir, wav, db, thr, where, job):
             torch.cuda.empty_cache()
     # what it writes for a sound that isn't speech: [music], (laughs), a note
     kept, inside = [], None
-    for w in words:
+    for w in _tighten(words, db, thr):
         t = w[2].strip()
         if inside is None and t[0] in "[(":
             inside = "]" if t[0] == "[" else ")"
@@ -257,4 +307,9 @@ def _hear(model_dir, wav, db, thr, where, job):
             kept.append(w)
         elif kept and re.fullmatch(r"[.,!?…。！？、，;:]+", t):
             kept[-1][2] += t
-    return _lines(kept), LANGUAGES.get(lang or "en", "english").title()
+    lines = _lines(kept)
+    for line in lines:   # one with no punctuation of its own starts and ends as a sentence
+        if not re.search(r"[.,!?…。！？、，]", "".join(w[2] for w in line)) and re.search(r"[A-Za-z]", line[0][2]):
+            line[0][2] = re.sub(r"[a-z]", lambda m: m.group(0).upper(), line[0][2], count=1)
+            line[-1][2] += "."
+    return lines, LANGUAGES.get(lang or "en", "english").title()

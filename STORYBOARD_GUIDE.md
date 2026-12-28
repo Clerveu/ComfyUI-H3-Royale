@@ -293,6 +293,8 @@ mix audio 1 -8                     above the first piece (or on the shot it shou
 - With `volume = level` the scene is evened out first and the song goes in after, so it never dips under a line
 
 **Talk and effects from recordings, on the page.** Used as Direct copy, a sound file is the sound where it plays, and the picture is drawn around it.
+
+**The spoken lines, on the page.** Click the sound's card, then Find the spoken lines (the first time, it downloads a 1.6 GB speech model). Each shot and bridge then lists what is said in it under its prompt: click a line to put it in, or type its number and press Tab (`zara says /3`). Correct a misheard word on the card.
 - Drop it where it should be heard, drag it along, drag an end to shorten it, Alt and drag for a copy. Any number can overlap, each at its own level
 - Write what is heard in each shot: `zara says "Get out."`, `ben laughs`, `the door slams`. Type a recorded line word for word
 - While one plays, H3 adds nothing: its rain or its voices stop for the length of a door slam. Put your own rain or room sound under the whole shot, or use the effect as an Overlay
