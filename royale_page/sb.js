@@ -1361,8 +1361,8 @@
   function stateOf(ref) {
     if (job && job.busy.has(ref)) return "busy";
     if (!takesOf(ref).length) return "new";
-    const t = picked(ref);
-    return t && (t.given || (sigs.has(ref) && t.sig === sigs.get(ref))) ? "ok" : "need";   // given: one that comes with a tutorial
+    const t = picked(ref), b = t && t.given && blockOf(ref);   // given: one that comes with a tutorial, for the words and the seed it was made from
+    return t && (b ? b.text === t.snap.text && b.seed === t.snap.seed : sigs.has(ref) && t.sig === sigs.get(ref)) ? "ok" : "need";
   }
   const STATE = { ok: ["rendered", "ok"], need: ["needs rendering", "need"], new: ["not rendered yet", "need"], busy: ["rendering", "busy"] };
   const filmSig = () => hash(plan.refs.map((r) => sigs.get(r)));

@@ -27,6 +27,16 @@ window.H3Tutorial = (page) => {
       learn: ["What's where on the page", "What cards are", "How to create shots and assign cards to them", "How to prompt action and dialogue in a shot", "How to render it"],
       end: ["You'll finish with one basic shot of your own. We'll get into strategies for making your shots actually ", ["good"], " further down the line."],
       film: FILM1 },
+    // watched, on the owner's own takes of one shot (12-29), his words to the letter: the first two on one seed with a word between them, then four more of the second's. tries: the takes
+    fix: { offer: "Fix a shot that came out wrong", what: "When H3 does something you never asked for", title: "Fixing a shot", steps: 7, go: "Let's watch", watch: true,
+      learn: ["How to find out why something showed up in your shot", "When to change the words, and when to just try again", "How to render one shot and leave the rest of your film alone", "How to go back to an older take"],
+      end: ["This one's a demo, so there's nothing to do but watch. Each time you press Show me, the next thing happens on the page."],
+      film: { volume: "match", lanes: ["person", "place"], cards: [
+          { kind: "person", name: "zara", is: "a clown woman in a white short-sleeved shirt, a black tie, grey pants, glasses, and a headset", pron: "she", pic: "zaracontrol" },
+          { kind: "place", name: "control", is: "a mission control room with a big red button on a console", pic: "control", framing: "frame" }],
+        shots: [{ len: 124, seed: 774252712, keystone: "film", text: "Zara hits the button with her hand and all hell breaks loose." }],
+        tries: [[774252712, "Zara hammers the button with her hand and all hell breaks loose."], ...[774252712, 507379024, 317463757, 11412091, 626578769].map((seed) => [seed, "Zara hits the button with her hand and all hell breaks loose."])] },
+      begin: (P) => fixOf(P, FIX[0].v) },
     take: { offer: "Make one long take with no cuts", what: "Past the 15 seconds a single shot can last", title: "One long take", steps: 5,
       learn: ["How to keep the background still from one shot to the next", "What a bridge is, and how it gets from one shot into another", "What to write in a bridge, and how long to make it"],
       end: ["You'll finish with two shots and a bridge that play as one take, longer than any single shot can be."],
@@ -747,6 +757,49 @@ window.H3Tutorial = (page) => {
       say: ["If a shot comes out too loud or too quiet, change its ", b("Volume"), " here, or press ", b("Mute"), " to silence it. The shot doesn't have to render again."],
       press: "Next", run: null },
   ];
+  // one shot and its takes: how many there are, which is shown, and text, where its words aren't that take's any more; none, once it is theirs to render
+  function fixOf(P, { takes = 6, pick = 2, text }) {
+    const s = P.shots[0], r = "s:" + s.id, tries = TUTS.fix.film.tries, now_ = tries[(pick || 2) - 1];
+    s.seed = now_[0]; s.text = text || now_[1]; P.picks = takes ? { [r]: "t_k" + pick } : {};
+    P.takes = { [r]: tries.slice(0, takes).map(([seed, words], k) => ({ id: "t_k" + (k + 1), file: `tutorial_fix${k + 1}.mp4`, given: true, sig: "", at: 0, snap: { v: 2, seed, frames: s.len, len: s.len, on: s.len, skip: 0, text: words, keystone: s.keystone, own: null, pins: [] } })) };
+    P.zoom = 44;
+  }
+  const takeBtn = (t) => () => [...document.querySelectorAll("#insp .takes button")].find((x) => x.textContent === String(t)), nums = () => $("#insp .takes"), box_ = () => $("#insp .fld.words");
+  async function reword(from, to) {   // a word in the prompt picked out, and another typed over it
+    const at = () => $("#insp .words textarea"), n = await until(at); await seen(n); const q = n.getBoundingClientRect(), k = n.value.indexOf(from); if (k < 0) return;
+    await go({ x: q.left + q.width * 0.35, y: q.top + 16 }, 750); await tap(); n.focus({ preventScroll: true }); n.setSelectionRange(k, k + from.length); await pause(900);
+    let sofar = ""; for (const ch of to) { const t = at(); t.setRangeText(ch, sofar ? k + sofar.length : k, sofar ? k + sofar.length : k + from.length, "end"); sofar += ch; t.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ch })); await pause(140); }
+    await pause(700);
+  }
+  const ONE = ["shot", "s:t_s0"], HITS = "Zara hits the button with her hand and all hell breaks loose.", FIX = [
+    { id: "asked", n: 1, v: { takes: 1, pick: 1 }, pick: ONE, in: ["insp", "tl"], look: box_,
+      say: ["Zara, a button, and her hand. That's all we asked for. Here's what H3 made."], press: "Play it", run: () => hear(0, 122) },
+    { id: "why", n: 2, wide: true, v: { takes: 1, pick: 1 }, pick: ONE, in: ["insp", "tl"], look: box_,
+      say: ["She brought a hammer."],
+      rows: [["Why", "We wrote \u201chammers\u201d. H3 tries to show you everything you write, so it gave her one."],
+        ["It could be any word", "Literally any line can go wrong like this. \u201cAll hell breaks loose\u201d is in there too, and the room blew up. We liked that part, so it stays."]],
+      then: ["When something shows up that you didn't ask for, look for it in your own words first. Then change the one that caused it."], run: () => reword("hammers", "hits") },
+    { id: "one", n: 3, wide: true, v: { takes: 1, pick: 1, text: HITS }, pick: ONE, in: ["insp", "tl"], look: takeBtn("Render this shot"),
+      say: ["Now it says \u201chits\u201d, and nothing else is different. ", b("Render this shot"), " makes only this one again."],
+      rows: [["The rest of your film", "Stays as it is. If there's a bridge on either side of the shot, that needs rendering again too, because it's made from this shot."], ["Why one word", "It's the same roll of the dice as last time, so whatever changes comes from what you changed. Change five things and you won't know which one did it."]],
+      then: ["We'll skip the wait."], run: async () => { await press(takeBtn("Render this shot"), true); scene({ takes: 2, pick: 2 }); page.select(...ONE); await pause(900); await hear(0, 122); } },
+    { id: "roll", n: 4, wide: true, v: { takes: 2, pick: 2 }, pick: ONE, in: ["insp", "tl"], look: nums,
+      say: ["No more hammer. Every time you render a shot it's kept as a ", b("take"), ", and the numbers switch between them."],
+      rows: [["Words are fine, shot isn't", "Leave the words alone and roll the dice again. H3 does it differently every time."], ["New take", "Makes one more."], ["Roll 4", "Makes four in a row, so you have some to pick from."]],
+      then: ["Let's roll four."], run: async () => { await press(takeBtn("Roll 4"), true); scene({ takes: 6, pick: 6 }); page.select(...ONE); await pause(900); } },
+    { id: "pick", n: 5, v: { takes: 6, pick: 6 }, pick: ONE, in: ["insp", "tl"], look: nums,
+      say: ["Four new takes, all from exactly the same words. Here they are."], press: "Play them",
+      run: async () => { for (const k of [3, 4, 5, 6]) { await press(takeBtn(k)); await hear(0, 122); } } },
+    { id: "back", n: 6, wide: true, v: { takes: 6, pick: 6 }, pick: ONE, in: ["insp", "tl"], look: nums,
+      say: ["You can't lose anything by trying things. Press an older take and you get it back, along with the words that made it."],
+      then: ["Watch the prompt when we press 1."], run: async () => { await press(takeBtn(1)); await pause(1800); await press(takeBtn(2)); await pause(900); } },
+    { id: "rule", n: 6, wide: true, v: { takes: 6, pick: 2 }, pick: ONE, in: ["insp", "tl"], look: box_,
+      say: ["The hammer came back with its word. We liked number 2 best, so we picked that one again. For your own shots:"],
+      rows: [["It went wrong once", "Roll again."], ["It keeps going wrong the same way", "Change the words."],
+        ["Something's there that you never wrote", ["Press ", b("What it is sent"), " above the prompt. It could be from a card, or something the page added."]],
+        ["They babble or stand around", "Give them more to say or do, or make the shot shorter."]],
+      press: "Next", run: null },
+  ];
   // each one that is watched: its steps, the film at one of them, the film it ends on, and what is said once it is theirs to render
   const WATCHED = {
     sound: { steps: SOUND, film: (P, v) => sceneOf(P, v.on === "all" ? { ...v, on: ALL } : v), last: { written: true, lines: true, loud: true, on: "all" }, n: 11,
@@ -755,6 +808,9 @@ window.H3Tutorial = (page) => {
     talk: { steps: TALK, film: talkOf, last: { taken: false }, n: 8,
       says: { busy: "Your film is rendering. It's three shots, so give it a few minutes.", end: (n) => `That's ${n} seconds, and H3 made every sound in it. Press play to watch it.`,
         seen: ["To have the train under the talking too, do ", b("Your own audio"), " next. It's in Tutorials."] } },
+    fix: { steps: FIX, film: fixOf, last: { takes: 0 }, n: 7,
+      says: { busy: "Your shot is rendering.", end: () => "That's your own take of it. Press play to watch it.",
+        seen: ["This shot's yours to break now. Change a word, press ", b("Render this shot"), ", and see what H3 does with it."] } },
   }, W = () => WATCHED[which()];
   const scene = (v) => give(TUTS[which()], (P) => W().film(P, v), mark().pics, true);
   const stepAt = () => W().steps.findIndex((w) => !(mark().read || []).includes(w.id));
