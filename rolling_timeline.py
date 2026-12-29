@@ -756,6 +756,22 @@ def post_len(p, n):
     return max(1, _half(k / sp)) if sp != 1 else k
 
 
+def post_work(pieces, starts):
+    """What post_film has to get through, for the time left: the frames shown, those times the colour adjustments on
+    them (grade), those times the LUTs. None when nothing is done to the film."""
+    if not has_post(pieces):
+        return None
+    shown = adjusted = lutted = 0
+    for p, (_, n) in zip(pieces, block_spans(pieces, starts)):
+        m = post_len(p, n) if p["kind"] == "shot" else n
+        shown += m
+        for t in (p.get("post") or {}).get("colour") or []:
+            adjusted += m * sum((bool(t.get("warmth")), bool(t.get("brightness")), bool(t.get("contrast")), t.get("saturation", 100) != 100,
+                                 (t.get("gamma") or 1) != 1, bool(t.get("bw"))))
+            lutted += m * bool(t.get("lut") and float(t.get("lut_mix", 1)) > 0)
+    return shown, adjusted, lutted
+
+
 def _half(x):
     """x rounded half up, as the page's Math.round does (Python's round goes half to even)."""
     return int(math.floor(x + 0.5))
@@ -3606,7 +3622,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
 
     if names_only:
         return {"upscale": bool(upscaler), "cache": use_cache,
-                "frames": F, "post": has_post(pieces),
+                "frames": F, "post": post_work(pieces, starts),
                 "pieces": [{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
                             "lo": fps[i][0], "hi": fps[i][1],
                             # for the time left: the name its words and references are read under (read_has), and is it eased
@@ -4329,7 +4345,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                                  + f". Take draft off {name(k)}, or put draft on {name(i)} as well")
     # every step the take will go through, for the page's progress line and its time left: which pieces render, which
     # have their words and references to read first, which bridges are eased; then each step is told as it starts
-    tell(event="pieces", upscale=bool(upscaler), frames=F,
+    tell(event="pieces", upscale=bool(upscaler), frames=F, post=post_work(pieces, starts),
          pieces=[{"name": name(i), "kind": p["kind"], "frames": p["frames"], "render": p["render"],
                   "cached": [cache_has(fps[i][0]), bool(upscaler) and cache_has(fps[i][1])],
                   "read": not (use_cache and cached(i)) and not (use_cache and read_has(p.get("enc_fp"))),

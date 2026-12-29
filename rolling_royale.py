@@ -1006,11 +1006,14 @@ def diff_lines(S, base):
 # and is brought to this machine's from its own takes, kept in the timing file.
 SPEED, BEND = 0.0845, 0.032
 SIDE = {"dec": (0.3, 3.55), "ease": (0.1, 1.5), "fin": (0.9, 0.05)}   # seconds, + seconds per unit of picture (_size_units)
+# the film put together as it is shown (rolling_timeline.post_film): seconds, + seconds per unit of picture for each of
+# post_work's: the frames shown, each colour adjustment on them, each LUT
+POST = (0.5, 0.4, 0.5, 8.0)
 READ = (4.0, 0.5)     # a piece's words and references read: seconds, + seconds per thousand tokens of them
 # before a stage's first step, the same way: the take's first loads the model; an upscale runs the upscaler, and has the
 # model to bring back when it isn't following another upscale
 PRE = {"first": (4.0, 0.0), "lo": (0.8, 0.0), "hi": (1.0, 0.4), "hi_load": (2.0, 2.2)}
-KEPT = ("read", "dec", "ease", "fin", *("pre_" + k for k in PRE))   # what the timing file keeps beside the steps
+KEPT = ("read", "dec", "ease", "post", "fin", *("pre_" + k for k in PRE))   # what the timing file keeps beside the steps
 # samplers that call the model more than once a step (the last step, down to nothing, is one call)
 CALLS = {"heun": 2, "heunpp2": 3, "exp_heun_2_x0": 2, "exp_heun_2_x0_sde": 2, "dpm_2": 2, "dpm_2_ancestral": 2,
          "dpmpp_2s_ancestral": 2, "dpmpp_sde": 2, "dpmpp_sde_gpu": 2, "seeds_2": 2, "seeds_3": 3, "sa_solver_pece": 2}
@@ -1091,6 +1094,10 @@ def _side_seconds(V, k, S, frames, up=False):
     return round((fixed + each * _size_units(S, frames, up)) * V[k], 3)
 
 
+def _post_seconds(V, S, work, up=False):
+    return round((POST[0] + sum(each * _size_units(S, n, up) for each, n in zip(POST[1:], work))) * V["post"], 3)
+
+
 def _read_seconds(V, work):
     return round((READ[0] + READ[1] * (work.get("rows") or (4000, 0))[0] / 1000) * V["read"], 3)
 
@@ -1144,8 +1151,9 @@ def _remember(S, V, prog):
         s, u = sum(p[k + "_s"] for p in P if p.get(k + "_s") and p.get("u_" + k)), sum(p["u_" + k] for p in P if p.get(k + "_s") and p.get("u_" + k))
         if u and (k == "read" or big):
             add(k, s / u * V[k])
-    if prog.get("fin_s") and prog.get("u_fin") and big:
-        add("fin", prog["fin_s"] / prog["u_fin"] * V["fin"])
+    for k in ("post", "fin"):
+        if prog.get(k + "_s") and prog.get("u_" + k) and big:
+            add(k, prog[k + "_s"] / prog["u_" + k] * V[k])
     # Written beside it and swapped in, so a Comfy stopped mid-write leaves the old file, not an empty one.
     tmp = _timing_file() + ".tmp"
     try:
@@ -1470,6 +1478,8 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             if p["kind"] == "bridge" and S["bridge_color"]:
                 x += _side_seconds(V, "ease", S, p["frames"], up)
         _set_pre(V, S, rows, ("lo", "hi"))
+        post = rolling_timeline.post_work(pieces, rolling_timeline.layout(pieces)[0])
+        x += _post_seconds(V, S, post, up) if post else 0
         return x + sum(r.get("pre_lo", 0) + r.get("pre_hi", 0) for r in rows) + _side_seconds(V, "fin", S, sum(p["frames"] for p in pieces), up)
 
     takes_total, est_total, rows = 0, 0.0, []
@@ -1706,7 +1716,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
     man["order"] = [a["n"] for a in order]   # the arms in the order they render, unless the page asks otherwise
     # for the page's time left: every u_ in a take's progress is in this machine's expected seconds, so each counts as
     # it stands until the run's own finished steps say how far off they are (royale_page/progress.js)
-    man["rate"] = {"sample": 1, "dec": 1, "ease": 1, "fin": 1, "read": 1, "overhead": 0}
+    man["rate"] = {"sample": 1, "dec": 1, "ease": 1, "post": 1, "fin": 1, "read": 1, "overhead": 0}
     if mode == "places only":
         man["mode"] = mode
     if place_on:
@@ -2048,6 +2058,8 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             _set_pre(V, a["S"], out, ("lo", "hi"))
             entry["expect"] = {"upscale": nm["upscale"], "pieces": out, "fin": "waiting",
                                "u_fin": _side_seconds(V, "fin", a["S"], nm.get("frames") or sum(p["frames"] for p in nm["pieces"]), nm["upscale"])}
+            if nm.get("post"):
+                entry["expect"].update(post="waiting", u_post=_post_seconds(V, a["S"], nm["post"], nm["upscale"]))
 
     done = 0
     try:
@@ -2097,11 +2109,17 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                             row["ease"], row["u_ease"] = "waiting", _side_seconds(V, "ease", S, p["frames"], up)
                         prog["pieces"].append(row)
                     _set_pre(V, S, prog["pieces"], ("lo", "hi") if up else ("lo",))
-                    # and the film put together and written, once the last piece is in
+                    # and the film put together as it is shown, if anything is done to it, and written, once the last piece is in
+                    if ev.get("post"):
+                        prog.update(post="waiting", u_post=_post_seconds(V, S, ev["post"], up))
                     prog.update(fin="waiting", u_fin=_side_seconds(V, "fin", S, ev.get("frames") or sum(p["frames"] for p in ev["pieces"]), up), doing=None)
                 elif ev.get("event") == "doing":   # what it is busy with outside the pieces: start, lock, together, write
                     w = ev.get("what")
-                    if w in ("together", "write") and prog.get("fin") != "doing":
+                    if w == "together":
+                        prog.update(post="doing", post_t0=now)
+                    if w == "write" and prog.get("fin") != "doing":
+                        if prog.get("post") == "doing":
+                            prog.update(post="done", post_at=now, post_s=round(now - prog["post_t0"], 2))
                         prog.update(fin="doing", fin_t0=now)
                     if w == "done":
                         prog.update(fin="done", fin_at=now, fin_s=round(now - prog.get("fin_t0", now), 2), doing=None)

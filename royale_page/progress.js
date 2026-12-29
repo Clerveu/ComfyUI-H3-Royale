@@ -2,7 +2,7 @@
 // (core.js, RY.left) and the storyboard page (sb.js). Read from the run's manifest as the Royale writes it
 // (rolling_royale.py, on_progress): each piece's sampling stages (lo, hi) and the steps beside them, its words and
 // references read (read), the piece turned into frames (dec), a bridge's colour eased (ease), then the film put
-// together and written (fin on the take's progress).
+// together with its looks, fades and edits (post) and written (fin), both on the take's progress.
 //   H3G.doing(take)             -> "rendering shot 3, step 4 of 6", "reading bridge 2's words and pictures (4 of 6)", ... or ""
 //   H3G.said(take)              -> the same, holding the last thing said over the second or so between two steps
 //   H3G.left(man, now, pieces)  -> {run: seconds, takes: {"arm-take": seconds}} or null when nothing says
@@ -40,7 +40,7 @@
           for (const k of SIZED) if (p[k] === "done" && p[k + "_s"] != null && p["u_" + k]) add(k, p[k + "_s"], p["u_" + k]);
           if (p.read === "done" && p.read_s != null) add("read", p.read_s, p.u_read || 1);
         }
-        if (g.fin === "done" && g.fin_s != null && g.u_fin) add("fin", g.fin_s, g.u_fin);
+        for (const k of ["post", "fin"]) if (g[k] === "done" && g[k + "_s"] != null && g["u_" + k]) add(k, g[k + "_s"], g["u_" + k]);
         ev.sort((x, y) => x.at - y.at);
         ev.forEach((e, i) => { if (i) { gap += Math.max(0, e.at - ev[i - 1].at - e.s); ng++; } });   // a take's first piece carries the model load: no gap
       }
@@ -70,7 +70,7 @@
             if (p.read != null) x += step(p.read, (p.u_read || 1) * (rate("read") || 0), p.read_t0);
             for (const k of SIZED) if (p[k] != null) x += step(p[k], (p["u_" + k] || 0) * (rate(k) || 0), p[k + "_t0"]);
           }
-          if (told && g.fin != null) x += step(g.fin, (g.u_fin || 0) * (rate("fin") || 0), g.fin_t0);
+          for (const k of ["post", "fin"]) if (told && g[k] != null) x += step(g[k], (g["u_" + k] || 0) * (rate(k) || 0), g[k + "_t0"]);
         } else x = (a.units || 0) * (r.k != null ? r.k : sample) + (a.n_pieces || 0) * (r.overhead || 0);   // not named yet: every piece counted as a render, at a whole take's rate
         takes[`${a.n}-${i}`] = x; run += x;
       }));
