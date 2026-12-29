@@ -626,21 +626,22 @@ window.H3Tutorial = (page) => {
     { id: "covered", n: 3, v: { shots: "cover", lines: true, on: { dialogue: {} } }, in: ["tl"], look: () => around(...document.querySelectorAll("#track .blk")), by: () => $("#track .blk"),
       say: ["Now there's a shot for all of it. They're ordinary shots, so you can change them like any others. We dragged some of ours around and made one a bridge."],
       then: ["Next they need prompts."],
-      run: async () => { scene({ lines: true, on: { dialogue: {} } }); await pause(1500); await press(blk("s0")); await write(() => $("#insp .words textarea"), "Johnny says /1 Zara says /2 with an annoyed look on her face."); await pause(500); } },
+      run: async () => { lay.spoken = true; scene({ lines: true, on: { dialogue: {} } }); await pause(1500); await press(blk("s0")); await write(() => $("#insp .words textarea"), "Johnny says /1 Zara says /2 with an annoyed look on her face."); await pause(500); } },
     { id: "who", n: 4, v: { lines: true, written: "first", on: { dialogue: {} } }, pick: ["shot", "s:t_s0"], in: ["insp", "tl"], look: () => $("#insp .fld.words"),
       say: ["Write who says what, so the right person talks. The lines you hear in a shot are listed under its prompt. Click one to put it in, or type its number like we did: /1 turns into line 1."],
       then: ["The rest are written the same way. Let's hear some of it."], press: "Play it",
       run: async () => { scene({ written: true, lines: true, on: { dialogue: {} } }); await hear(0, 222); } },
     { id: "copy", n: 5, v: { written: true, lines: true, on: { dialogue: {} } }, pick: ["use", "dialogue"], in: ["tl"], look: useBar("dialogue"),
-      say: ["This is a ", b("Direct copy"), ", which is what every sound file starts as. It's the only sound while it plays, and the picture is made to match it, down to the lips."],
-      then: ["H3 won't add any wind or footsteps under it, so we'll put those in. Ambience first."],
+      say: ["This is a ", b("Direct copy"), ", which is what every sound file starts as. While one is playing, H3 can't make any sound of its own. It has to take yours exactly as it is and draw the picture around it, down to the lips."],
+      then: ["Every other sound you add plays right along with it. H3 can't put any wind or footsteps in here, so we will. Ambience first."],
       run: async () => { await drop("ambience", "s0", 0); scene({ written: true, lines: true, on: { dialogue: {}, ambience: plain("copy") } }); await pause(500); await press(useBar("ambience")); } },
     { id: "used", n: 6, v: { written: true, lines: true, on: { dialogue: {}, ambience: plain("copy") } }, pick: ["use", "ambience"], in: ["insp", "tl"], look: row_(panelSel("amb")),
       say: [b("Used as"), " is where you choose what a sound file does:"],
-      rows: [["Direct copy", "It's the only sound, and the picture is made to match. For dialogue and sound effects."], ["Overlay", "It plays once, over the finished shots. For music."], ["Ambience", "The page loops it for you, under the finished shots. For rain, wind or a busy street."], ["Reference", "H3 makes a sound of its own that's like it. We'll cover that in another tutorial."]],
+      rows: [["Direct copy", "H3 can't make its own sound while this plays, and draws the picture around it. For dialogue and sound effects."], ["Overlay", "It plays once, over the finished shots. For music."], ["Ambience", "The page loops it for you, under the finished shots. For rain, wind or a busy street."], ["Reference", "H3 makes a sound of its own that's like it. We'll cover that in another tutorial."]],
       run: async () => { await choose(panelSel("amb"), "amb"); await slide(level, -12); await pause(400); } },
     { id: "amb", n: 6, v: { written: true, lines: true, on: { dialogue: {}, ambience: {} } }, pick: ["use", "ambience"], in: ["tl"], look: useBar("ambience"),
       say: ["You don't have to make a loop yourself. Use a recording of any length, and the page repeats it with no seam until the bar is full. This one is only 8 seconds long, and it now runs under all 37 seconds of the film."],
+      rows: [["How it repeats", "It never just plays the same 8 seconds over and over. It takes random stretches of the recording and fades each one into the next, so it's about a minute before you'd hear them in the same order again."]],
       then: ["Drag either end of the bar to say where it starts and stops. Now some music, for when the zombie shows up."],
       run: async () => { await drop("strings", "j2", 101); scene({ written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: plain("copy") } }); await pause(500); await press(useBar("strings")); await choose(panelSel("amb"), "under"); await pause(300); } },
     { id: "over", n: 7, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {} } }, pick: ["use", "strings"], in: ["tl"], look: useBar("strings"),
@@ -655,7 +656,7 @@ window.H3Tutorial = (page) => {
       then: ["Sounds can overlap, and they can run on from one shot into the next, like the footsteps do."], press: "Next", run: null },
     { id: "gap", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, ...quiet_(...EFFECTS) } }, in: ["tl"],
       look: () => { const a = useBar("moan")(), z = useBar("clap")(); if (!a || !z) return null; const q = a.getBoundingClientRect(), r = z.getBoundingClientRect(); return { matches: () => false, closest: (s) => a.closest(s), getBoundingClientRect: () => new DOMRect(q.right, q.top, r.left - q.right, r.bottom - q.top) }; },
-      say: ["We left a tiny gap here on purpose. As soon as no Direct copy is playing, H3 goes back to making its own sound, so whatever you hear between the moan and the clap is H3's."],
+      say: ["We left a tiny gap here on purpose. H3 can only make its own sound where there's no Direct copy, so it fills the space between the moan and the clap with whatever it comes up with."],
       then: ["If you only want ambience and the odd sound effect, with nothing from H3, put a sound file of pure silence under the whole shot as a Direct copy. Next, the footsteps are too quiet."],
       run: async () => { await press(useBar("footsteps")); await slide(level, 10); await pause(300); } },
     { id: "level", n: 9, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, footsteps: {}, ...quiet_("moan", "clap") } }, pick: ["use", "footsteps"], in: ["insp", "tl"], look: row_(() => level()),
@@ -743,7 +744,15 @@ window.H3Tutorial = (page) => {
   async function write(find, text) {   // into the box itself, so what it makes of it is seen
     const n = await until(find); await seen(n); const q = n.getBoundingClientRect(); await go({ x: q.left + q.width * 0.6, y: q.bottom - 12 }, 750); await tap();
     n.focus({ preventScroll: true }); n.setSelectionRange(n.value.length, n.value.length);
-    for (const ch of text) { const t = find(); t.setRangeText(ch, t.selectionStart, t.selectionEnd, "end"); t.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "insertText", data: ch })); await pause(ch === "/" ? 500 : /\d/.test(ch) ? 900 : 34); }
+    const typed = (t, ch) => t.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: ch ? "insertText" : "", data: ch || null }));
+    for (const ch of text) {
+      const t = find(), code = /\d/.test(ch); t.setRangeText(ch, t.selectionStart, t.selectionEnd, "end");
+      if (code) {   // a line's number stays a moment, with its line lit in the list under it, before it becomes that line
+        typed(t); const l = $(`#insp .spokenl[data-n="${ch}"]`), q = l && l.getBoundingClientRect(), g = q && q.width && put(el("i", { class: "hit", style: `left:${q.left}px;top:${q.top}px;width:${q.width}px;height:${q.height}px` }));
+        await pause(1300); if (g) g.remove();
+      }
+      typed(find(), ch); await pause(ch === "/" ? 500 : code ? 1500 : 55);
+    }
   }
   async function shift(name, px, key) {   // a bar dragged along, or with key held
     const n = useBar(name)(); if (!n) return; const q = n.getBoundingClientRect(); await go(mid(n), 700); await move(running.hand, [{ scale: 1 }, { scale: 0.72 }], 160);
@@ -798,7 +807,7 @@ window.H3Tutorial = (page) => {
   // ---- its strip under the top bar, and the rings
   let strip = null, fx = null, drawn = "", step = null;
   // every panel, lane and kind of card is open while it runs, and as they had it afterwards: kept with the layout, so closing the page loses nothing
-  const FOLDS = { bin: false, insp: false, tl: false, lanes: {}, kfold: {}, hideShy: false, tlH: null }, fresh = (k) => JSON.parse(JSON.stringify(FOLDS[k]));
+  const FOLDS = { bin: false, insp: false, tl: false, lanes: {}, kfold: {}, hideShy: false, tlH: null, spoken: true }, fresh = (k) => JSON.parse(JSON.stringify(FOLDS[k]));
   function unfold() { const was = JSON.stringify(Object.keys(FOLDS).map((k) => lay[k] || null)); for (const k in FOLDS) lay[k] = fresh(k); return JSON.stringify(Object.keys(FOLDS).map((k) => lay[k] || null)) !== was; }
   function open() {
     if (!lay.before) { lay.before = {}; for (const k in FOLDS) lay.before[k] = lay[k] === undefined ? fresh(k) : lay[k]; if (TUTS[which()].launch) { lay.before.sentView = !!lay.sentView; lay.sentView = false; } }

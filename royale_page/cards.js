@@ -23,7 +23,7 @@ window.H3Cards = (() => {
     soundscape: { name: "Soundscape", does: "Puts background noise in: rain, traffic, a humming fridge.", eg: { name: "sounds", text: "Her physical movement, her breathing, empty room reverb." } },
     music: { name: "Music (described)", does: "Makes up new music for each shot, from your description.", eg: { name: "piano", text: "slow solo piano, sparse" } },
     sound: { name: "Sound file", does: "Puts your own recording in the film.",
-      opts: [{ name: "Direct copy", does: "Makes your recording the only sound while it plays, and draws the picture around it.", eg: "Dialogue you recorded.", use: "copy" },
+      opts: [{ name: "Direct copy", does: "Plays your recording exactly as it is. H3 can't make any sound of its own while it plays, and draws the picture around it.", eg: "Dialogue you recorded.", use: "copy" },
         { name: "It's music", does: "Has the people you pick sing it, and closes mouths where no one sings or speaks.", eg: "The song in a music video.", sub: true },
         { name: "Overlay", does: "Lays your file over the finished shots, at the level you set.", eg: "A song playing under people talking.", use: "under" },
         { name: "Ambience", does: "Loops your file under the finished shots, for as long as you drag it.", eg: "Eight seconds of rain, under the whole film.", use: "amb" },
