@@ -843,7 +843,7 @@ def grade(x, tints):
     """A look's colour on frames [n, H, W, 3] (0..1), in place where it can be: the page's player does the same in
     its shader (royale_page/sb.js, GRADE). Warmth, brightness, contrast, saturation, gamma, then the LUT at its
     strength (mixed with the frame before it), then black and white."""
-    luma = torch.tensor([0.2126, 0.7152, 0.0722], dtype=x.dtype)
+    luma = torch.tensor([0.2126, 0.7152, 0.0722], dtype=x.dtype, device=x.device)
     for t in tints:
         w = float(t.get("warmth", 0)) / 100
         if w:
@@ -863,7 +863,7 @@ def grade(x, tints):
             x.pow_(1 / g)
         mix = float(t.get("lut_mix", 1))
         if t.get("lut") and mix > 0:
-            y = apply_lut(x, lut_table(t["lut"]))
+            y = apply_lut(x, lut_table(t["lut"]).to(x.device))
             if mix >= 1:
                 x[...] = y
             else:
@@ -871,6 +871,18 @@ def grade(x, tints):
         if t.get("bw"):
             x[...] = (x * luma).sum(-1, keepdim=True)
     return x.clamp_(0, 1)
+
+
+def graded(x, tints):
+    """grade, on the graphics card. -> the frames, back in memory."""
+    import comfy.model_management as mm
+    dev = mm.get_torch_device()
+    try:
+        mm.free_memory(5 * x.numel() * x.element_size(), dev)   # the block, and what its sums need beside it
+        return grade(x.to(dev, copy=True), tints).cpu()
+    except mm.OOM_EXCEPTION:   # no room on the card: the same sums on the CPU, on the frames as they came
+        mm.soft_empty_cache()
+        return grade(x, tints)
 
 
 def stretch_sound(wf, sr, speed, n_out):
@@ -971,7 +983,7 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
                 if raw.dtype == torch.uint8:
                     x /= 255
                 if tints:
-                    x = grade(x, tints)
+                    x = graded(x, tints)
                 g = torch.tensor([min(1.0, j / fi if fi and j < fi else 1.0, (m - 1 - j) / fo if fo and j >= m - fo else 1.0) for j in js])
                 if (g < 1).any():
                     x *= g.view(-1, 1, 1, 1)
