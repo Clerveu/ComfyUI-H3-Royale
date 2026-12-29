@@ -84,6 +84,22 @@ window.H3Tutorial = (page) => {
           { kind: "video", name: "tapdancing", vid: "tapdancing", dur: 13.041667, hasAudio: true, bar: { use: "swap", who: ["zara"], of: "the man dancing" } }],
         shots: [{ len: 311, seed: 597498957, text: "zara performs a short tap dancing routine." }] },
       begin: (P) => { const v = P.cards.find((c) => c.kind === "video"); P.uses = P.uses.filter((u) => u.card !== v.id); P.shots[0].len = P.shots[0].frames = 124; P.settings.aspect_ratio = "16:9 (Widescreen)"; } },
+    // watched too (the owner, 12-29), his own film of that day, to the letter but for her card's name. Nothing in it makes a sound until it is rendered, so his takes come
+    // with it (take) and are what is played; vox: a voice sample that ships with the page
+    talk: { offer: "Get people talking", what: "Dialogue, voiceovers and background sound, all made by H3", title: "Dialogue and voiceovers", steps: 8, go: "Let's watch", watch: true,
+      learn: ["How to choose who says each line", "How to have someone think out loud while their mouth stays closed", "How to keep a character's voice the same in every shot", "How to describe background sound, and when H3 might leave it out"],
+      end: ["This one's a demo, so there's nothing to do but watch. Each time you press Show me, the next thing happens on the page."],
+      film: { volume: "match", lanes: ["soundscape", "person", "place"], cards: [
+          { kind: "person", name: "zara", is: "a clown woman in a purple dress and hat", pron: "she", pic: "zaratrain", under: ["s1", "s1"] },
+          { kind: "person", name: "zarathoughts", pron: "she", narrator: true, under: ["s1", "s1"] },
+          { kind: "person", name: "nun", is: "an old nun", pron: "she", pic: "nun", vox: "nunvoice.mp3", voiceNote: "a very old, kind grandmother's creaking but warm voice", under: ["s1", "s2"] },
+          { kind: "place", name: "cabin", is: "a cozy cabin in a train", pic: "cabin", framing: "stage" },
+          { kind: "soundscape", name: "train", is: "The train wheels produce a steady metallic rhythm as the wooden walls creak softly. Wind blows outside and continues throughout the video." }],
+        shots: [
+          { len: 73, seed: 420929451, keystone: "film", take: "talk1", text: "An exterior shot of a vintage passenger steam train rolling along train tracks through the countryside at night.", join: { kind: "cut", seed: 101991296 } },
+          { len: 243, seed: 797144721, keystone: "film", take: "talk2", text: "Zara sits on the left in cabin at night, across from nun. The dark landscape behind them passes to the left. Zara smiles and says \"Where are you heading? I only ask because...\" and cuts herself off abruptly. Zarathoughts says \"Wow, I'm sure glad I didn't say that out loud.\" Zara's lips remain completely closed. The nun, still smiling at her, says \"Oh, just home to see my nieces and nephews.\"", join: { kind: "cut", seed: 339337206 } },
+          { len: 124, seed: 223907521, keystone: "film", take: "talk3", text: "A closeup of nun riding on the right seat of cabin at night. The dark landscape behind her passes to the left.  Nun says \"Holy hell this chick won't stop talking, Lord, please take this clown right now.\"", said: { "Holy hell this chick won't stop talking, Lord, please take this clown right now.": { vo: true } }, join: { kind: "cut", seed: 557302398 } }] },
+      begin: (P) => talkOf(P, TALK[0].v) },
     // watched, not made (the owner, 12-28): it does each step itself while they look on, at their pace (watching, below). The owner's own film, to the
     // letter but for the cards' names. snd: a sound that ships with the page; bar: what its bar is; under: the blocks it runs from and to
     sound: { offer: "Bring your own sound", what: "Dialogue, sound effects, ambience and music from your own files", title: "Your own audio", steps: 11, go: "Let's watch", watch: true,
@@ -202,8 +218,9 @@ window.H3Tutorial = (page) => {
         const r = await fetch(picURL(c.pic)); if (!r.ok) throw new Error(`its picture of ${c.name} isn't there`); pics[c.pic] = await page.upload(new File([await r.blob()], c.pic + ".jpg", { type: "image/jpeg" }));
       } else if (c.vid) {
         const r = await fetch(`/h3royale/page/tutorial_${c.vid}.mp4`); if (!r.ok) throw new Error(`its video ${c.name} isn't there`); pics[c.vid] = await page.upload(new File([await r.blob()], c.vid + ".mp4", { type: "video/mp4" }));
-      } else if (c.snd) {
-        const r = await fetch(`/h3royale/page/tutorial_${c.snd}`); if (!r.ok) throw new Error(`its sound ${c.name} isn't there`); pics[c.snd] = await page.upload(new File([await r.blob()], c.snd, { type: c.snd.endsWith(".mp3") ? "audio/mpeg" : "audio/wav" }));
+      }
+      for (const c of F.cards) for (const snd of [c.snd, c.vox].filter(Boolean)) {
+        const r = await fetch(`/h3royale/page/tutorial_${snd}`); if (!r.ok) throw new Error(`its sound ${c.name} isn't there`); pics[snd] = await page.upload(new File([await r.blob()], snd, { type: snd.endsWith(".mp3") ? "audio/mpeg" : "audio/wav" }));
       }
     } catch (e) { page.say("The tutorial's film couldn't be made ready: " + e.message, true); return null; }
     page.say("");
@@ -214,13 +231,13 @@ window.H3Tutorial = (page) => {
     page.given(() => {
       P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = F.shape || "16:9 (Widescreen)";   // the shape of its picture
       if (F.volume) P.settings.volume = F.volume;
-      if (F.lanes) P.tl = { lanes: F.lanes.map((k) => ({ id: k, home: k, name: { sound: "Sound files", person: "Characters", place: "Places" }[k] })) };   // which rows come first under the shots
-      P.cards = F.cards.map(({ pic, vid, snd, bar, under, lines, ...c }) => ({ id: id(c.name), is: "", keep: "", of: null, voice: null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid || snd ? { file: pics[vid || snd], t0: 0, t1: 0 } : {}),
+      if (F.lanes) P.tl = { lanes: F.lanes.map((k) => ({ id: k, home: k, name: { sound: "Sound files", person: "Characters", place: "Places", soundscape: "Soundscapes" }[k] })) };   // which rows come first under the shots
+      P.cards = F.cards.map(({ pic, vid, snd, vox, bar, under, lines, ...c }) => ({ id: id(c.name), is: "", keep: "", of: null, voice: vox ? pics[vox] : null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid || snd ? { file: pics[vid || snd], t0: 0, t1: 0 } : {}),
         ...(snd ? { hasAudio: true, start: { use: "copy" } } : {}), ...(lines ? { speech: { file: pics[snd], language: "English", lines: JSON.parse(JSON.stringify(lines)) } } : {}), ...c }));
       for (const c of P.cards) if (c.of) c.of = P.cards.find((x) => x.name === c.of).id;
       const who = (n) => P.cards.find((x) => x.name === n).id;
-      P.shots = F.shots.map(({ join, said, ...s }, k) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); if (named) { n.id = id("s" + k); n.join.id = id("j" + k); }
-        if (said) n.said = Object.fromEntries(Object.entries(said).map(([q, w]) => [q, { who: who(w) }])); return n; });
+      P.shots = F.shots.map(({ join, said, take, ...s }, k) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); if (named) { n.id = id("s" + k); n.join.id = id("j" + k); }
+        if (said) n.said = Object.fromEntries(Object.entries(said).map(([q, w]) => [q, typeof w === "string" ? { who: who(w) } : { ...w }])); return n; });
       const all = ["s0", "s" + (P.shots.length - 1)], ref = (r) => (r[0] === "j" ? "j:" + P.shots[+r[1]].join.id : "s:" + P.shots[+r[1]].id);
       P.uses = P.cards.map((c, k) => ({ id: id(c.name), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}),   // named in what the film is
         ...(F.cards[k].bar ? { ...F.cards[k].bar, who: (F.cards[k].bar.who || []).map(who), ...(c.kind === "sound" ? { music: false } : {}) } : {}) }));
@@ -589,7 +606,7 @@ window.H3Tutorial = (page) => {
   const panelSel = (v) => () => [...document.querySelectorAll("#insp select")].find((x) => [...x.options].some((o) => o.value === v)), panelBtn = (t) => () => [...document.querySelectorAll("#insp button")].find((x) => x.textContent === t);
   const row_ = (find) => () => { const n = find(); return n && (n.closest(".pr") || n); }, level = () => [...document.querySelectorAll("#insp .pr")].filter((x) => /^Level/.test(x.textContent.trim())).map((x) => x.querySelector("input[type=range]")).find(Boolean);
   const heard = () => { const n = $("#insp .spokenc"); return n && (n.closest(".part") || n); }, soundSec = () => $('#insp [data-sec="film:audio"]'), dlg = () => ($("#veil").classList.contains("open") ? $("#dlg") : null);
-  const at_ = (r, off) => () => { const n = blk(r)(); if (!n) return null; const q = n.getBoundingClientRect(), len = TUTS.sound.film.shots[+r[1]][r[0] === "j" ? "join" : "len"]; return { getBoundingClientRect: () => new DOMRect(q.left + off / (len.len || len) * q.width - 1, q.top, 2, q.height) }; };
+  const at_ = (r, off) => () => { const n = blk(r)(); if (!n) return null; const q = n.getBoundingClientRect(), len = TUTS[which()].film.shots[+r[1]][r[0] === "j" ? "join" : "len"]; return { getBoundingClientRect: () => new DOMRect(q.left + off / (len.len || len) * q.width - 1, q.top, 2, q.height) }; };
   const UPTO = "medium shot of Johnny on the left and zara on the right walking along the path amongst tombstones in graveyard. ", COVER = [124, 192, 209, 175];   // COVER: what Cover it comes to there, at 10 s and with cuts
   const EFFECTS = ["footsteps", "moan", "clap"], quiet_ = (...n) => Object.fromEntries(n.map((x) => [x, { db: 0 }]));
   // the film at one point: shots, "one", "cover" or all of the owner's; written, whether its prompts are there, or only the "first"; lines, whether they were found; on, the sounds on it: { name: what is different about its bar }
@@ -681,13 +698,66 @@ window.H3Tutorial = (page) => {
       rows: [["Moment by moment", "Turns quiet spots up and loud spots down, all the way through. Use it when your clips don't match each other."], ["Whole film", "Turns all of it up or down by the same amount. Clips stay as different as they were, so use it when they already sound right together."]],
       then: ["Both also bring the video to a common loudness for online video. Ours is on ", b("Moment by moment"), "."], press: "Next", run: null },
   ], ALL = Object.fromEntries(["dialogue", "ambience", "strings", ...EFFECTS].map((n) => [n, {}]));
-  const scene = (v) => give(TUTS[which()], (P) => sceneOf(P, v.on === "all" ? { ...v, on: ALL } : v), mark().pics, true);
-  const stepAt = () => SOUND.findIndex((w) => !(mark().read || []).includes(w.id));
-  const stands = () => { const P = page.P(); return JSON.stringify([P.cards.map((c) => [c.id, c.name, !!c.speech]), P.shots.map((s) => [s.id, s.len, s.text, s.join.kind, s.join.len, s.join.text]), P.uses.map((u) => [u.id, u.a, u.b, u.use, u.off, u.run, u.db])]); };
+  // the other one that is watched: the film with the first shots of it, bed, whether its soundscape is on, vo, whether the nun's line is a voiceover; taken, his takes, until it is theirs to render
+  function talkOf(P, { shots = 3, bed = true, vo = true, taken = true }) {
+    const F = TUTS.talk.film.shots, at = (r) => P.shots.findIndex((s) => "s:" + s.id === r);
+    P.uses = P.uses.filter((u) => at(u.a) < shots && (bed || u.card !== "t_train")); for (const u of P.uses) if (at(u.b) >= shots) u.b = "s:" + P.shots[shots - 1].id;
+    if (!vo) delete P.shots[2].said;
+    P.shots.length = shots; P.takes = {}; P.picks = {};
+    if (taken) P.shots.forEach((s, k) => { const r = "s:" + s.id; P.picks[r] = "t_k" + k; P.takes[r] = [{ id: "t_k" + k, file: `tutorial_${F[k].take}.mp4`, given: true, sig: "", at: 0, snap: { v: 2, seed: s.seed, frames: s.len, len: s.len, on: s.len, skip: 0, text: s.text, keystone: s.keystone, own: null, pins: [] } }]; });
+    P.zoom = Math.max(10, Math.min(44, (innerWidth - 300) / 19));
+  }
+  const spokenRow = () => $("#insp .said .sl1"), voiceover = () => [...document.querySelectorAll("#insp .said button")].find((x) => x.textContent === "Voiceover");
+  const TALK = [
+    { id: "bed", n: 1, v: { shots: 1, bed: false }, in: ["bin", "tl"], look: cardOf_("train"),
+      say: ["H3 makes the sound for every shot it renders. To say what should be going on in the background, make a ", b("Soundscape"), " card."],
+      then: ["This one is for a train at night. Press ", b("Show me"), " to put it on the shot."],
+      run: () => drop("train", "s0", 36) },
+    { id: "scape", n: 1, v: { shots: 1 }, pick: ["card", "t_train"], in: ["insp", "tl"], look: () => { const n = $("#insp textarea[data-k=is]"); return n && (n.closest(".fld") || n); },
+      say: ["Describe what you'd hear, in full sentences."],
+      rows: [["Music", "Has its own card and works the same way. Say what's playing, how fast it is, and how it changes."]],
+      then: ["Here's what H3 made from this one."], press: "Play it", run: () => hear(0, 71) },
+    { id: "says", n: 2, v: { shots: 2 }, pick: ["shot", "s:t_s1"], in: ["insp", "tl"], look: () => around($("#insp .fld.words"), ...document.querySelectorAll("#insp .said .sl1")), by: () => $("#insp .fld.words"),
+      say: ["Now they talk. Write who's speaking, then \"says\", then their line in quotes. Every line is listed under the prompt with who says it."],
+      rows: [["Wrong person", "Pick the right one from the list."], ["Not spoken", "For words nobody says out loud, like the writing on a sign."]],
+      then: ["Zara says the first line. The second one is what she's thinking, so it's set up differently."],
+      run: () => press(cardOf_("zarathoughts")) },
+    { id: "thinks", n: 3, v: { shots: 2 }, pick: ["card", "t_zarathoughts"], in: ["insp", "bin"], look: row_(panelSel("voice")),
+      say: ["When someone talks and thinks in the same shot, make a second character for their thoughts, and set it to ", b("a narrator: heard, not seen"), ". If you give both lines to the same character, their mouth can keep moving through the thought."],
+      rows: [["In the prompt", "Right after the thought, say their mouth is closed. Ours says \u201cZara's lips remain completely closed.\u201d"]],
+      then: ["Let's hear it, starting from the train."], press: "Play it", run: () => hear(18, 313) },
+    { id: "gone", n: 4, v: { shots: 2 }, in: ["tl"], look: useBar("train"),
+      say: ["The train went silent as soon as they started talking, and its soundscape is on both shots. H3 often drops the background when people talk."],
+      rows: [["It isn't you", "Sometimes you can do everything right and H3 still won't do it. It helps to know that early."], ["What to do", ["Put a recording of a train under the scene yourself. ", b("Your own audio"), " in Tutorials shows you how."]]],
+      then: ["Next, the nun has a thought of her own."],
+      run: async () => { scene({ vo: false }); await pause(700); await press(blk("s2")); await press(voiceover); } },
+    { id: "over", n: 5, v: {}, pick: ["shot", "s:t_s2"], in: ["insp", "tl"], look: spokenRow,
+      say: ["She never talks out loud in this shot, so she doesn't need a second character. We pressed ", b("Voiceover"), " on her line, so you hear it while her mouth stays closed."],
+      then: ["Now for how she sounds."], run: () => press(cardOf_("nun")) },
+    { id: "voice", n: 6, v: {}, pick: ["card", "t_nun"], in: ["insp", "bin"], look: () => $('#insp [data-sec="card:voice"]'),
+      say: ["H3 makes up a voice for anyone who talks, and it can be a new one in every shot, even if you describe it. Give a character a voice sample and they'll sound like the same person all the way through."],
+      rows: [["Voice sample", "4 to 6 seconds of them talking, starting and ending on a pause. Press Trim to pick that part of a longer one."], ["Their voice", "Describe it as well: \u201ca hoarse voice with a Scottish accent\u201d."]],
+      then: ["We made hers in ElevenLabs. Here she is out loud, and then in her head."], press: "Play it", run: () => hear(229, 437) },
+    { id: "volume", n: 7, v: {}, pick: ["shot", "s:t_s2"], in: ["insp", "tl"], look: () => { const n = $("#insp .mute"); return n && n.closest(".pr"); },
+      say: ["If a shot comes out too loud or too quiet, change its ", b("Volume"), " here, or press ", b("Mute"), " to silence it. The shot doesn't have to render again."],
+      press: "Next", run: null },
+  ];
+  // each one that is watched: its steps, the film at one of them, the film it ends on, and what is said once it is theirs to render
+  const WATCHED = {
+    sound: { steps: SOUND, film: (P, v) => sceneOf(P, v.on === "all" ? { ...v, on: ALL } : v), last: { written: true, lines: true, loud: true, on: "all" }, n: 11,
+      says: { busy: "Your film is rendering. It's four shots and a bridge, so give it a few minutes.", end: (n) => `That's ${n} seconds, and every sound in it came from a file. Press play to watch it.`,
+        seen: ["Got a script? Have a voice made for all of it as one recording, then cover it with shots like we did here."] } },
+    talk: { steps: TALK, film: talkOf, last: { taken: false }, n: 8,
+      says: { busy: "Your film is rendering. It's three shots, so give it a few minutes.", end: (n) => `That's ${n} seconds, and H3 made every sound in it. Press play to watch it.`,
+        seen: ["To have the train under the talking too, do ", b("Your own audio"), " next. It's in Tutorials."] } },
+  }, W = () => WATCHED[which()];
+  const scene = (v) => give(TUTS[which()], (P) => W().film(P, v), mark().pics, true);
+  const stepAt = () => W().steps.findIndex((w) => !(mark().read || []).includes(w.id));
+  const stands = () => { const P = page.P(); return JSON.stringify([P.cards.map((c) => [c.id, c.name, !!c.speech]), P.shots.map((s) => [s.id, s.len, s.text, s.said, s.join.kind, s.join.len, s.join.text]), P.uses.map((u) => [u.id, u.a, u.b, u.use, u.off, u.run, u.db])]); };
   let acting = false, stood = "", unhushed = false;   // unhushed: it was unmuted to be heard, and goes back to how they have it
   async function stand(k) {   // the film as it is at that step, and what is open there
-    const w = SOUND[k]; if (dlg()) page.closeDialog();
-    scene(w ? w.v : { written: true, lines: true, loud: true, on: "all" });
+    const w = W().steps[k]; if (dlg()) page.closeDialog();
+    scene(w ? w.v : W().last);
     if (w && w.pick) page.select(w.pick[0], w.pick[0] === "use" ? "t_" + w.pick[1] : w.pick[1]);
     const sc = $("#tlscroll"); if (sc) sc.scrollLeft = 0;
     stood = stands();
@@ -695,7 +765,7 @@ window.H3Tutorial = (page) => {
   }
   async function advance(k, by) {   // by: 1, what comes next, in front of them; -1, back a step
     if (acting) return; acting = true;
-    const w = SOUND[k], q = $("#tutfx .gotit").getBoundingClientRect(); stop();
+    const w = W().steps[k], q = $("#tutfx .gotit").getBoundingClientRect(); stop();
     try {
       if (by > 0 && w.run) {
         if (stands() !== stood) await stand(k);   // they changed something meanwhile
@@ -706,16 +776,15 @@ window.H3Tutorial = (page) => {
         page.player.pause(); if (running === r) stop();
       }
       if (!on() || !TUTS[which()].watch) return;
-      const read = mark().read || []; keep({ read: by > 0 ? [...read, w.id] : read.filter((x) => x !== SOUND[k - 1].id) });
+      const read = mark().read || []; keep({ read: by > 0 ? [...read, w.id] : read.filter((x) => x !== W().steps[k - 1].id) });
       await stand(k + by); page.save();
     } finally { acting = false; }
   }
   function watching(P, read) {
     if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
-    const k = stepAt(), w = SOUND[k];
+    const k = stepAt(), w = W().steps[k];
     if (w) return { ...w, watch: k };
-    const s = finish(P, 11, [b("Render")], { busy: "Your film is rendering. It's four shots and a bridge, so give it a few minutes.", end: (n) => `That's ${n} seconds, and every sound in it came from a file. Press play to watch it.`,
-      seen: ["Got a script? Have a voice made for all of it as one recording, then cover it with shots like we did here."] });
+    const s = finish(P, W().n, [b("Render")], W().says);
     if (s.id === "renderfalse") Object.assign(s, { show: null, done: true, say: ["That's everything. Press ", b("Render"), " to make this scene yourself, or ", b("Done"), " to finish the tutorial here."] });
     return s;
   }
@@ -817,7 +886,7 @@ window.H3Tutorial = (page) => {
     strip = el("div", { id: "tut" }); fx = el("div", { id: "tutfx" }); drawn = "";
     $("#top").after(strip); document.body.append(fx); $("#app").classList.add("tut");
     page.applyLay(); page.draw();
-    if (TUTS[which()].watch && SOUND[stepAt()]) stand(stepAt());
+    if (TUTS[which()].watch && W().steps[stepAt()]) stand(stepAt());
   }
   function restore() {
     Object.assign(lay, lay.before); delete lay.before;

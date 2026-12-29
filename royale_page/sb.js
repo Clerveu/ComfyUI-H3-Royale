@@ -1362,7 +1362,7 @@
     if (job && job.busy.has(ref)) return "busy";
     if (!takesOf(ref).length) return "new";
     const t = picked(ref);
-    return t && sigs.has(ref) && t.sig === sigs.get(ref) ? "ok" : "need";
+    return t && (t.given || (sigs.has(ref) && t.sig === sigs.get(ref))) ? "ok" : "need";   // given: one that comes with a tutorial
   }
   const STATE = { ok: ["rendered", "ok"], need: ["needs rendering", "need"], new: ["not rendered yet", "need"], busy: ["rendering", "busy"] };
   const filmSig = () => hash(plan.refs.map((r) => sigs.get(r)));
@@ -5616,7 +5616,7 @@ void main() {
   a = clamp(a, 0.0, 1.0) * ga; b = clamp(b, 0.0, 1.0) * gb;
   gl_FragColor = vec4(mix(a, b, w), 1.0);
 }`;
-  const takeURL = (f) => `/h3royale/sb/take/${P.id}/${f}`, revURL = (f) => `/h3royale/sb/rev/${P.id}/${f}`;
+  const takeURL = (f) => (f.startsWith("tutorial_") ? `/h3royale/page/${f}` : `/h3royale/sb/take/${P.id}/${f}`), revURL = (f) => `/h3royale/sb/rev/${P.id}/${f}`;
   const looksOn = (ref) => onAtRef(ref).filter((c) => c.kind === "look" && (colourWords(c) || lutOn(c))).map(tintOf);
   // a block as the player plays it: where it starts in the film as shown, how long, which clip and which of its frames
   const pxOf = (url) => url.replace("/h3royale/sb/take/", "/h3royale/sb/proxy/").replace(/^\/h3royale\/sb\/rev\/(.*)$/, "/h3royale/sb/proxy/$1?rev=1");
