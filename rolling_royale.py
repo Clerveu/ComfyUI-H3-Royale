@@ -1008,7 +1008,7 @@ SPEED, BEND = 0.0845, 0.032
 SIDE = {"dec": (0.3, 3.55), "ease": (0.1, 1.5), "fin": (0.9, 0.05)}   # seconds, + seconds per unit of picture (_size_units)
 # the film put together as it is shown (rolling_timeline.post_film): seconds, + seconds per unit of picture for each of
 # post_work's: the frames shown, each colour adjustment on them, each LUT
-POST = (0.5, 0.4, 0.5, 8.0)
+POST = (0.6, 1.0, 0.45, 6.5)
 READ = (4.0, 0.5)     # a piece's words and references read: seconds, + seconds per thousand tokens of them
 # before a stage's first step, the same way: the take's first loads the model; an upscale runs the upscaler, and has the
 # model to bring back when it isn't following another upscale
