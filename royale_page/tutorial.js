@@ -253,6 +253,7 @@ window.H3Tutorial = (page) => {
   // on the timeline. The bar at the top is only there from Render on (bar), when there is nothing to do but wait; until then its room is the page's
   //   act: to press, type in or drag, and the only thing that ever flashes; also: another that does as well; goal: where to; by: what the line is beside, where that isn't act
   //   look: something to read about, with nothing to do to it: it keeps still, and Got it is under the line; rows: under the line; then: what to do, said last
+  //   wide: a wider note, for one with more to explain
   //   dim: the rest of the page is dark. Never after a step that did something to the page: what they did has to be seen to happen (the owner, 12-27)
   //   in: the panels it needs; eg: a prompt to copy, on a line of its own; copy: with a button that copies it (the owner, 12-27: wherever a prompt goes in, but where typing one is what is taught), and only its first lines, as it is read in the box it goes into;
   //   seen: kept as read as soon as it is shown; fill: what the tutorial puts in a window as it opens; letGo: the cursor is out of the box, so Ctrl+Z is the page's; live: what is said while something runs; offer: the picture they can save; next: a line that is read, or words typed
@@ -722,17 +723,21 @@ window.H3Tutorial = (page) => {
       rows: [["Wrong person", "Pick the right one from the list."], ["Not spoken", "For words nobody says out loud, like the writing on a sign."]],
       then: ["Zara says the first line. The second one is what she's thinking, so it's set up differently."],
       run: () => press(cardOf_("zarathoughts")) },
-    { id: "thinks", n: 3, v: { shots: 2 }, pick: ["card", "t_zarathoughts"], in: ["insp", "bin"], look: row_(panelSel("voice")),
-      say: ["When someone talks and thinks in the same shot, make a second character for their thoughts, and set it to ", b("a narrator: heard, not seen"), ". If you give both lines to the same character, their mouth can keep moving through the thought."],
-      rows: [["In the prompt", "Right after the thought, say their mouth is closed. Ours says \u201cZara's lips remain completely closed.\u201d"]],
+    { id: "thinks", n: 3, wide: true, v: { shots: 2 }, pick: ["card", "t_zarathoughts"], in: ["insp", "bin"], look: row_(panelSel("voice")),
+      say: ["Zara talks and thinks in the same shot, so her thoughts get a character of their own, set to ", b("a narrator: heard, not seen"), "."],
+      rows: [["Why", "H3 has a hard time keeping track of who's talking, and there are already two people talking here. If both of these lines were Zara's, she'd have to say one, then stop and keep her mouth shut while we still hear her. That's hard to spell out in a prompt and hard for H3 to follow, so her mouth often keeps moving."],
+        ["What this does", "To H3, her thoughts are now a different person who's never on screen. Zara has one line to say, and then she's done."],
+        ["In the prompt", "Right after the thought, say her mouth is closed. Ours says \u201cZara's lips remain completely closed.\u201d"]],
       then: ["Let's hear it, starting from the train."], press: "Play it", run: () => hear(18, 313) },
     { id: "gone", n: 4, v: { shots: 2 }, in: ["tl"], look: useBar("train"),
       say: ["The train went silent as soon as they started talking, and its soundscape is on both shots. H3 often drops the background when people talk."],
       rows: [["It isn't you", "Sometimes you can do everything right and H3 still won't do it. It helps to know that early."], ["What to do", ["Put a recording of a train under the scene yourself. ", b("Your own audio"), " in Tutorials shows you how."]]],
       then: ["Next, the nun has a thought of her own."],
       run: async () => { scene({ vo: false }); await pause(700); await press(blk("s2")); await press(voiceover); } },
-    { id: "over", n: 5, v: {}, pick: ["shot", "s:t_s2"], in: ["insp", "tl"], look: spokenRow,
-      say: ["She never talks out loud in this shot, so she doesn't need a second character. We pressed ", b("Voiceover"), " on her line, so you hear it while her mouth stays closed."],
+    { id: "over", n: 5, wide: true, v: {}, pick: ["shot", "s:t_s2"], in: ["insp", "tl"], look: spokenRow,
+      say: ["The nun doesn't need a second character. We pressed ", b("Voiceover"), " on her line, and her own card does the rest."],
+      rows: [["Why", "Hers is the only voice in this shot, and she never talks out loud. Her mouth is closed from start to finish, so there's nothing for H3 to mix up. The page tells it to keep her lips closed for you."],
+        ["Which one to use", ["If they only think in the shot, press ", b("Voiceover"), ". If they talk in it too, give their thoughts to a second character."]]],
       then: ["Now for how she sounds."], run: () => press(cardOf_("nun")) },
     { id: "voice", n: 6, v: {}, pick: ["card", "t_nun"], in: ["insp", "bin"], look: () => $('#insp [data-sec="card:voice"]'),
       say: ["H3 makes up a voice for anyone who talks, and it can be a new one in every shot, even if you describe it. Give a character a voice sample and they'll sound like the same person all the way through."],
@@ -924,7 +929,7 @@ window.H3Tutorial = (page) => {
       s.done ? el("button", { class: "go", text: "Done", onclick: ending }) : null, el("span", { class: "grow" }),
       el("span", { class: "dots" }, ...Array.from({ length: TUTS[which()].steps }, (_, k) => el("i", { class: k + 1 < s.n ? "past" : k + 1 === s.n ? "now" : "" })))].filter(Boolean);
     const out_ = must() ? null : el("button", { class: "x", text: "✕", title: TUTS[which()].launch ? "Close" : "Stop for now. It stays in Tutorials, where you left it", onclick: stopNow });
-    if (s.note) fx.append(el("div", { class: "note" }, out_, ...said, s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), el("span", {}, ...words([v].flat()))))) : null, s.then ? el("div", { class: "say then" }, ...words(s.then)) : null, el("div", { class: "press" }, ...press)));
+    if (s.note) fx.append(el("div", { class: s.wide ? "note wide" : "note" }, out_, ...said, s.rows ? el("div", { class: "rows" }, ...s.rows.map(([k, v]) => el("div", {}, el("b", { text: k }), el("span", {}, ...words([v].flat()))))) : null, s.then ? el("div", { class: "say then" }, ...words(s.then)) : null, el("div", { class: "press" }, ...press)));
     if (s.bar) strip.append(el("div", {}, ...said.filter(Boolean)), ...press, out_);
     if ($("#app").classList.toggle("tutbar", !!s.bar) !== barred) { barred = !!s.bar; page.applyLay(); page.draw(); }
   }
