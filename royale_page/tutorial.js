@@ -89,13 +89,13 @@ window.H3Tutorial = (page) => {
     sound: { offer: "Bring your own sound", what: "Dialogue, sound effects, ambience and music from your own files", title: "Your own audio", steps: 11, go: "Let's watch", watch: true,
       learn: ["How to have your characters speak a recording", "How to get enough shots to cover it, with no line cut in half", "The different ways a sound file can be used, and which one to pick", "How to add sound effects, ambience and music", "How to balance how loud everything is"],
       end: ["This one's a demo, so there's nothing to do but watch. Each time you press Show me, the next thing happens on the page."],
-      film: { keystone: true, volume: "match", lanes: ["sound", "person", "place"], cards: [
+      film: { keystone: true, volume: "level", lanes: ["sound", "person", "place"], cards: [
           { kind: "sound", name: "dialogue", snd: "dialogue.mp3", dur: 29.732854, under: ["s0", "s3"], bar: { use: "copy", off: 0 }, lines: [[[0.17,1.48," Well,"],[1.48,1.54," you"],[1.54,1.78," used"],[1.78,1.84," to"],[1.84,2.1," really"],[2.1,2.28," be"],[2.28,2.68," scared"],[2.68,3.18," here."]],[[4.33,5.06," Johnny."]],[[5.7,6.08," You're"],[6.08,6.28," still"],[6.28,7.25," afraid."]],[[7.66,7.94," Stop"],[7.94,8.14," it"],[8.14,8.42," now."]],[[8.42,8.48," I"],[8.48,8.68," mean"],[8.68,9.07," it."]],[[13.46,13.66," They're"],[13.69,14.02," coming"],[14.02,14.36," to"],[14.36,14.68," get"],[14.68,15.16," you,"],[15.16,16.03," Barbara."]],[[16.9,17.3," Stop"],[17.3,17.79," it."]],[[18.19,18.4," You're"],[18.4,19.16," ignorant."]],[[19.39,19.58," They're"],[19.58,19.94," coming"],[19.94,20.32," for"],[20.32,20.66," you,"],[20.66,21.36," Barbara."]],[[22.36,22.54," Stop"],[22.54,23," it."]],[[23,23.24," You're"],[23.24,23.52," acting"],[23.52,23.76," like"],[23.76,23.88," a"],[23.88,24.64," child."]],[[24.7,25.04," Look,"],[25.04,25.22," they're"],[25.22,25.48," coming"],[25.48,25.74," for"],[25.74,26.16," you."]],[[27.22,27.78," Look,"],[27.78,27.96," there"],[27.96,28.22," comes"],[28.22,28.4," one"],[28.4,28.48," of"],[28.48,28.62," them"],[28.62,29.2," now."]]] },
           { kind: "sound", name: "ambience", snd: "ambience.wav", dur: 8, under: ["s0", "s3"], bar: { use: "amb", off: 0, db: -12 } },
           { kind: "sound", name: "strings", snd: "strings.wav", dur: 10, under: ["j2", "s3"], bar: { use: "under", off: 101, db: 0 } },
           { kind: "sound", name: "footsteps", snd: "footsteps.wav", dur: 5, under: ["j2", "s3"], bar: { use: "copy", off: 165, db: 10 } },
           { kind: "sound", name: "moan", snd: "moan.wav", dur: 2, t1: 1.69, under: ["s3", "s3"], bar: { use: "copy", off: 69 } },
-          { kind: "sound", name: "clap", snd: "clap.mp3", dur: 4.736875, under: ["s3", "s3"], bar: { use: "copy", off: 118, db: 5 } },
+          { kind: "sound", name: "clap", snd: "clap.mp3", dur: 18.096, under: ["s3", "s3"], bar: { use: "copy", off: 130, in: 349, db: 5 } },
           { kind: "person", name: "johnny", is: "a clean shaven man with short hair, glasses, a suit, and black leather driving gloves", pron: "he", pic: "johnny" },
           { kind: "person", name: "zombie", is: "a male zombie in a suit", pron: "he", pic: "zombie", under: ["j2", "s3"] },
           { kind: "person", name: "zara", is: "a clown woman in a tan double breasted raincoat", pron: "she", pic: "zaranight" },
@@ -637,22 +637,26 @@ window.H3Tutorial = (page) => {
       run: async () => { await drop("ambience", "s0", 0); scene({ written: true, lines: true, on: { dialogue: {}, ambience: plain("copy") } }); await pause(500); await press(useBar("ambience")); } },
     { id: "used", n: 6, v: { written: true, lines: true, on: { dialogue: {}, ambience: plain("copy") } }, pick: ["use", "ambience"], in: ["insp", "tl"], look: row_(panelSel("amb")),
       say: [b("Used as"), " is where you choose what a sound file does:"],
-      rows: [["Direct copy", "It's the only sound, and the picture is made to match. For dialogue and sound effects."], ["Overlay", "It plays once, over the finished shots. For music."], ["Ambience", "It loops under the finished shots. For rain, wind or a busy street."], ["Reference", "H3 makes a sound of its own that's like it. We'll cover that in another tutorial."]],
+      rows: [["Direct copy", "It's the only sound, and the picture is made to match. For dialogue and sound effects."], ["Overlay", "It plays once, over the finished shots. For music."], ["Ambience", "The page loops it for you, under the finished shots. For rain, wind or a busy street."], ["Reference", "H3 makes a sound of its own that's like it. We'll cover that in another tutorial."]],
       run: async () => { await choose(panelSel("amb"), "amb"); await slide(level, -12); await pause(400); } },
     { id: "amb", n: 6, v: { written: true, lines: true, on: { dialogue: {}, ambience: {} } }, pick: ["use", "ambience"], in: ["tl"], look: useBar("ambience"),
-      say: ["That's an 8 second recording, looped to the end of the film with no seam. Drag either end of the bar to say where it starts and stops."],
-      then: ["Now some music, for when the zombie shows up."],
+      say: ["You don't have to make a loop yourself. Use a recording of any length, and the page repeats it with no seam until the bar is full. This one is only 8 seconds long, and it now runs under all 37 seconds of the film."],
+      then: ["Drag either end of the bar to say where it starts and stops. Now some music, for when the zombie shows up."],
       run: async () => { await drop("strings", "j2", 101); scene({ written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: plain("copy") } }); await pause(500); await press(useBar("strings")); await choose(panelSel("amb"), "under"); await pause(300); } },
     { id: "over", n: 7, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {} } }, pick: ["use", "strings"], in: ["tl"], look: useBar("strings"),
       say: ["An ", b("Overlay"), " starts where you drop it and plays once. People can talk right over it. H3 never hears an overlay or ambience, so you can change them after you render, and nothing has to render again."],
-      press: "Play it", run: () => hear(596, 712) },
+      press: "Play it", run: () => hear(746, 866) },   // they are all but silent for their first 5 s
     { id: "effects", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {} } }, in: ["bin", "tl"], look: blk("s3"),
       say: ["The last shot has a zombie walking through leaves, a moan and some polite clapping. We want to see those happen as we hear them, so they're going in as ", b("Direct copies"), "."],
-      run: async () => { const on = { dialogue: {}, ambience: {}, strings: {} }; for (const [n, r, off] of [["footsteps", "j2", 165], ["moan", "s3", 69], ["clap", "s3", 118]]) { await drop(n, r, off); on[n] = { db: 0 }; scene({ written: true, lines: true, on: { ...on } }); await pause(350); } } },
+      run: async () => { const on = { dialogue: {}, ambience: {}, strings: {} }; for (const [n, r, off] of [["footsteps", "j2", 165], ["moan", "s3", 69], ["clap", "s3", 130]]) { await drop(n, r, off); on[n] = { db: 0 }; scene({ written: true, lines: true, on: { ...on } }); await pause(350); } } },
     { id: "match", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, ...quiet_(...EFFECTS) } }, pick: ["shot", "s:t_s3"], in: ["insp", "tl"], look: () => $("#insp .fld.words"),
-      say: ["Drop each one where you want it to happen, and write it in the prompt too. Sounds can overlap, and they can run on from one shot into the next, like the footsteps do."],
-      rows: [["footsteps", "\u201cstepping through some leaves\u201d"], ["moan", "\u201cmakes a gutteral screech\u201d"], ["clap", "\u201cclapping politely\u201d"]],
-      then: ["The footsteps are too quiet, though."],
+      say: ["Where you drop a sound is when it plays, whatever the prompt says. The prompt is for who or what is making it, so H3 can show that on screen:"],
+      rows: [["footsteps", "The zombie, \u201cstepping through some leaves\u201d"], ["moan", "The zombie, who \u201cmakes a gutteral screech\u201d"], ["clap", "Johnny, \u201cclapping politely\u201d"]],
+      then: ["Sounds can overlap, and they can run on from one shot into the next, like the footsteps do."], press: "Next", run: null },
+    { id: "gap", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, ...quiet_(...EFFECTS) } }, in: ["tl"],
+      look: () => { const a = useBar("moan")(), z = useBar("clap")(); if (!a || !z) return null; const q = a.getBoundingClientRect(), r = z.getBoundingClientRect(); return { matches: () => false, closest: (s) => a.closest(s), getBoundingClientRect: () => new DOMRect(q.right, q.top, r.left - q.right, r.bottom - q.top) }; },
+      say: ["We left a tiny gap here on purpose. As soon as no Direct copy is playing, H3 goes back to making its own sound, so whatever you hear between the moan and the clap is H3's."],
+      then: ["If you only want ambience and the odd sound effect, with nothing from H3, put a sound file of pure silence under the whole shot as a Direct copy. Next, the footsteps are too quiet."],
       run: async () => { await press(useBar("footsteps")); await slide(level, 10); await pause(300); } },
     { id: "level", n: 9, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, footsteps: {}, ...quiet_("moan", "clap") } }, pick: ["use", "footsteps"], in: ["insp", "tl"], look: row_(() => level()),
       say: [b("Level"), " sets how loud a sound is. What 0 means depends on how it's used:"],
@@ -663,22 +667,23 @@ window.H3Tutorial = (page) => {
       say: ["If something lands in the wrong spot, fix it right on the timeline."], press: "Show me",
       run: async () => {
         const v = (bar, copy) => scene({ written: true, lines: true, on: { ...ALL, clap: bar }, copy }), px = page.P().zoom / 24;
-        await shift("clap", -48 * px); v({ off: 70 }); await pause(700);
-        await stretch(() => $(".h.r", useBar("clap")()), useBar("clap"), -50 * px); v({ off: 70, run: 55 }); await pause(700);
-        await shift("clap", 56 * px, "Alt"); v({ off: 70, run: 55 }, { of: "clap", bar: { off: 126 } }); await pause(1000); } },
+        await shift("clap", -48 * px); v({ off: 82 }); await pause(700);
+        await stretch(() => $(".h.r", useBar("clap")()), useBar("clap"), -30 * px); v({ off: 82, run: 55 }); await pause(700);
+        await shift("clap", 60 * px, "Alt"); v({ off: 82, run: 55 }, { of: "clap", bar: { off: 142 } }); await pause(1000); } },
     { id: "moved", n: 9, v: { written: true, lines: true, on: "all" }, pick: ["use", "clap"], in: ["tl"], look: useBar("clap"),
       say: ["We moved it, shortened it, made a copy, and put it all back."],
       rows: [["Drag the bar", "Moves it."], ["Drag an end", "Shortens it."], ["Alt and drag", "Makes a copy."], ["Choose its part", "On its card. Picks which stretch of the file is used."]],
       then: ["One last thing, for the film as a whole."],
-      run: async () => { await press(() => $("#toFilm")); const s = await until(soundSec); await seen(s); if (!s.open) await press(() => $("summary", soundSec())); await choose(panelSel("match"), "match"); } },
+      run: async () => { await press(() => $("#toFilm")); const s = await until(soundSec); await seen(s); if (!s.open) await press(() => $("summary", soundSec())); await choose(panelSel("level"), "level"); } },
     { id: "film", n: 10, v: { written: true, lines: true, loud: true, on: "all" }, in: ["insp"], enter: async () => { const s = await until(soundSec); if (s && !s.open) s.open = true; }, look: soundSec,
-      say: [b("Loudness normalization"), " brings your saved video to a common loudness for online video. Nothing renders again when you change it."],
-      rows: [["Whole film", "One change for all of it, so quiet parts stay quieter than loud ones."], ["Moment by moment", "Quiet parts come up and loud parts come down."]], press: "Next", run: null },
+      say: ["You can't tell H3 how loud to make things, so the speech and sound effects it makes can jump in volume from clip to clip. ", b("Loudness normalization"), " deals with that in the saved video, and nothing has to render again when you change it."],
+      rows: [["Moment by moment", "Turns quiet spots up and loud spots down, all the way through. Use it when your clips don't match each other."], ["Whole film", "Turns all of it up or down by the same amount. Clips stay as different as they were, so use it when they already sound right together."]],
+      then: ["Both also bring the video to a common loudness for online video. Ours is on ", b("Moment by moment"), "."], press: "Next", run: null },
   ], ALL = Object.fromEntries(["dialogue", "ambience", "strings", ...EFFECTS].map((n) => [n, {}]));
   const scene = (v) => give(TUTS[which()], (P) => sceneOf(P, v.on === "all" ? { ...v, on: ALL } : v), mark().pics, true);
   const stepAt = () => SOUND.findIndex((w) => !(mark().read || []).includes(w.id));
   const stands = () => { const P = page.P(); return JSON.stringify([P.cards.map((c) => [c.id, c.name, !!c.speech]), P.shots.map((s) => [s.id, s.len, s.text, s.join.kind, s.join.len, s.join.text]), P.uses.map((u) => [u.id, u.a, u.b, u.use, u.off, u.run, u.db])]); };
-  let acting = false, stood = "";
+  let acting = false, stood = "", unhushed = false;   // unhushed: it was unmuted to be heard, and goes back to how they have it
   async function stand(k) {   // the film as it is at that step, and what is open there
     const w = SOUND[k]; if (dlg()) page.closeDialog();
     scene(w ? w.v : { written: true, lines: true, loud: true, on: "all" });
@@ -710,7 +715,7 @@ window.H3Tutorial = (page) => {
     if (w) return { ...w, watch: k };
     const s = finish(P, 11, [b("Render")], { busy: "Your film is rendering. It's four shots and a bridge, so give it a few minutes.", end: (n) => `That's ${n} seconds, and every sound in it came from a file. Press play to watch it.`,
       seen: ["Got a script? Have a voice made for all of it as one recording, then cover it with shots like we did here."] });
-    if (s.id === "renderfalse") Object.assign(s, { show: null, done: true, say: ["That's the whole scene. Press ", b("Render"), " to see it, or ", b("Done"), " if you came to watch."] });
+    if (s.id === "renderfalse") Object.assign(s, { show: null, done: true, say: ["That's everything. Press ", b("Render"), " to make this scene yourself, or ", b("Done"), " to finish the tutorial here."] });
     return s;
   }
   // what the hand does there, for real: over the page like Show me, and then on the control itself
@@ -746,7 +751,7 @@ window.H3Tutorial = (page) => {
     await go({ x: running.x + px, y: running.y }, 1100, g); await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160); g.remove();
   }
   async function hear(a, z) {
-    const p = page.player, r = running; r.hand.style.display = "none"; p.seek(a); p.play();
+    const p = page.player, r = running; r.hand.style.display = "none"; p.mute(false); unhushed = true; p.seek(a); p.play();
     try { for (;;) { await wait(50); live(r); const f = p.frameNow(); if (f >= z || f < a) break; } } finally { p.pause(); r.hand.style.display = ""; }
   }
   for (const t of ["keydown", "keyup"]) window.addEventListener(t, (e) => { if (!acting) return; if (t === "keydown") stop(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
@@ -811,7 +816,7 @@ window.H3Tutorial = (page) => {
     page.applyTools(); page.applyLay(); page.keepLay(); page.draw();
     if (!lay.tools && !browsing()) page.askTools();   // someone new, after what is shown first
   }
-  function close() { stop(); for (const h of document.querySelectorAll("#tuthello, #tutend")) h.remove(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut", "tutbar"); barred = false; }
+  function close() { stop(); if (unhushed) { unhushed = false; page.player.mute(null); } for (const h of document.querySelectorAll("#tuthello, #tutend")) h.remove(); strip.remove(); fx.remove(); strip = fx = null; $("#app").classList.remove("tut", "tutbar"); barred = false; }
   // what it is for, in a window before the first line (the owner's words)
   function hello() {
     const T = TUTS[which()], go_ = el("button", { class: "go", text: T.go || "Let's make one", onclick: () => keep({ read: [...(mark().read || []), "hello"] }) });

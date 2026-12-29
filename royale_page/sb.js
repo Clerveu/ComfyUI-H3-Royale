@@ -5904,6 +5904,7 @@ void main() {
       },
       toggle() { if (!box || !box.isConnected) return false; playing ? pause() : play(); return true; },
       level: setLevel,
+      mute(v) { muted = v == null ? !!(pref.start_muted || pref.muted) : v; if (!muted && !(+pref.volume > 0)) pref.volume = 0.5; setLevel(); },   // for now, not kept; null: as the person has it
       // a picture with a look's colours on it, drawn into a canvas of its own as the viewer would: src fills it. -> false while its LUT is still on its way
       look(out, src, t) {
         const x = out.getContext("2d"), W = out.width, H = out.height;
