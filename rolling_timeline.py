@@ -102,6 +102,8 @@ def parse_timeline(timeline, prompt, beat, shot_frames, bridge_frames):
                     # [{"audio": N, "from": "take" | "shot", "origin": the piece it started on, "at": from which frame of it,
                     # "db"}]: the media loader's sounds that are this piece's sound (see "copy" in the run)
                     "copy": [p["copy"]] if isinstance(p.get("copy"), dict) else p.get("copy") or None,
+                    # H3 makes none of this piece's sound: silence is held where nothing is copied
+                    "quiet": bool(p.get("quiet")),
                     # [[loader sound index, "take" or the index of the shot it started on, its number]]: the sounds
                     # this piece is handed a stretch of, not the whole (see "roll" in the run)
                     "roll": p.get("roll"),
@@ -364,7 +366,8 @@ def all_sound_words(text, roles, has_video, auds, video, ended, where, voices=0,
     shape = refs_shape(shape)
     items = ref_sounds(shape)
     if not items:
-        return sound_words(text, roles, has_video, auds, video, ended, where, voices)
+        return sound_words(text, roles, has_video, auds, video, ended, where, voices).replace(
+            "<Audio copied>", f"<Audio {len(sound_order(roles, has_video, auds, video)) + voices + 1}>")
     _, tracks, snds = mine
     own = sound_order(roles, has_video, auds, video)
     src_in = any(roles[k] == "source" for k in own)
@@ -2725,7 +2728,8 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         """The copied sounds of a piece where there are several, or one that starts partway or at another level: laid
         into one sound the piece long, each from its own frame of the film, and p["locks"], the frames of the render
         they fill. Those are held (sounded) and H3 makes the sound of the rest. Past full scale where they add up, the
-        peaks are rounded off. A shot's hidden start is held silent up to what plays there, as it is without them."""
+        peaks are rounded off. A shot's hidden start is held silent up to what plays there, as it is without them.
+        quiet: all of it is held, silent where nothing plays (a bridge: what it draws itself, its ends are its shots')."""
         import torchaudio
         at = []
         for c in own:
@@ -2735,10 +2739,10 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if f < p["render"] and f + n > 0.5:
                 at.append((snd, f, n, float(c.get("db") or 0)))
         p["cat"], p["locks"] = 0, []
-        if not at:   # none of them sounds here: H3 makes all of this piece's
+        if not at and not p.get("quiet"):   # none of them sounds here: H3 makes all of this piece's
             p["cps"], p["cpid"] = None, None
             return
-        sr = max(int(snd["sample_rate"]) for snd, *_ in at)
+        sr = max((int(snd["sample_rate"]) for snd, *_ in at), default=48000)
         buf = torch.zeros(1, 2, math.ceil((p["render"] + 4) / FPS * sr))   # a little past the end: fitted fills out whole latents
         for snd, f, n, db in at:
             wf = snd["waveform"][:1].float()
@@ -2750,13 +2754,15 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if b > a:
                 buf[..., a:b] += wf[..., a - s0:b - s0] * 10 ** (db / 20)
             p["locks"].append((max(0.0, f), min(float(p["render"]), f + n)))
-        if len(at) > 1 or at[0][3] > 0:   # a recording alone, at its own level or under it, is left exactly as it is
+        if len(at) > 1 or at and at[0][3] > 0:   # a recording alone, at its own level or under it, is left exactly as it is
             over = buf.abs() > 0.95
             buf[over] = torch.sign(buf[over]) * (0.95 + 0.05 * torch.tanh((buf[over].abs() - 0.95) / 0.05))
         if p["lead"] and p["kind"] == "shot":
             p["locks"].append((0.0, float(p["lead"])))
+        if p.get("quiet"):
+            p["locks"].append((float(p["hin"]), float(p["render"] - p["hout"])) if p["kind"] == "bridge" else (0.0, float(p["render"])))
         p["cps"] = {"waveform": buf, "sample_rate": sr}
-        p["cpid"] = [[snd_key(snd), f, db] for snd, f, _, db in at] + [["placed", p["lead"]]]
+        p["cpid"] = [[snd_key(snd), f, db] for snd, f, _, db in at] + [["placed", p["lead"]] + (["quiet"] if p.get("quiet") else [])]
 
     # Run-up. H3 doesn't always start a clip in motion: the first few frames of a shot can hesitate (a held
     # frame at 0->1, sometimes again at 5->6), which nobody sees at the head of a standalone clip but which
@@ -2782,13 +2788,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # copies, along the whole take the same way ("take") or into one shot from the sound's own start ("shot",
         # the shot's hidden run-up left silent ahead of it)
         p["cps"], p["cat"], p["cpid"], p["locks"] = copied, p["astart"], None, None
-        own = p.get("copy")
-        if own:   # under model kind = image too: a copied sound is held, not handed over as a reference
+        own = p.get("copy") or ([] if p.get("quiet") else None)
+        if own is not None:   # under model kind = image too: a copied sound is held, not handed over as a reference
             if copied is not None:
-                raise ValueError(f"{p['name']}: the storyboard copies audio {own[0]['audio']} into it, and "
+                raise ValueError(f"{p['name']}: the storyboard " + (f"copies audio {own[0]['audio']} into it" if own else "says copied only") + ", and "
                                  + ("a sound is already copied by the audio setting" if cp is not None else
                                     "an edit already holds the source video's own sound") + ": a piece has one sound")
-            if len(own) > 1 or own[0].get("at") or own[0].get("db") or (own[0].get("from") != "take" and pieces[own[0].get("origin", i)]["kind"] == "bridge"):
+            if p.get("quiet") or len(own) > 1 or own[0].get("at") or own[0].get("db") or (own[0].get("from") != "take" and pieces[own[0].get("origin", i)]["kind"] == "bridge"):
                 placed_sounds(i, p, own)
                 p["snd"] = sound_slice(p["cps"], 0, p["render"]) if p["cps"] is not None else None
                 own = None
@@ -3310,7 +3316,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             row += (f" | a remake of its stretch of video {pe['n']}: " + (f"all but \"{pe['track']}\"" if pe.get("invert") else f"\"{pe['track']}\"")
                     + " made again, the rest the video's own" + (f" (grown {pe.get('grow', 16)} px" + (f", feather {pe['feather']}" if pe.get("feather") else "") + ")")
                     + (f"; hidden in what H3 is shown ({pe['hide']})" if pe.get("hide", "off") != "off" else ""))
-        if p.get("copy") and p["locks"] is not None:
+        if p.get("quiet"):
+            row += " | H3 makes no sound in it: " + (", ".join(f"audio {c['audio']}" for c in p["copy"] or ()) or "nothing") + " copied, silent where none plays"
+        elif p.get("copy") and p["locks"] is not None:
             row += " | copied into it: " + (", ".join(f"audio {c['audio']}" for c in p["copy"]) if p["locks"] else "nothing, its sounds don't reach here")
             if p["locks"]:
                 row += " (held " + ", ".join(f"{a / FPS:.2f}-{b / FPS:.2f}s" for a, b in sorted(p["locks"])) + " of the render, H3 makes the rest)"

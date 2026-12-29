@@ -298,6 +298,7 @@ mix audio 2 -18 loop               ambience: looped to the film's end
 - Drop it where it should be heard, drag it along, drag an end to shorten it, Alt and drag for a copy. Any number can overlap, each at its own level
 - Write what is heard in each shot: `zara says "Get out."`, `ben laughs`, `the door slams`. Type a recorded line word for word
 - While one plays, H3 adds nothing: its rain or its voices stop for the length of a door slam. Put your own rain or room sound under the whole shot, or use the effect as an Overlay
+- No sound from H3, ticked on a shot or a bridge: only your own sound files are heard there, and it is silent where none plays. In a storyboard typed by hand: `copied only` on its line
 - It's music, ticked: who sings it, lyrics, and mouths kept closed where no one does
 
 **Ambience, on the page.** Rain, a street, an empty room: set a sound file to Ambience under Used as, and drag its bar over the shots it should be heard under. A short file is looped without a seam. H3 never hears it. Overlap two by as much as they fade and one passes into the other.

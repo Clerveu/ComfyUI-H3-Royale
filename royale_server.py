@@ -623,9 +623,9 @@ def register(routes):
         except (TypeError, AttributeError, OverflowError):
             return _fail("the request isn't in the shape expected")
         for p in built["pieces"]:   # a copied sound's tag, by its number in the media loader like every other tag here
-            if not p.get("copy"):
+            if not p.get("copy") and not p.get("quiet"):
                 continue
-            tag = f"<Audio {p['copy'][0]['audio']}>"
+            tag = f"<Audio {p['copy'][0]['audio'] if p.get('copy') else sum(trk) + n_s + sum(r[1] == 'voice' for r in p.get('refmods') or []) + 1}>"
             p["prompt"] = p["prompt"].replace(storyboard.COPIED, tag)
             if p.get("marked"):
                 p["marked"] = p["marked"].replace(storyboard.COPIED, tag)

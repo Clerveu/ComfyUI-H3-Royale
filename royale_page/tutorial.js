@@ -657,7 +657,7 @@ window.H3Tutorial = (page) => {
     { id: "gap", n: 8, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, ...quiet_(...EFFECTS) } }, in: ["tl"],
       look: () => { const a = useBar("moan")(), z = useBar("clap")(); if (!a || !z) return null; const q = a.getBoundingClientRect(), r = z.getBoundingClientRect(); return { matches: () => false, closest: (s) => a.closest(s), getBoundingClientRect: () => new DOMRect(q.right, q.top, r.left - q.right, r.bottom - q.top) }; },
       say: ["We left a tiny gap here on purpose. H3 can only make its own sound where there's no Direct copy, so it fills the space between the moan and the clap with whatever it comes up with."],
-      then: ["If you only want ambience and the odd sound effect, with nothing from H3, put a sound file of pure silence under the whole shot as a Direct copy. Next, the footsteps are too quiet."],
+      then: ["To hear only your own sounds, click a shot and tick ", b("No sound from H3"), ". Gaps like this one are silent then. Next, the footsteps are too quiet."],
       run: async () => { await press(useBar("footsteps")); await slide(level, 10); await pause(300); } },
     { id: "level", n: 9, v: { written: true, lines: true, on: { dialogue: {}, ambience: {}, strings: {}, footsteps: {}, ...quiet_("moan", "clap") } }, pick: ["use", "footsteps"], in: ["insp", "tl"], look: row_(() => level()),
       say: [b("Level"), " sets how loud a sound is. What 0 means depends on how it's used:"],

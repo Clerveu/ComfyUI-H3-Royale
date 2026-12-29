@@ -544,6 +544,7 @@
   const musicUse = (u) => u.use === "copy" && (u.music != null ? !!u.music : (u.who || []).length > 0 || !!P.mv || lyricLines().length > 0);
   // the recordings of a block leave some of it for H3 to make
   function copiedInPart(ref, uses) {
+    if ((blockOf(ref) || {}).hush) return false;   // nothing there is H3's: silent where none plays
     const at = startsAt(), a = at.get(ref), z = a + blockLen(ref), us = uses.filter((u) => placed(u) && howOf(u) === "copy");
     if (!us.length || us.some((u) => u.use === "own" || musicUse(u))) return false;
     let f = a; for (const [x, y] of us.map((u) => [soundFrom(u), soundTo(u)]).sort((p, q) => p[0] - q[0])) { if (x > f + 3) return true; f = Math.max(f, y); }
@@ -1087,7 +1088,7 @@
         if (masked(e.like)) names.push(`edit ${e.name}`);
         if (e.snd) names.push("copy audio " + trackNo(e.n));
       }
-      if (copiedInPart(ref, all.uses)) names.push("copied in part");
+      if ((blockOf(ref) || {}).hush) names.push("copied only"); else if (copiedInPart(ref, all.uses)) names.push("copied in part");
       return [cards, names.length ? " " + names.join(", ") : ""];
     };
     keyNos = new Map();
@@ -1295,7 +1296,7 @@
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
         const stamp = new Map(C.mods.map((m) => [m.name, m.mtime]));   // a RefMod made again under its name is another RefMod
-        const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...runsAlong(k), ...looks(k),
+        const own = (k) => { const p = plan.pieces[k]; return [p.prompt, media(p), p.frames, p.seed, p.hold, p.ends, S, ...(p.own ? [p.own] : []), ...((blockOf(C.refs[k]) || {}).hush ? ["copied only"] : []), ...runsAlong(k), ...looks(k),
           ...(p.refmods && p.refmods.length ? [p.refmods.map(([n, ch, w]) => [n, ch, w, stamp.get(n) || 0])] : [])]; };
         C.refs.forEach((ref, k) => { if (ref[0] === "s") {
           const sh = shotOf(ref), key = keyFrom(sh), key1 = !!key && key === P.shots[0];
@@ -3105,6 +3106,7 @@
     if (b.prompt != null) m.push("own prompt"); else if (sh.some((x) => x.words)) m.push("words changed");
     if (spd(b) !== 1) m.push(`${spd(b)}x`);
     if (!isFlow(b) && b.rev) m.push("reversed");
+    if (b.hush) m.push("no H3 sound");
     if (b.mute) m.push("muted"); else if (+b.vol) m.push(`${+b.vol > 0 ? "+" : ""}${+b.vol} dB`);
     const f = finState(ref); if (f) m.push(f === "fin" ? "upscaled" : "needs upscaling");
     return m.length ? " · " + m.join(" · ") : "";
@@ -4020,6 +4022,9 @@
     row.querySelector(".pc").append(el("button", { class: "mute" + (b.mute ? " on" : ""), text: "Mute", onclick: () => edit(() => { b.mute = !b.mute || null; }) }));
     return row;
   }
+  // nothing heard on these blocks but what is put on them: H3 is kept from making any sound there (the engine's "copied only")
+  const hushTick = (bs) => tk("No sound from H3", bs.every((b) => b.hush), (on) => edit(() => { for (const b of bs) { if (on) b.hush = true; else delete b.hush; } }),
+    { tier: 1, tip: "You only hear your own sound files here. It's silent where none of them plays." });
   function editsRow(b) {   // the fades, freezes and dissolve set by dragging on the timeline, each to take off
     const [fi, fo] = fadeOf(b), [z1, z2] = frz(b), d = disOf(b), rows = [];
     const row = (what, n, off) => rows.push(el("div", { class: "row sm edrow" }, el("span", { class: "grow", text: `${what} · ${n} frames · ${secs(n)}` }), ibtn("✕", "Take it off", () => edit(off))));
@@ -4336,6 +4341,8 @@
     if (sel.type === "key") { keyPanel(box, P.shots.find((s) => s.id === sel.ids[0])); return; }
     if (sel.type === "shot" && !one) {
       box.append(phead(`${sel.ids.length} shots`), el("div", { class: "note", text: "Drag a card onto one to put it on all. Delete removes them." }));
+      const on = P.shots.filter((s) => sel.ids.includes(sref(s))), between = on.filter((s) => { const n = P.shots[P.shots.indexOf(s) + 1]; return n && on.includes(n) && s.join.kind === "flow"; }).map((s) => s.join);
+      if (on.length) box.append(hushTick([...on, ...between]));   // the bridges between them too
       return;
     }
     if (sel.type === "join" && !one) {   // several joins at once
@@ -4388,6 +4395,7 @@
       { const sung = sungPart(b, ref, cardsHere), late = tightAt().get(ref);
         box.append(sungEl = sung || el("span"));
         if (late) box.append(el("div", { class: "note warn", text: late })); }
+      box.append(hushTick([b]));
       if (lay.sentView) { box.append(el("div", { id: "sentpre", class: "svbox" })); setTimeout(fillSent, 0); }
       box.append(part("Takes", takesRow(ref)));
       box.append(lenRow(b));
@@ -5796,7 +5804,8 @@ void main() {
       // has none of its own yet leaves the picture on screen as it is, instead of going black
       if (shown.length === act.filter((g) => g.url).length && shown.every(([p]) => p.hasTex || (p.ready && p.v.readyState >= 2 && !p.v.seeking))) paint(F, act);
       const M = playing && !scrub && ctx ? bedsAt(f, act) : [];
-      for (const [p, g] of shown) sync(p, g, f, M.some((m) => m.over === g));
+      const old = (g) => { const tk = picked(g.ref); return (blockOf(g.ref) || {}).hush && !(tk && tk.sig === sigs.get(g.ref)); };   // its take is from before it was to have no sound of H3's
+      for (const [p, g] of shown) sync(p, g, f, M.some((m) => m.over === g) || old(g));
       bed(M);
       if (ui.ct) { const t = typeof cap === "function" ? cap(F) : cap; if (ui.ct.textContent !== t) ui.ct.textContent = t; }
       if (ui.bar) { ui.bar.max = Math.max(range[0], range[1] - 1); ui.bar.min = range[0]; if (!ui.bar.dragging) ui.bar.value = F; ui.time.textContent = `${secs(F - range[0])} / ${secs(range[1] - range[0])}`; ui.play.textContent = playing ? "❚❚" : "▶"; }

@@ -44,6 +44,7 @@ headings (subject_definitions: ... non_diegetic_music:) that ends up with nothin
                              sounds play together, overlapping or not, each until it ends. While one plays it is
                              all the sound there is; H3 makes the sound of the rest
      copied in part          on a piece whose copied sounds leave some of it to H3: its words then say so
+     copied only             H3 makes no sound in this piece: its copied sounds are all there is, and it is silent where none plays
      roll audio 4            the media loader's sound 4 runs along the take from this shot's first frame on: every piece from
                              here is handed its own stretch of it as <Audio 4>, a plain reference (the prompt says
                              what it is for), the stretch going with the frames the piece renders. Above the first
@@ -226,6 +227,7 @@ SETTINGS = [
     ("anchor", re.compile(r"\[?anchor\s+(?:image\s+(\d+)|off)\]?(?=[\s,]|$)")),
     ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("part", re.compile(r"\[?copied\s+in\s+part\]?(?=[\s,]|$)")),
+    ("quiet", re.compile(r"\[?copied\s+only\]?(?=[\s,]|$)")),
     ("roll", re.compile(r"\[?roll\s+(audio|video)\s+(\d+)\]?(?=[\s,]|$)")),
     ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("edit", re.compile(r"\[?edit\s+video\s+(\d+)\]?(?=[\s,]|$)")),
@@ -799,7 +801,7 @@ def parse(text):
                 body = body[s.end():]
                 continue
             for key, rx in SETTINGS:
-                if key in ("reverse", "mute", "draft", "anchor", "part") and not first_line:   # bare words: on the piece's own line only, never in its words
+                if key in ("reverse", "mute", "draft", "anchor", "part", "quiet") and not first_line:   # bare words: on the piece's own line only, never in its words
                     continue
                 s = rx.match(body)
                 if not s:
@@ -818,7 +820,7 @@ def parse(text):
                     p["loop"] = True
                 elif key == "trim":
                     p["trim"] = [int(s.group(1)), int(s.group(2))]
-                elif key in ("reverse", "mute", "draft", "part"):
+                elif key in ("reverse", "mute", "draft", "part", "quiet"):
                     p[key] = True
                 elif key == "copy":   # (number, the frame of this piece it starts on, dB)
                     p.setdefault("copy", []).append((int(s.group(1)), int(s.group(2) or 0), float(s.group(3) or 0)))
@@ -1122,12 +1124,12 @@ def _level(kept, unsaid, shown):
     return f"{level} - {kept}" + (f" from {shown}" if shown else "")
 
 
-def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=(), part=False, marks=False, parts=None, info=None, mod_files=(), opens=None, anchor=None):
+def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_cards=None, copied=(), part=False, quiet=False, marks=False, parts=None, info=None, mod_files=(), opens=None, anchor=None):
     """The words one piece is sent. have = the picture slots this piece is handed, in order. refs: the media
     loader's videos and sounds this piece is handed, {"video": [n], "audio": [n], "all": (videos, sounds),
     "videos": described, "audios": described}; their tags stay as the loader numbers them, and the engine rewrites
     them to what H3 calls each in the piece (rolling_timeline.all_sound_words, video_words). copied: the numbers of
-    the loader sounds that are this piece's own sound (copy). part: they leave some of it for H3 to make. A card marked "offscreen" is a person who is
+    the loader sounds that are this piece's own sound (copy). part: they leave some of it for H3 to make. quiet: H3 makes none of it. A card marked "offscreen" is a person who is
     heard and not seen: no subject, no pictures, their description ahead of the speaker label instead.
     marks: each part marked with where it came from (mk); parts: {part: words} put in place of those parts (marks
     only). info, when given, is told each subject's number: info["subjects"] = {"1": "zara"}.
@@ -1224,6 +1226,9 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
             for kind, n, d, tag in active]
     beds = [W("bed:" + d["_name"], put_names(b, True).replace("<Video>", tag).replace("<Audio>", tracks.get(n, tag) if kind == "video" else tag))
             for b, (kind, n, d, tag) in zip(beds, active) if b]
+    silent = quiet and not any(kind == "audio" and n in copied for kind, n, d, tag in active)   # nothing of its own to play: silence is what is copied
+    if silent:
+        beds.append(W("bed:silence", f"{COPIED} only, copied exactly as the complete final audio track."))
     if beds:   # the copied recording is all the sound there is: its line stands in for a described soundscape
         said["soundscape"] = " ".join(dict.fromkeys(beds))
     # a camera's first box goes where looks go, after them; its second opens the piece's own words
@@ -1431,6 +1436,8 @@ def compose(prompt, beat, have, images, where, notes, refs=None, cards=(), all_c
         own_lines(d, tag, fill, d["_name"])
         if n in sung and kind == "audio":
             keeps.append(W("mediakeep:" + d["_name"], f"{tag}: {sung[n]}"))
+    if silent:
+        keeps.append(W("mediakeep:silence", f"{COPIED}: fully_copy - {COPIED} is reused 1:1 as the target video's complete final audio track."))
     slot, role = (opens, "first frame") if opens in pos else (anchor, "composition anchor")
     if slot in pos:   # H3's own two lines for a picture that is a shot's first frame, or the composition of a bridge that stays in it. Without them the place is only somewhere to stage the
         # shot in, and it leaves the frame it is locked onto; what is kept is in the owner's words for a swap
@@ -1930,7 +1937,7 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 notes.append(f"{where}: anchor goes on a bridge (~); a shot starts on a picture with pin image N start")
             else:
                 both = held
-        c_kw = dict(opens=opens, anchor=framing or next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=tuple(copying), part=bool(p.get("part")), mod_files=mod_files)
+        c_kw = dict(opens=opens, anchor=framing or next(iter(both), None), refs=c_refs, cards=mine_cards, all_cards=cards, copied=tuple(copying), part=bool(p.get("part")) and not p.get("quiet"), quiet=bool(p.get("quiet")), mod_files=mod_files)
         said_plain = compose(*c_args, notes, **c_kw)
         # the parts changed by hand (the film's, then this piece's own), and the marked copy: made from the same
         # words, it must come to the same thing once its marks are taken out, or nothing marked is used
@@ -1971,6 +1978,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 raise ValueError(f"{where}: copy audio {n}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
             c = {"audio": n, "from": "take"} if o == "take" else {"audio": n, "from": "shot", "origin": o}
             out.setdefault("copy", []).append(dict(c, **({"at": at} if at else {}), **({"db": db} if db else {})))
+        if p.get("quiet"):
+            out["quiet"] = True
         my_sizes = {n - 1: vcard[n]["size"] for n in my_videos if (vcard.get(n) or {}).get("size")}
         if my_sizes:   # {loader video index: short edge}: handed to H3 at that size
             out["vsize"] = my_sizes
