@@ -508,6 +508,29 @@ class DiskFrames:
             pass
 
 
+def _grown(mask, px):
+    """Masks [n, H, W] widened by px pixels on the graphics card, exactly as Comfy's Grow Mask does it with tapered
+    corners (one pixel to each side, px times): that node works on the CPU, a frame at a time."""
+    import comfy.model_management as mm
+    pool, step = torch.nn.functional.max_pool2d, max(1, 16_000_000 // (mask.shape[1] * mask.shape[2]))
+
+    def run(dev):
+        out = torch.empty_like(mask)
+        for i in range(0, mask.shape[0], step):
+            x = mask[i:i + step].to(dev)[:, None]
+            for _ in range(px):
+                x = torch.maximum(pool(x, (1, 3), 1, (0, 1)), pool(x, (3, 1), 1, (1, 0)))
+            out[i:i + step] = x[:, 0].cpu()
+        return out
+    dev = mm.get_torch_device()
+    try:
+        mm.free_memory(0.35 * 2**30, dev)
+        return run(dev)
+    except mm.OOM_EXCEPTION:   # no room on the card: the same sums on the CPU
+        mm.soft_empty_cache()
+        return run(torch.device("cpu"))
+
+
 def _build_control(frames, lock):
     """Structure lock: SAM3 tracks the person being replaced, the rest of the frame becomes a Canny
     edge map, and the person's (grown) silhouette is blacked out of it. Fed to the H3 Fun ControlNet,
@@ -518,7 +541,6 @@ def _build_control(frames, lock):
     import os
     import time
     from comfy_extras.nodes_canny import Canny
-    from comfy_extras.nodes_mask import GrowMask
 
     def first(out):
         return (getattr(out, "args", None) or out.result)[0]
@@ -538,7 +560,7 @@ def _build_control(frames, lock):
             n0 = len(stats.cov)
             stats.add(mask)
             flagged = {i - n0 for i in range(n0, len(stats.cov)) if stats.reason(i, win)}
-            grown = first(GrowMask.execute(mask=mask, expand=grow, tapered_corners=True)).cpu().float().clamp(0, 1)
+            grown = _grown(mask, grow).clamp(0, 1)
             covered += float(grown.double().sum())
             del mask
             for i in range(0, grown.shape[0], step):
