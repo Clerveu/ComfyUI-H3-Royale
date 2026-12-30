@@ -5701,7 +5701,7 @@
   // ---------------------------------------------------------------- the player
   // The viewer and Play film play the blocks' kept takes as they are: the clips loaded ahead in turn, so a join
   // has no gap, two at once over a dissolve, and drawn through a shader that does what the engine does when it puts
-  // the film together (rolling_timeline: post_film, grade): the same formulas, so Download gets what was seen.
+  // the film together (rolling_timeline: post_film, grade): the same formulas, so Print Film gets what was seen.
   // Speed is the clip's playbackRate (its pitch kept), reverse a copy Comfy writes backwards, a freeze the clip
   // held on its frame, volume and fades through Web Audio.
   const VS = "attribute vec2 p; varying vec2 uv; void main() { uv = vec2(p.x * 0.5 + 0.5, 0.5 - p.y * 0.5); gl_Position = vec4(p, 0.0, 1.0); }";
@@ -6132,7 +6132,7 @@ void main() {
     if (plan.error) { say(plan.error, true); return; }
     if (!plan.refs.length) return;
     // a render is a draft of each block as it renders, nothing done to it after; finishing upscales the same; the
-    // film for Download is everything as shown, from the cache, finished where a take is
+    // film for Print Film is everything as shown, from the cache, finished where a take is
     const opt = how.film ? { drafts: how.drafts } : { raw: true };
     if (ref && ref === jref(P.shots[P.shots.length - 1])) ref = null;   // the flow back into shot 1: with the whole film (the rest from the cache)
     if (ref) {
@@ -6202,7 +6202,7 @@ void main() {
   const canFinish = (refs) => !job && !plan.error && refs.length > 0 && refs.every((r) => stateOf(r) === "ok");
   function finishAll() { if (canFinish(plan.refs) && unfinished().length) render(null, null, { finish: true }); }
   function finishOne(ref) { if (canFinish(scopeOf(ref)) && !finOf(ref)) render(ref, null, { finish: true }); }
-  // the film as shown, for Download: put together by the engine from the cache when what was last put together is out
+  // the film as shown, for Print Film: put together by the engine from the cache when what was last put together is out
   // of date. -> the kept film, or null (said why)
   async function filmFile() {
     await replanNow();
@@ -6367,7 +6367,7 @@ void main() {
       return done(`Done: ${made} take${made === 1 ? "" : "s"} to compare.` + (gone.length ? ` Not rendered: ${gone.join(", ")}.` : ""), !!gone.length);
     }
     if (take.status !== "done") return done(take.status === "stopped" ? "Stopped." : `The run ${take.status}: ${take.error || ""}`.slice(0, 400), take.status !== "stopped");
-    if (j.film) {   // the film as shown, put together for Download: kept as the film's own file
+    if (j.film) {   // the film as shown, put together for Print Film: kept as the film's own file
       try {
         const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [] });
         if (P.film) dropFiles([P.film.file]);
@@ -7252,7 +7252,7 @@ void main() {
 
   // ---- getting the film out: the film, or each block's picked take, as files named after the film
   const fileName = (t) => (t || "").replace(/[\\/:*?"<>|]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 80) || "film";
-  // what Download names its files, from Settings' pattern: {film}, {date}, {time}
+  // what Print Film names its files, from Settings' pattern: {film}, {date}, {time}
   function exportName(pattern) {
     const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
     return fileName(String(pattern || "{film}").replace(/\{film\}/g, P.name || "film").replace(/\{date\}/g, `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`).replace(/\{time\}/g, `${p2(d.getHours())}-${p2(d.getMinutes())}`));
@@ -7275,7 +7275,7 @@ void main() {
     const was = pref["sb.export"] === "keep" ? "keep" : "dl", how = (k, fn) => () => { H3P.keep("sb.export", k); fn(); };   // the way chosen last time is the filled one
     const both = (list) => el("div", { class: "fs-acts" }, el("button", { class: was === "dl" ? "go" : "", text: "Download", onclick: how("dl", () => download(list)) }),
       el("button", { class: was === "keep" ? "go" : "", text: "Save to folder", title: "Settings says where", onclick: how("keep", () => keep(list)) }));
-    dialog(dlgHead("Download"),
+    dialog(dlgHead("Print Film"),
       part("The film", film.length ? both(film) : el("div", { class: "note", text: "Render the whole film first." })),
       part(`Each clip's picked take (${takes.length})`, [takes.length ? both(takes) : el("div", { class: "note", text: "No clip has a take yet." }),
         takes.length && missing.length ? el("div", { class: "note warn", text: `No take yet: ${listed(missing)}.` }) : null]));
@@ -7741,7 +7741,7 @@ void main() {
       part("Takes kept", [
         prow("Space used", el("div", { class: "fs-acts" }, here, all)),
         prow("Takes not picked", el("div", { class: "fs-acts" }, el("button", { text: "Clear this film's", onclick: clear(false) }), el("button", { text: "Clear every film's", onclick: clear(true) })))]),
-      part("Download", [
+      part("Print Film", [
         prow("Save to folder", [text("export_dir", "Paste a full folder path, or leave it empty for Comfy's output folder"), now("export_path")], { cls: "fs-wrap" }),
         prow("File name", text("export_name", "{film}"), { tip: "{film}, {date} and {time} are filled in. Each clip's file adds its number and name." })]),
       part("This Comfy: what is kept where", [
@@ -7916,7 +7916,7 @@ void main() {
   // what each card does (cards.js), at #cards
   const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => greet() });
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, select, player, making: () => making && making.c }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, P: () => P, sel: () => sel, select, player, making: () => making && making.c, upSig }) : null;
 
   // the first thing anyone sees: what the page adds to their words and how to change it (once, and not to be skipped); then, for someone new, where to begin
   async function greet() {

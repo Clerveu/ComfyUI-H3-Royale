@@ -136,6 +136,24 @@ window.H3Tutorial = (page) => {
           { len: 175, seed: 738648963, keystone: "off", text: "The camera follows behind zara on the left and johnny trailing behind her on the right as they walk on the grass through the tombstones in graveyard walking up the hill through the graves, zombie ambling towards them slowly.  Zombie nears Zara, stepping through some leaves. Zombie makes a gutteral screech as it lunges at zara. Zombie clamps its mouth around zara's neck as Johnny stands by chuckling silently to himself and clapping politely. ",
             join: { kind: "cut", seed: 177119275 } }] },
       begin: (P) => sceneOf(P, SOUND[0].v) },
+    // watched too: the owner's own film of 12-29, to the letter but for the look card's name, on his takes (take), and shot 1 upscaled as well (silent1up)
+    finish: { offer: "Give your film a look", what: "Color, film stocks, fades and a sharper picture, on shots you've already made", title: "Color and finishing", steps: 9, go: "Let's watch", watch: true,
+      learn: ["What H3 decides about how a shot looks, and what's yours to change afterwards", "How to use black and white, the color settings and over 170 LUTs", "How to add fades and dissolves", "What upscaling does, and when to do it"],
+      end: ["This one's a demo, so there's nothing to do but watch. Each time you press Show me, the next thing happens on the page."],
+      film: { name: "Silent Film Tutorial", about: "A black and white 1920's silent film", volume: "match", lanes: ["look", "sound", "person", "place"], cards: [
+          { kind: "person", name: "zaravoyage", is: "a clown woman wearing a vintage tweed explorer's outfit with a leather aviator cap and goggles.", keep: "her face, makeup, clown nose, hair, aviator cap, goggles, and explorer's outfit", pic: "zaravoyage", bars: [["s0", "s0"], ["s4", "s4"]] },
+          { kind: "person", name: "moonman", is: "a man in a blue velvet robe with stars with a moon hat on his head and a silver painted face", pron: "he", pic: "moonman", bars: [["s0", "s0"], ["s2", "s2"], ["s4", "s4"]] },
+          { kind: "place", name: "stage2", is: "a stage featuring large mushrooms, a throne, and starry backdrop with an earth and stars hung by thin ropes. ", framing: "stage", pic: "moonstage", bars: [["s0", "s0"], ["s2", "s2"], ["s4", "s4"]] },
+          { kind: "sound", name: "pianomusic", snd: "piano.mp3", dur: 40, bar: {"use": "under", "off": 21, "db": 0} },
+          { kind: "look", name: "silentfilm", is: "1920's black and white film", col: {"gamma": 0.9}, lut: {"file": "gmic/bw/rollei-ortho-25.cube"} }],
+        shots: [
+          { len: 192, seed: 555602085, keystone: "film", take: "silent1", hush: true, fade: [26, 0], said: {"HELLO? HELLO? WAKE UP": "zaravoyage"}, text: "static locked-off shot of Zaravoyage walks up to moonman who is sleeping in the throne on stage2 and yells at him loudly. \"HELLO? HELLO? WAKE UP\". moonman continues sleeping, snoring loudly.  Zaravoyage slaps moonman and he wakes up, startled and confused. He regains his bearings as Zaravoyage asks \"What the hell you deaf or something?\" ", join: {"kind": "cut", "seed": 378790131} },
+          { len: 73, seed: 59239109, keystone: "film", take: "silent2", hush: true, text: "A full-screen intertitle card from a 1920s silent film: white serif lettering\ncentered on a black background, framed by a thin ornamental white border.\nThe card reads \"What the hell, you deaf or something?\"", join: {"kind": "cut", "seed": 175367770} },
+          { len: 124, seed: 240472570, keystone: "film", take: "silent3", hush: true, text: "static locked off medium shot of moonman sitting on a throne on stage2. With an annoyed looked on his face he points up and to the left. Moonman says \"Read the tutorial title idiot.\" ", join: {"kind": "cut", "seed": 704274919} },
+          { len: 73, seed: 105775756, keystone: "film", take: "silent4", hush: true, text: "A full-screen intertitle card from a 1920s silent film: white serif lettering\ncentered on a black background, framed by a thin ornamental white border.\nThe card reads \"Read the tutorial title, idiot.\"", join: {"kind": "cut", "seed": 396773849} },
+          { len: 124, seed: 3916268, keystone: "film", take: "silent5", hush: true, text: "static locked off medium shot of Zaravoyage already standing on stage2 next to moonman sitting in a throne. Zaravoyage has an annoyed look on her face. Zaravoyage shrugs and says \"Well good, H 3 sucks at audio anyway.\" ", join: {"kind": "cut", "seed": 445658938} },
+          { len: 90, seed: 874139905, keystone: "film", take: "silent6", hush: true, text: "A full-screen intertitle card from a 1920s silent film: white serif lettering\ncentered on a black background, framed by a thin ornamental white border.\nThe card reads \"Well good, H3 sucks at audio anyway.\"", join: {"kind": "cut", "seed": 289851543} }] },
+      begin: (P) => silentOf(P, SILENT[0].v) },
   };
   const cap = (t) => t.charAt(0).toUpperCase() + t.slice(1), wait = (ms) => new Promise((ok) => setTimeout(ok, ms));
 
@@ -188,7 +206,7 @@ window.H3Tutorial = (page) => {
     browse(false);
   }
   function ready(T, begin, pics, more = "") {   // the new film as this one starts: bridges join as the page has them, no keystone, and its own film in it if it comes with one
-    const P = page.P(); delete P.flowHold; P.settings.keystone = false; P.name = T.title + more;
+    const P = page.P(); delete P.flowHold; P.settings.keystone = false; P.name = (T.film.name || T.title) + more;
     if (begin) give(T, begin, pics);
   }
   async function goBack(back, film) {   // -> gone back, or not: they stayed (changes not saved)
@@ -241,16 +259,17 @@ window.H3Tutorial = (page) => {
     page.given(() => {
       P.about = F.about || ""; P.settings.keystone = !!F.keystone; P.language = "English"; P.settings.aspect_ratio = F.shape || "16:9 (Widescreen)";   // the shape of its picture
       if (F.volume) P.settings.volume = F.volume;
-      if (F.lanes) P.tl = { lanes: F.lanes.map((k) => ({ id: k, home: k, name: { sound: "Sound files", person: "Characters", place: "Places", soundscape: "Soundscapes" }[k] })) };   // which rows come first under the shots
-      P.cards = F.cards.map(({ pic, vid, snd, vox, bar, under, lines, ...c }) => ({ id: id(c.name), is: "", keep: "", of: null, voice: vox ? pics[vox] : null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid || snd ? { file: pics[vid || snd], t0: 0, t1: 0 } : {}),
+      if (F.lanes) P.tl = { lanes: F.lanes.map((k) => ({ id: k, home: k, name: { sound: "Sound files", person: "Characters", place: "Places", soundscape: "Soundscapes", look: "Looks" }[k] })) };   // which rows come first under the shots
+      P.cards = F.cards.map(({ pic, vid, snd, vox, bar, bars, under, lines, ...c }) => ({ id: id(c.name), is: "", keep: "", of: null, voice: vox ? pics[vox] : null, voiceNote: "", pics: pic ? [pics[pic]] : [], ...(vid || snd ? { file: pics[vid || snd], t0: 0, t1: 0 } : {}),
         ...(snd ? { hasAudio: true, start: { use: "copy" } } : {}), ...(lines ? { speech: { file: pics[snd], language: "English", lines: JSON.parse(JSON.stringify(lines)) } } : {}), ...c }));
       for (const c of P.cards) if (c.of) c.of = P.cards.find((x) => x.name === c.of).id;
       const who = (n) => P.cards.find((x) => x.name === n).id;
       P.shots = F.shots.map(({ join, said, take, ...s }, k) => { const n = page.newShot(); Object.assign(n, s, { frames: s.len }); if (join) Object.assign(n.join, join); if (named) { n.id = id("s" + k); n.join.id = id("j" + k); }
         if (said) n.said = Object.fromEntries(Object.entries(said).map(([q, w]) => [q, typeof w === "string" ? { who: who(w) } : { ...w }])); return n; });
       const all = ["s0", "s" + (P.shots.length - 1)], ref = (r) => (r[0] === "j" ? "j:" + P.shots[+r[1]].join.id : "s:" + P.shots[+r[1]].id);
-      P.uses = P.cards.map((c, k) => ({ id: id(c.name), card: c.id, a: ref((F.cards[k].under || all)[0]), b: ref((F.cards[k].under || all)[1]), ...(F.about && c.kind !== "soundscape" ? { film: true } : {}),   // named in what the film is
-        ...(F.cards[k].bar ? { ...F.cards[k].bar, who: (F.cards[k].bar.who || []).map(who), ...(c.kind === "sound" ? { music: false } : {}) } : {}) }));
+      // bars: a card with more than one of them; under: the one it has
+      P.uses = P.cards.flatMap((c, k) => (F.cards[k].bars || [F.cards[k].under || all]).map(([a, z], n) => ({ id: id(c.name + (n || "")), card: c.id, a: ref(a), b: ref(z), ...(F.about && F.about.toLowerCase().includes(c.name) && c.kind !== "soundscape" ? { film: true } : {}),   // named in what the film is
+        ...(F.cards[k].bar ? { ...F.cards[k].bar, who: (F.cards[k].bar.who || []).map(who), ...(c.kind === "sound" ? { music: false } : {}) } : {}) })));
       begin(P);
     });
   }
@@ -361,7 +380,7 @@ window.H3Tutorial = (page) => {
     return stop_("at:film", at("#inspp"), ["First, a quick look around. This is ", b("Whole film"), ", for everything your shots share, like the shape of the picture, its size and the model that makes it."], { in: ["insp"] })
       || stop_("at:films", at("#bProjects"), ["Every film you make is in ", b("Films"), ". That's where you go to open one, or to start a new one."])
       || stop_("at:make", () => around($("#bAll"), $("#aResults")), ["These are for when you have shots to make:"], { rows: [["Render", "Makes every shot that's new or that you've changed."], ["Upscale", "Once you're happy with every shot, makes them bigger and sharper."],
-        ["Download", "Saves the whole film, or each shot as a file of its own."], ["Results", "A direct link to the H3 Royale results page."]] })
+        ["Print Film", "Saves the whole film, or each shot as a file of its own."], ["Results", "A direct link to the H3 Royale results page."]] })
       || stop_("at:tools", at("#tools"), [b("Basic"), " shows the controls every film needs, and ", b("Full"), " shows all of them. Stay in Basic until you want something it doesn't have."])
       || stop_("at:tuts", at("#bTuts"), ["We highly recommend the rest of the ", b("Tutorials"), ". Each one has you make something different, and they're the best way to find all the knobs and dials."])
       || stop_("at:set", at("#bSet"), ["Most of ", b("Settings"), " can wait. These are the ones you might want to change early on:"], { rows: [["Saving", [b("Autosave"), " saves your films as you work. Turn it off if you'd rather save them yourself."]],
@@ -800,6 +819,79 @@ window.H3Tutorial = (page) => {
         ["They babble or stand around", "Give them more to say or do, or make the shot shorter."]],
       press: "Next", run: null },
   ];
+  // a finished film and its look: bw, col and lut, what is on the look card; dis, a dissolve into shot 4; fade, the film's first; up, whether shot 1's take is upscaled; taken, his takes, until it is theirs to render
+  function silentOf(P, { bw, col, lut, dis, fade, up, taken = true }) {
+    const F = TUTS.finish.film, L = P.cards.find((c) => c.kind === "look"), of = F.cards.find((c) => c.kind === "look");
+    L.bw = bw || null; L.col = col ? { ...of.col } : {}; if (lut) L.lut = { ...of.lut }; else delete L.lut;
+    P.shots.forEach((s, k) => { s.dis = dis && k === 3 ? dis : null; s.fade = fade && F.shots[k].fade ? [...F.shots[k].fade] : null; });
+    P.takes = {}; P.picks = {};
+    if (taken) P.shots.forEach((s, k) => { const r = "s:" + s.id; P.picks[r] = "t_k" + k; P.takes[r] = [{ id: "t_k" + k, file: `tutorial_${F.shots[k].take}.mp4`, given: true, sig: "", at: 0, snap: { v: 2, seed: s.seed, frames: s.len, len: s.len, on: s.len, skip: 0, text: s.text, keystone: s.keystone, own: null, pins: [] },
+      ...(up && !k ? { fin: { file: "tutorial_silent1up.mp4", up: page.upSig() } } : {}) }]; });
+    P.zoom = Math.max(10, Math.min(44, (innerWidth - 300) / 29));
+  }
+  const ticked = (t) => () => [...document.querySelectorAll("#insp label.tk")].find((x) => x.textContent.trim() === t), sliderOf = (t) => () => { const n = [...document.querySelectorAll("#insp .pr.sl")].find((x) => x.querySelector(".pl").textContent.trim() === t); return n && n.querySelector("input[type=range]"); };
+  const lutRow = (name) => () => [...document.querySelectorAll("#insp .lutrow")].find((x) => x.firstChild.textContent === name), browseBtn = () => panelBtn("Browse the library")(), lutBox = () => { const n = browseBtn(); return n && around(n.closest(".row").previousElementSibling, n.closest(".row"), (sliderOf("Strength")() || n).closest(".pr, .row")); };
+  let nudge = 0;
+  async function over(name) {   // the mouse over a LUT's name in the list, which shows it in the viewer
+    const n = await until(lutRow(name)); n.scrollIntoView({ block: "center" }); await pause(200); await go(mid(n), 550);
+    for (const k of [0, 1]) n.dispatchEvent(new MouseEvent("mousemove", { bubbles: true, screenX: ++nudge, screenY: k }));
+    await pause(1300);
+  }
+  const LOOK = ["card", "t_silentfilm"], KING = [265, 386], BLUE = 302, DONE_ = { col: true, lut: true }, SILENT = [   // KING: the moon king's own shot; BLUE: a frame of it where his robe shows
+    { id: "asked", n: 1, v: {}, at: BLUE, in: ["tl"], look: blk("s2"),
+      say: ["This is a silent film. H3 has already made every shot, and we asked it for black and white. Here's how this one came out."], press: "Play it", run: () => hear(...KING) },
+    { id: "mouths", n: 1, wide: true, v: {}, pick: ["shot", "s:t_s2"], at: BLUE, in: ["insp", "tl"], look: ticked("No sound from H3"),
+      say: ["His robe is still blue. We'll get to that. Also, he's supposed to be talking, and hardly anyone in this film moves their mouth. That's because ", b("No sound from H3"), " is on for every shot."],
+      rows: [["Why it does that", "H3 makes the picture and the sound together. When the sound has to be silence, people barely talk."], ["Why we used it", "It's a silent film. The piano is all we want to hear."],
+        ["If you want them talking", ["Leave it off, and press ", b("Mute"), " on the shot once it's rendered. H3 has them talk, and you just don't hear it."]]],
+      then: ["Now, about that robe."], run: () => press(cardOf_("silentfilm")) },
+    { id: "two", n: 2, wide: true, v: {}, pick: LOOK, at: BLUE, in: ["insp", "bin"], look: () => { const n = $("#insp textarea[data-k=is]"); return n && (n.closest(".fld") || n); },
+      say: ["We asked for black and white twice, here on the ", b("Look"), " card and in ", b("Sent to every shot"), ". H3 got close. But the picture of him we gave it is in color, and some of that came along too."],
+      rows: [["In the prompt", "Asks H3 for a look while it makes the shot. It might not listen."], ["After rendering", "Changes the finished shot. H3 has no say in it, and nothing has to render again."]],
+      then: ["So we'll do it ourselves."], run: async () => { await press(ticked("Black and white")); await pause(1200); } },
+    { id: "colours", n: 3, v: { bw: true }, pick: LOOK, at: BLUE, in: ["insp"], look: () => around(ticked("Black and white")(), ...["Brightness", "Contrast", "Saturation", "Gamma", "Warmth"].map((t) => { const n = sliderOf(t)(); return n && n.closest(".pr"); })), by: ticked("Black and white"),
+      say: ["One tick, and the robe is grey. The rest of the color settings are right under it."],
+      rows: [["Contrast", "Makes the darks darker and the brights brighter."], ["Gamma", "Makes everything in between darker or brighter, and leaves black and white alone."], ["Put one back", "Double-click it."]],
+      then: ["Watch the picture while we move two of them."],
+      run: async () => { await slide(sliderOf("Contrast"), 45); await pause(900); await slide(sliderOf("Gamma"), 0.6); await pause(1100); await slide(sliderOf("Gamma"), 1); await slide(sliderOf("Contrast"), 0); await press(ticked("Black and white")); await pause(500); } },
+    { id: "luts", n: 4, v: {}, pick: LOOK, at: BLUE, in: ["insp"], look: lutBox, by: browseBtn,
+      say: ["A ", b("LUT"), " is a whole look in one file, like a film stock or the colors of a movie. There are over 170 of them in the library."],
+      rows: [["Black and white is off again", "It's put on last, so with it on, every LUT comes out grey."]],
+      then: ["Most of them are gorgeous, vibrant color. So naturally, we made a black and white movie."],
+      run: async () => { await press(browseBtn); for (const n of ["Fuji Superia 200 cross-processed", "Polaroid Time Zero (expired)", "Orange tone", "Purple"]) await over(n); } },
+    { id: "ortho", n: 5, v: {}, pick: LOOK, at: BLUE, in: ["insp"], enter: async () => { const n = await until(browseBtn); if (n && !$("#insp .lutbrowse")) n.click(); await until(() => $("#insp .lutrow")); }, look: () => $("#insp .lutbrowse"),
+      say: ["You see each one on your own shot as you go down the list. On a grey picture they mostly just tint it, but the library has black and white film in it too."],
+      rows: [["The one we want", "Rollei Ortho 25. It can't see red, like most film in the silent days, so in a color shot red lips go nearly black."], ["To keep one", "Click its name. The arrow keys and Enter work too."]],
+      run: async () => { await write(() => $("#insp .lutfind"), "ortho"); await pause(500); await press(lutRow("Rollei Ortho 25")); await until(sliderOf("Strength")); await pause(900); await slide(sliderOf("Gamma"), 0.9); await pause(500); } },
+    { id: "kept", n: 5, v: DONE_, pick: LOOK, at: BLUE, in: ["insp"], look: lutBox, by: browseBtn,
+      say: ["Now it looks like a silent film. We brought Gamma down a touch too, and not one shot had to render again."],
+      rows: [["Strength", "Mixes the LUT with the shot as it was. Turn it down if a LUT is too much."], ["+ File", "Uses a .cube LUT of your own."]],
+      then: ["Here's the same shot again."], press: "Play it", run: () => hear(...KING) },
+    { id: "covers", n: 6, v: DONE_, pick: ["use", "silentfilm"], at: BLUE, in: ["tl"], look: useBar("silentfilm"),
+      say: ["A look is on every shot its bar covers. Ours covers the whole film."],
+      rows: [["Only some shots", "Drag an end of the bar."], ["A different look elsewhere", "Make another Look card, and put it on those shots."]],
+      then: ["Next, how one shot turns into another. We'll drag this cut sideways."],
+      run: async () => { await stretch(blk("j2"), blk("j2"), 34); scene({ ...DONE_, dis: 24 }); await pause(500); await hear(335, 405); } },
+    { id: "dissolve", n: 7, v: { ...DONE_, dis: 24 }, at: 353, in: ["tl"], look: blk("j2"),
+      say: ["That's a ", b("dissolve"), ". The end of one shot melts into the start of the next. It looks super bad here, so it's coming right back out."],
+      rows: [["To make one", "Drag a cut sideways. The further you drag, the longer it takes."], ["To take it out", "Click it, then press \u2715 beside Dissolve."]],
+      run: async () => { await press(blk("j2")); await press(() => $('#insp button[title="Remove the dissolve"]')); await pause(700); } },
+    { id: "fades", n: 7, v: DONE_, at: 0, in: ["tl"], look: () => $("#track .egrip.fi"),
+      say: ["A fade starts at a shot's top corner."],
+      rows: [["Top left", "Drag it right to fade in from black."], ["Top right", "Drag it left to fade out to black."], ["Sound", "It fades along with the picture, and so does music under the whole film."]],
+      then: ["This one does look good here."],
+      run: async () => { await stretch(() => $("#track .egrip.fi"), () => $("#track .egrip.fi"), 26 / 24 * page.P().zoom); scene({ ...DONE_, fade: true }); await pause(500); await hear(0, 72); } },
+    { id: "upscale", n: 8, wide: true, v: { ...DONE_, fade: true }, pick: ["shot", "s:t_s0"], at: 60, in: ["insp", "tl"], look: takeBtn("Upscale this take"),
+      say: ["Every shot starts out as a small draft, so it renders fast. Upscaling makes it bigger and sharper."],
+      rows: [["Upscale this take", "Does this one shot."], ["Upscale, at the top", "Does the whole film."], ["When to do it", "Last, once you like your shots. If you render a shot again, it has to be upscaled again."]],
+      then: ["Yes, we're sharpening a film that's supposed to look a hundred years old. We'll skip the wait."],
+      run: async () => { await press(takeBtn("Upscale this take"), true); scene({ ...DONE_, fade: true, up: true }); page.select("shot", "s:t_s0"); await pause(900); await hear(26, 120); } },
+    { id: "again", n: 9, wide: true, v: { ...DONE_, fade: true, up: true }, pick: ["shot", "s:t_s0"], at: 60, in: ["insp", "tl"], look: blk("s0"),
+      say: ["H3 draws the shot over again when it upscales, and this time it slipped a little color back in. You never saw it, because the look goes on after."],
+      rows: [["When you're finished", [b("Print Film"), ", at the top, saves the film with everything you've done to it."]]],
+      then: ["Here's that upscaled shot with our look taken off."], press: "Play it",
+      run: async () => { scene({ fade: true, up: true }); page.select("shot", "s:t_s0"); await pause(500); await hear(26, 150); } },
+  ];
   // each one that is watched: its steps, the film at one of them, the film it ends on, and what is said once it is theirs to render
   const WATCHED = {
     sound: { steps: SOUND, film: (P, v) => sceneOf(P, v.on === "all" ? { ...v, on: ALL } : v), last: { written: true, lines: true, loud: true, on: "all" }, n: 11,
@@ -808,18 +900,22 @@ window.H3Tutorial = (page) => {
     talk: { steps: TALK, film: talkOf, last: { taken: false }, n: 8,
       says: { busy: "Your film is rendering. It's three shots, so give it a few minutes.", end: (n) => `That's ${n} seconds, and H3 made every sound in it. Press play to watch it.`,
         seen: ["To have the train under the talking too, do ", b("Your own audio"), " next. It's in Tutorials."] } },
+    finish: { steps: SILENT, film: silentOf, last: { ...DONE_, fade: true, taken: false }, n: 9,
+      says: { busy: "Your film is rendering. It's six shots, so give it a few minutes.", end: (n) => `That's ${n} seconds, with the look already on it. Press play to watch it.`,
+        seen: ["The look's on its card, so try a few LUTs on it. When you like it, press ", b("Print Film"), " at the top to save it."] } },
     fix: { steps: FIX, film: fixOf, last: { takes: 0 }, n: 7,
       says: { busy: "Your shot is rendering.", end: () => "That's your own take of it. Press play to watch it.",
         seen: ["This shot's yours to break now. Change a word, press ", b("Render this shot"), ", and see what H3 does with it."] } },
   }, W = () => WATCHED[which()];
   const scene = (v) => give(TUTS[which()], (P) => W().film(P, v), mark().pics, true);
   const stepAt = () => W().steps.findIndex((w) => !(mark().read || []).includes(w.id));
-  const stands = () => { const P = page.P(); return JSON.stringify([P.cards.map((c) => [c.id, c.name, !!c.speech]), P.shots.map((s) => [s.id, s.len, s.text, s.said, s.join.kind, s.join.len, s.join.text]), P.uses.map((u) => [u.id, u.a, u.b, u.use, u.off, u.run, u.db])]); };
+  const stands = () => { const P = page.P(); return JSON.stringify([P.cards.map((c) => [c.id, c.name, !!c.speech, !!c.bw, c.col, c.lut]), P.shots.map((s) => [s.id, s.len, s.text, s.said, s.join.kind, s.join.len, s.join.text, s.fade, s.dis]), P.uses.map((u) => [u.id, u.a, u.b, u.use, u.off, u.run, u.db])]); };
   let acting = false, stood = "", unhushed = false;   // unhushed: it was unmuted to be heard, and goes back to how they have it
   async function stand(k) {   // the film as it is at that step, and what is open there
     const w = W().steps[k]; if (dlg()) page.closeDialog();
     scene(w ? w.v : W().last);
     if (w && w.pick) page.select(w.pick[0], w.pick[0] === "use" ? "t_" + w.pick[1] : w.pick[1]);
+    if (w && w.at != null) page.player.seek(w.at);   // the frame it is about
     const sc = $("#tlscroll"); if (sc) sc.scrollLeft = 0;
     stood = stands();
     if (w && w.enter) await w.enter();
@@ -854,7 +950,7 @@ window.H3Tutorial = (page) => {
   async function seen(n) { const p = n.closest("#insp, #bin"), q = p && p.getBoundingClientRect(), a = n.getBoundingClientRect(); if (q && (a.top < q.top || a.bottom > q.bottom)) { n.scrollIntoView({ block: "center", behavior: "smooth" }); await pause(500); } }
   async function press(find, only) {   // only: shown, and what it comes to is given instead
     const n = await until(find);
-    await seen(n); await click(find); if (!only) { const x = find(); if (x.matches(".blk")) page.select("shot", x.dataset.ref); else x.click(); } await pause(350);   // a shot is chosen as the mouse goes down
+    await seen(n); await click(find); if (!only) { const x = find(); if (x.matches(".blk")) page.select(x.dataset.ref[0] === "j" ? "join" : "shot", x.dataset.ref); else x.click(); } await pause(350);   // a shot is chosen as the mouse goes down
   }
   async function drop(name, r, off) { const n = await until(cardOf_(name)); await seen(n); await pull(cardOf_(name), at_(r, off)); }
   async function choose(find, value) {
@@ -866,7 +962,7 @@ window.H3Tutorial = (page) => {
   }
   async function slide(find, value) {
     const n = await until(find); await seen(n);
-    const q = n.getBoundingClientRect(), from = +n.value, x = (v) => q.left + 8 + (v - n.min) / (n.max - n.min) * (q.width - 16), y = q.top + q.height / 2, N = Math.max(1, Math.abs(value - from));
+    const q = n.getBoundingClientRect(), from = +n.value, x = (v) => q.left + 8 + (v - n.min) / (n.max - n.min) * (q.width - 16), y = q.top + q.height / 2, N = Math.max(12, Math.round(Math.abs(value - from)));
     await go({ x: x(from), y }, 750); await move(running.hand, [{ scale: 1 }, { scale: 0.72 }], 160);
     await Promise.all([go({ x: x(value), y }, 900), (async () => { for (let k = 1; k <= N; k++) { await pause(900 / N); const m = find(); m.value = from + (value - from) * k / N; m.dispatchEvent(new Event("input", { bubbles: true })); } })()]);
     find().dispatchEvent(new Event("change", { bubbles: true })); await move(running.hand, [{ scale: 0.72 }, { scale: 1 }], 160); await pause(300);
@@ -893,7 +989,7 @@ window.H3Tutorial = (page) => {
     const p = page.player, r = running; r.hand.style.display = "none"; p.mute(false); unhushed = true; p.seek(a); p.play();
     try { for (;;) { await wait(50); live(r); const f = p.frameNow(); if (f >= z || f < a) break; } } finally { p.pause(); r.hand.style.display = ""; }
   }
-  for (const t of ["keydown", "keyup"]) window.addEventListener(t, (e) => { if (!acting) return; if (t === "keydown") stop(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
+  for (const t of ["keydown", "keyup"]) window.addEventListener(t, (e) => { if (!acting || !e.isTrusted) return; if (t === "keydown") stop(); e.preventDefault(); e.stopImmediatePropagation(); }, true);
   // several things looked at as one
   const around = (...ns) => { const q = ns.filter(Boolean).map((n) => n.getBoundingClientRect()); if (!q.length) return null;
     const l = Math.min(...q.map((r) => r.left)), t_ = Math.min(...q.map((r) => r.top)), r_ = Math.max(...q.map((r) => r.right)), m = Math.max(...q.map((r) => r.bottom)); return { matches: () => false, getBoundingClientRect: () => new DOMRect(l, t_, r_ - l, m - t_) }; };
