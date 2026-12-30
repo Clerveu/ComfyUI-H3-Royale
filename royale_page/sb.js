@@ -2759,23 +2759,65 @@
       Object.assign(over.style, { left: end + "px", width: Math.max(0, barW - end) + "px" });
       Object.assign(more.style, { left: a.x + barW + "px", width: Math.max(0, end - barW) + "px", display: n - skip > len ? "" : "none" });
       const can = n - len > 0 || skip > 0; strip.classList.toggle("slide", can); strip.title = can ? "Drag the video along to choose the part these shots get" : "";
-      paint();
+      paint(); peekTick();
     };
     bar._film = put; put(a, z, skip); strips_.push(paint); requestAnimationFrame(paint);   // once it is on the page
     strip.onpointerdown = (e) => {
       if (e.button || e.altKey || !strip.classList.contains("slide")) return;   // nothing to choose between: the bar itself is dragged
       e.stopPropagation(); e.preventDefault(); strip.setPointerCapture(e.pointerId);
-      const s0 = vin(u), hi = Math.max(s0, n - (z.rat + blockLen(z.ref) - a.rat)); let s = s0, on = false;
+      const s0 = vin(u), hi = Math.max(s0, n - (z.rat + blockLen(z.ref) - a.rat)); let s = s0, on = false, came = false;
       strip.onpointermove = (m) => {
         if (!on && Math.abs(m.clientX - e.clientX) < 3) return;
-        on = true; s = Math.max(0, Math.min(hi, Math.round(s0 - (m.clientX - e.clientX) / per))); put(a, z, s); say(`Starts ${secs(s)} into the video`);
+        if (!on && !(sel.ids.length === 1 && [u.id, c.id].includes(sel.ids[0]))) {   // its panel comes in, to see the part that is chosen
+          came = true; leaveBox(); rowSel = new Set(); sel = { type: "use", ids: [u.id] }; for (const x of document.querySelectorAll("#tlin .bar.sel, #tlin .blk.sel")) x.classList.remove("sel"); bar.classList.add("sel"); drawInspector();
+        }
+        on = true; s = Math.max(0, Math.min(hi, Math.round(s0 - (m.clientX - e.clientX) / per))); slid = { id: u.id, skip: s }; put(a, z, s); say(`Starts ${secs(s)} into the video`);
       };
       strip.onpointerup = strip.onpointercancel = (m) => {
         strip.onpointermove = strip.onpointerup = strip.onpointercancel = null; if (!on) return;
-        barMoved = Date.now(); say("");
-        if (m.type === "pointercancel" || s === s0) put(a, z, s0); else edit(() => { if (s) u.in = s; else delete u.in; });
+        barMoved = Date.now(); say(""); slid = null;
+        if (m.type === "pointercancel" || s === s0) { if (came) draw(); else put(a, z, s0); } else edit(() => { if (s) u.in = s; else delete u.in; });
       };
     };
+  }
+  // ---- a video's panel, Preview: the video at the place the marker is at on its bar (off the bar: where the bar starts),
+  // along with a scrub, with the film as it plays, and as it is dragged along in its bar. A card is shown by the bar the
+  // marker is on, or its first; one no bar plays along with the shots is there to be played by itself
+  const peek = { v: null, file: "", c: null, id: null, lab: null, free: false };
+  let slid = null;   // a video being dragged along in its bar: {id, skip}
+  function peekBox(c, u) {
+    if (peek.file !== c.file) {
+      if (peek.v) { peek.v.removeAttribute("src"); peek.v.load(); }
+      const v = peek.v = el("video", { src: viewURL(c.file), preload: "auto" }); peek.file = c.file; v.muted = true;
+      v.onseeked = () => peekTick(); v.onloadedmetadata = () => { shape(); peekStart(); };
+    }
+    const v = peek.v, shape = () => { const cr = peek.c.crop || { w: 1, h: 1 }; if (peek.v.videoWidth) peek.v.style.aspectRatio = peek.v.videoWidth * cr.w / (peek.v.videoHeight * cr.h); };
+    v.style.cssText = clipLook(mkRef(c.file, { crop: c.crop, mirror: c.mirror })) || "";
+    Object.assign(peek, { c, id: u ? u.id : null, lab: el("div", { class: "note" }), free: !(u ? filmed(u) : P.uses.some((x) => x.card === c.id && filmed(x))) });
+    v.controls = peek.free && !c.mirror; peek.lab.style.display = peek.free ? "none" : ""; shape(); if (v.readyState) peekStart();
+    requestAnimationFrame(() => peekTick());
+    return [el("div", { class: "peek" }, v), peek.lab];
+  }
+  function peekStart() {   // one that follows nothing: at its start, or at its end where the shot carries on from there
+    if (!peek.free) { peekTick(); return; }
+    const c = peek.c, u = P.uses.find((x) => x.id === peek.id); peek.v.pause();
+    peek.v.currentTime = u && howOf(u) === "frames" ? Math.max(0, (+c.t1 || peek.v.duration || 0) - 1 / FPS) : (+c.t0 || 0) + 0.5 / FPS;
+  }
+  function peekTick() {
+    const { v, c, lab, free } = peek; if (!v || free) return;
+    const shut = !v.isConnected || !v.closest("details").open, F = shut ? 0 : player.frameNow(), at = shut ? null : startsAt();
+    const mine = shut || !lastL ? [] : slid || peek.id ? P.uses.filter((x) => x.id === (slid ? slid.id : peek.id) && x.card === c.id) : P.uses.filter((x) => x.card === c.id && filmed(x)).sort((x, y) => at.get(x.a) - at.get(y.a));
+    if (!mine.length) { if (!v.paused) v.pause(); return; }
+    let u = mine[0], b = null, k = -1;   // k: how far into the bar the marker is, in frames as rendered
+    for (const it of lastL.items) { if (!onTime(it) || F < it.at || F >= it.at + lenOf(it)) continue;
+      const x = it.kind === "shot" ? it.sh : it.sh.join, R = it.rat + shownToRaw(x, F - it.at), on = mine.find((y) => R >= at.get(y.a) && R < at.get(y.b) + blockLen(y.b));
+      if (on) { u = on; b = x; k = R - at.get(on.a); } }
+    const n = clipFrames(c), f = Math.max(0, k) + (slid ? slid.skip : vin(u)), over = n > 0 && f >= n, t = (+c.t0 || 0) + ((over ? n - 1 : f) + 0.5) / FPS;
+    lab.textContent = k < 0 ? `Where the bar starts: ${secs(f)} into the video` : over ? "At the marker: past the video's end, its last frame" : `At the marker: ${secs(f)} into the video`;
+    if (!v.readyState) return;
+    if (k >= 0 && !over && player.playing() && !edited(b)) {
+      if (v.paused) { v.currentTime = t; v.play().catch(() => {}); } else if (Math.abs(v.currentTime - t) > 0.2 && !v.seeking) v.currentTime = t;
+    } else { if (!v.paused) v.pause(); if (Math.abs(v.currentTime - t) > 0.5 / FPS && !v.seeking) v.currentTime = Math.min(t, Math.max(0, (v.duration || 1e9) - 0.01)); }
   }
   // a copy of a bar to drag about, with what is drawn on it
   const cloneBar = (bar) => { const n = bar.cloneNode(true), from = bar.querySelectorAll("canvas"); n.querySelectorAll("canvas").forEach((c, k) => { if (from[k].width && from[k].height) c.getContext("2d").drawImage(from[k], 0, 0); }); return n; };
@@ -4567,6 +4609,7 @@
     box.append(phead(nm, { left: thumb, kind: kindName + (parent ? " · variant of " + parent.name : "") + (inLib ? " · in the library" : ""),
       right: [c.color ? ibtn("↺", "Back to its kind's colour", () => edit(() => { delete c.color; })) : null, sw] }));
     if (inLib) box.append(el("div", { class: "note", text: "Changes here are kept in the library, not in this film." }));
+    else if (c.kind === "video" && c.file) box.append(sec("peek", "Preview", peekBox(c, sel.type === "use" ? P.uses.find((x) => x.id === one) : null), { open: true, toggled: () => peekTick() }));
     if (sel.type === "use") {   // the bar's own controls, then the card's
       const u = P.uses.find((x) => x.id === one);
       const kids = c.kind === "person" || isFile(c) ? useFields(u, c) : c.kind === "place" ? [prow("Used as", framingPick(framingOf(u), c, (v) => {
@@ -6014,7 +6057,7 @@ void main() {
         return !L || !!L.tex;
       },
       clipNow() { const F = Math.floor(now()), g = segs.find((s) => s.url && F >= s.at && F < s.at + s.out), p = g && pool.find((q) => q.seg === g && q.ready && q.v.readyState >= 2 && q.v.videoWidth); return p ? p.v : null; },   // what is on screen, as rendered
-      play() { play(); }, pause() { if (playing) pause(); }, seek, scrubbing(on) { scrub = !!on; }, frameNow: () => Math.floor(now()), range: () => range.slice(),
+      play() { play(); }, pause() { if (playing) pause(); }, seek, scrubbing(on) { scrub = !!on; }, frameNow: () => Math.floor(now()), playing: () => playing, range: () => range.slice(),
       // the frame on screen at its full size, as a png: what the shader draws, at the clip's own size
       async grab() {
         const p = pool.find((x) => x.seg && x.ready && x.v.videoWidth), F = Math.floor(now()), act = segs.filter((g) => F >= g.at && F < g.at + g.out).slice(0, 2);
@@ -6036,6 +6079,7 @@ void main() {
     if (!h) { h = el("div", { id: "playhead" }); $("#tlin").append(h); }
     const segs = [h, ...[["#ruler", "phR"], ["#track", "phT"]].map(([w, id]) => $("#" + id) || $(w).appendChild(el("div", { id, class: "phseg" })))];
     if (F == null) return;
+    peekTick();
     const it = lastL.items.filter((i) => i.kind === "shot" || (i.sh.join.kind === "flow")).find((i) => { const b = i.kind === "shot" ? i.sh : i.sh.join; return F >= i.at && F < i.at + onScreen(b); });
     if (!it) { for (const g of segs) g.style.display = "none"; return; }
     const b = it.kind === "shot" ? it.sh : it.sh.join;
