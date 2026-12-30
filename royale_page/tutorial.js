@@ -137,8 +137,8 @@ window.H3Tutorial = (page) => {
             join: { kind: "cut", seed: 177119275 } }] },
       begin: (P) => sceneOf(P, SOUND[0].v) },
     // with their own song (the owner, 12-30), so nothing here can know its length or its words: the prompts are true of any song, and there is no finished film to open (theirs)
-    song: { offer: "Make a music video", what: "Your own song, with someone singing it", title: "Automated music video", steps: 7, theirs: true,
-      learn: ["How to get a song's lyrics, along with the time each line is sung", "How to have the whole song split into shots without cutting a line in half", "How to have one person sing while everyone else keeps quiet", "How to write one prompt for every shot, and then change just one of them"],
+    song: { offer: "Make a music video", what: "Your own song, with someone singing it", title: "Automated music video", steps: 8, theirs: true,
+      learn: ["How to get a song's lyrics, and make sure they're on time", "How to split the whole song into shots, and how long to let them be", "How to have one person sing while everyone else keeps quiet", "How to write one prompt for every shot, and then change just one of them"],
       end: ["Have a song ready on your computer, with the singing in it. You'll finish with all of it laid out in shots, and the first of the singing rendered."],
       film: { keystone: true, about: "Zara performs in a music video.", cards: [
           { kind: "person", name: "zara", is: "a clown woman in a silver jacket, a pink belt and black pants", pron: "she", pic: "zarachrome" },
@@ -147,7 +147,7 @@ window.H3Tutorial = (page) => {
         shots: [{ len: 124, text: "" }],
         every: "Zara dances on rooftop in time with the beat, lost in the music. Ricky plays his keytar behind her, grooving with his mouth closed.",
         change: "Zara spins on rooftop with her arms out, lost in the music. Ricky plays his keytar behind her, grooving with his mouth closed." },
-      begin: (P) => { P.shots = []; P.uses = []; P.mv = true; P.song = { artist: "", title: "", lines: [], offset: 0, version: null, who: [P.cards.find((c) => c.name === "zara").id] }; } },
+      begin: (P) => { P.shots = []; P.uses = []; P.mv = true; P.song = { artist: "", title: "", lines: [], offset: 0, version: null, who: [P.cards.find((c) => c.name === "zara").id], auto: { max: 4 } }; } },   // short clips, for them to make longer
     // watched too: the owner's own film of 12-29, to the letter but for the look card's name, on his takes (take), and shot 1 upscaled as well (silent1up)
     finish: { offer: "Give your film a look", what: "Color, film stocks, fades and a sharper picture, on shots you've already made", title: "Color and finishing", steps: 10, go: "Let's watch", watch: true,
       learn: ["What H3 decides about how a shot looks, and what's yours to change afterwards", "How to use black and white, the color settings and over 170 LUTs", "How to add fades and dissolves", "What upscaling does, and when to do it"],
@@ -641,7 +641,7 @@ window.H3Tutorial = (page) => {
     return finish(P, 7, [b("Render")], { busy: "Your film is rendering. The whole video is one shot, so give it a few minutes.", end: (s) => `That's ${s} seconds of Zara tap dancing. Press play to watch it.`,
       seen: ["What you hear is the video's own sound. To have new sound made for it, click the video's bar and untick ", b("Keep the video's own sound"), "."] });
   }
-  // Automated music video: the person's own song through the page's wizard, then its timing by ear, one shot changed and that one rendered. Which shot that is
+  // Automated music video: the person's own song through the page's wizard, its timing by ear and how it is split up first of all, as everything after goes by those; then one shot changed and that one rendered. Which shot that is
   // comes from their lyrics: the first after shot 1 that is sung in (shot 1 is what the others start from). A shot under a song is rendered with every shot before it
   function singing(P, read, sel) {
     if (!read.includes("hello")) return { n: 1, id: "hello", hello: true, say: [] };
@@ -664,59 +664,73 @@ window.H3Tutorial = (page) => {
           : { n: 2, id: "find" + blank, act: () => (blank && !quiet ? null : look_()), by: find, say: [blank ? "Type in who the song is by and what it's called. Then press " : "Check that the artist and title are right, then press ", b("Find lyrics"), ". It looks them up on lrclib.net, where people share lyrics with the time each line is sung."] };
       }
       const list = () => find() && find().querySelector("select");
-      if (!read.includes("lyrics")) return at ? to(2, 0) : { n: 2, id: "lyrics", look: () => find() && (find().closest(".part") || find()), next: "lyrics", say: [`${lines.length} lines, and each one has the time it's sung. The rest is worked out from those times:`],
+      if (!read.includes("lyrics")) return at ? to(2, 0) : { n: 2, id: "lyrics", look: find, next: "lyrics", say: [`${lines.length} lines, and each one has the time it's sung. The rest is worked out from those times:`],
         rows: [["What she sings in a shot", "Each shot is sent only the lines sung during it."], ["Where a shot ends", "Just before a line starts, so nobody gets cut off halfway through one."]],
         then: list() && list().options.length > 1 ? ["There's more than one version of this song. The one closest in length to your file was picked, because a radio edit and an album version have their lines at different times."] : null };
+      // on time first: whatever is off here is off in every shot
+      const ear = () => $("#dlg .ear"), play_ = () => $("#dlg .earplay"), row = (t) => () => [...document.querySelectorAll("#dlg .wizbody .pr")].find((x) => x.textContent.startsWith(t)), split = page.split() || { clips: [], late: [] }, max = (S.auto || {}).max || 15;
+      if (!read.includes("timing")) {
+        if (at) return to(3, 0);
+        if (!read.includes("heard") && !page.hearing()) return { n: 3, id: "listen", act: play_, show: () => click(play_), say: ["Next, check that the words are on time. Your shots get cut to them, so if they're off here, they're off everywhere. Press play, and each line should light up as it's sung."],
+          then: S.version && S.version.moved ? [`They didn't quite match your file, so they've already been moved ${Math.abs(S.version.moved).toFixed(2)} seconds ${S.version.moved < 0 ? "earlier" : "later"}. Make sure that's right.`] : null };
+        return { n: 3, id: "timing", seen: "heard", look: () => around(ear(), row("Timing")()), next: "timing", after: page.hush, say: ["If they light up on time, you're done here. If they don't, fix it while it plays:"],
+          rows: [["Lit up too early", [b("▶"), " beside ", b("Timing"), " moves every line later."]], ["Lit up too late", [b("◀"), " moves every line earlier. Hold Shift for bigger steps, either way."]], ["Way off", "Try another version of the song in the list above, if there is one."]] };
+      }
+      // then how long the clips can be: from short ones, which don't fit, to long ones, which do
+      if (!read.includes("length")) {
+        if (at) return to(4, 0);
+        const n = split.clips.length, late = split.late.length;
+        if (!read.includes("short")) return { n: 4, id: "short", look: ear, next: "short", say: [`This is how your song gets split up if no shot or bridge can be longer than ${max} seconds. That's ${n} of them.`, late ? ` The red marks are the ${late === 1 ? "one that starts" : late + " that start"} in the middle of a line.` : ""] };
+        if (!read.includes("long") && (max < 10 || held)) return { n: 4, id: "longer", act: row("Longest clip"), by: ear, say: ["Now drag ", b("Longest clip"), " to the right, and watch what happens to ", late ? "the red marks." : "them."] };
+        return { n: 4, id: "length", seen: "long", look: row("Longest clip"), next: "length", say: ["The shorter your clips are, the harder it is to get everything to line up. The more leeway you give it, the easier it is to fit whole lines into every shot, and that generally gets the best results."],
+          then: ["Set it to whatever you like. It's only a limit, so clips still end sooner wherever the lyrics call for it. 15 seconds is the most H3 can make in one go."] };
+      }
       const tick_ = (c) => () => $(`#dlg .wrow[data-id="${c.id}"] .tk`), singers = (use || S).who || [];
-      if (!singers.length) return at === 1 ? { n: 3, id: "sings", act: tick_(who), show: () => click(tick_(who)), say: ["Nobody's singing now. Tick ", b("sings"), " for ", nameOf(who), "."] } : at ? to(3, 1) : next(3, ["Now for who sings it."]);
-      if (!read.includes("who")) return at === 1 ? { n: 3, id: "who", look: tick_(P.cards.find((c) => c.id === singers[0]) || who), next: "who", say: [b("sings"), " says whose mouth the lyrics come out of."],
+      if (!singers.length) return at === 1 ? { n: 5, id: "sings", act: tick_(who), show: () => click(tick_(who)), say: ["Nobody's singing now. Tick ", b("sings"), " for ", nameOf(who), "."] } : at ? to(5, 1) : next(5, ["Now for who sings it."]);
+      if (!read.includes("who")) return at === 1 ? { n: 5, id: "who", look: tick_(P.cards.find((c) => c.id === singers[0]) || who), next: "who", say: [b("sings"), " says whose mouth the lyrics come out of."],
           rows: [["While there's singing", "The shot is sent the words, and told that her lips match the recording."], ["While there isn't", "In an intro or a solo, the shot is told that nobody speaks. Otherwise H3 might have them mouth along to the music."]],
-          then: ["For a duet, tick both. You can then choose who sings each line in ", b("Lyrics"), "."] } : at ? to(3, 1) : next(3, ["Now for who sings it."]);
-      if (at < 2) return next(3, [at ? "Now for where they are." : "Now for who sings it."]);
-      if (at === 2) return next(3, [nameOf(place), " is already set to ", b("that exact framing"), ", so the camera and the background stay put for the whole song."]);
-      const box = () => $("#dlg .wizbody textarea"), rows_ = () => { const w = box() && box().closest(".fld").parentElement; return w && around(w.children[0], w.children[1]); };
-      if (!read.includes("pace")) return { n: 4, id: "pace", look: rows_, next: "pace", say: ["This is how your song gets divided up."],
-        rows: [["Longest clip", "Every shot and bridge runs as long as it can up to this, then ends just before a line. Set it lower for more shots and a faster pace."], ["Joined by", "Bridges carry one shot into the next, so the whole song plays as one take. With cuts, each shot just starts."]] };
+          then: ["For a duet, tick both. You can then choose who sings each line in ", b("Lyrics"), "."] } : at ? to(5, 1) : next(5, ["Now for who sings it."]);
+      if (at < 2) return next(5, [at ? "Now for where they are." : "Now for who sings it."]);
+      if (at === 2) return next(5, [nameOf(place), " is already set to ", b("that exact framing"), ", so the camera and the background stay put for the whole song."]);
+      const box = () => $("#dlg .wizbody textarea");
+      if (!read.includes("joins")) return { n: 6, id: "joins", look: row("Joined by"), next: "joins", say: ["Bridges carry each shot into the next, so the whole song plays as one take. With cuts, each shot just starts. We'll use bridges."] };
       const mine = every && every !== F.every, field = () => box() && box().closest(".fld");
-      if (!every && !read.includes("true")) return { n: 4, id: "true", look: field, next: "true", say: ["What you write here goes in every shot and every bridge, however many your song needs. So it should be true from start to finish."],
+      if (!every && !read.includes("true")) return { n: 6, id: "true", look: field, next: "true", say: ["What you write here goes in every shot and every bridge, however many your song needs. So it should be true from start to finish."],
         rows: [["Leave out the singing", `It's added for you wherever there are lyrics. If it's in here, ${cap(who.name)} is told to sing through the intro too.`], ["Say what his mouth does", `While she sings, nothing is said about ${cap(other.name)}'s mouth. If you don't mention it, he might sing along.`]] };
-      if (!every || (mine && !read.includes("every"))) return { n: 4, id: "every" + (mine ? "own" : copied === "every" ? "paste" : "copy"), by: field, eg: F.every, copy: "every", act: () => (mine && quiet ? nextOne() : mine || copied === "every" ? box() : $("#tutfx .copy")), next: mine ? "every" : null,
+      if (!every || (mine && !read.includes("every"))) return { n: 6, id: "every" + (mine ? "own" : copied === "every" ? "paste" : "copy"), by: field, eg: F.every, copy: "every", act: () => (mine && quiet ? nextOne() : mine || copied === "every" ? box() : $("#tutfx .copy")), next: mine ? "every" : null,
         say: !mine && copied === "every" ? ["Now click in the box and press ", b("Ctrl+V"), " to paste it in."] : ["This one works for any song. She dances, he plays, and only his mouth is mentioned. Press ", b("Copy"), "."] };
-      return { n: 4, id: "make", act: go_, show: () => click(go_), say: ["That's all it needs. This lays out the shots, and nothing gets rendered yet. Press ", b("Make the film"), "."] };
+      return { n: 6, id: "make", act: go_, show: () => click(go_), say: ["That's all it needs. This lays out the shots, and nothing gets rendered yet. Press ", b("Make the film"), "."] };
     }
     const [one] = P.shots, flows = P.shots.slice(0, -1).filter((s) => s.join.kind === "flow").length, block_ = (r) => () => $(`#track .blk[data-ref="${r}"]`), first = () => $("#lanes .songrow .ly"), auto_ = () => $(".lane.song .ln .hb");
-    if (!read.includes("laid")) return { n: 5, in: ["tl"], id: "laid", look: () => around(spot(one)(), one.join.kind === "flow" && block_("j:" + one.join.id)(), first()), next: "laid",
+    if (!read.includes("laid")) return { n: 7, in: ["tl"], id: "laid", look: () => around(spot(one)(), one.join.kind === "flow" && block_("j:" + one.join.id)(), first()), next: "laid",
       say: [`That's your whole song, in ${P.shots.length} shots${flows ? ` and ${flows} bridges` : ""}. They all have your prompt in them. Under them is the song, with each line where it's sung.`] };
-    if (!read.includes("timing")) {
-      const tab = () => $('#binp .tabs [data-tab="lyr"]'), k = S.lines.indexOf(lines[0]), line_ = () => $(`#bin .lyr .l[data-k="${k}"] .t`), play_ = () => $("#view .cap .pp:not(.pp0):not(.loopbtn)");
-      if (lay.binTab !== "lyr") return { n: 5, in: ["bin"], id: "lyrtab", act: tab, show: () => click(tab), say: ["Open ", b("Lyrics"), "."] };
-      if (!read.includes("heard") && !page.player.playing()) return !$("#bin .lyr .l.now") ? { n: 5, in: ["bin"], id: "line", act: line_, show: () => click(line_), say: ["Before you change anything, check that the words are on time. Click the first line to go to where it's sung."] }
-        : { n: 5, id: "listen", act: play_, show: () => click(play_), say: ["Press play. There's no picture yet, so you'll only hear the song. Watch the lyrics on the left: each line should light up as it's sung."] };
-      return { n: 5, in: ["bin"], id: "timing", seen: "heard", look: () => $("#bin .lyrtime"), next: "timing", after: () => page.player.pause(), say: ["If they light up on time, there's nothing to do here."],
-        rows: [["They're all early, or all late", ["Auto tries to match them to the singing, and the arrows move them by hand. Then press ", b("Auto timeline"), " beside the song, so the shots end in the right places again."]], ["Just one is off", "Drag it to where it belongs, on the song under your shots."]] };
-    }
     const n = Math.max(P.shots.length > 1 ? 1 : 0, P.shots.findIndex((s, i) => i > 0 && page.sung("s:" + s.id))), it = P.shots[n], t = (it.text || "").trim(), base = every || F.every, ours = base === F.every, isNew = !!t && t !== base;
     const sung = () => { const x = $("#insp .sungl"); return x && (x.closest(".part") || x); };
     if (!read.includes("kept")) {
       if (!isNew || (t !== F.change && !read.includes("change"))) {
-        if (!open(it)) return { n: 6, in: ["tl"], id: "openit", act: spot(it), show: () => click(spot(it)), say: [`The same thing for a whole song gets old, so let's change what she does in one of the shots. Click shot ${n + 1}.`] };
-        if (page.sung("s:" + it.id) && !read.includes("sung")) return { n: 6, in: ["insp"], id: "sung", look: sung, next: "sung", say: ["This is what gets sung during this shot. It's sent along with your prompt, so you never have to type lyrics into a shot."] };
-        const s = { n: 6, in: ["insp", "tl"], by: words };
+        if (!open(it)) return { n: 7, in: ["tl"], id: "openit", act: spot(it), show: () => click(spot(it)), say: [`The same thing for a whole song gets old, so let's change what she does in one of the shots. Click shot ${n + 1}.`] };
+        if (page.sung("s:" + it.id) && !read.includes("sung")) return { n: 7, in: ["insp"], id: "sung", look: sung, next: "sung", say: ["This is what gets sung during this shot. It's sent along with your prompt, so you never have to type lyrics into a shot."] };
+        const s = { n: 7, in: ["insp", "tl"], by: words };
         if (isNew) return { ...s, id: "changeown", act: quiet ? nextOne : words, next: "change", say: ["Only this shot has changed. The others still say what they did."] };
         if (!ours) return { ...s, id: "change", act: words, say: ["Change one thing she does here, and leave the rest as it is."] };
         return { ...s, text: F.change, eg: F.change.split(/(spins|with her arms out)/).map((x, i) => (i % 2 ? { text: x, lit: true } : x)), copy: "change", ...(copied === "change" ? { id: "changepaste", act: words, say: ["Now click in the prompt, press ", b("Ctrl+A"), " to select all of it, and ", b("Ctrl+V"), " to paste over it."] }
           : { id: "changecopy", act: () => $("#tutfx .copy"), say: ["It's the same prompt, with only the parts that are lit up changed. Press ", b("Copy"), "."] }) };
       }
-      return { n: 6, in: ["tl"], id: "kept", look: auto_, letGo: true, next: "kept", say: [b("Auto timeline"), " divides the song up again, with new shots. Anything you changed in the old ones goes with them, so get the lyrics and the length of your shots right first, and make your changes after."] };
+      return { n: 7, in: ["tl"], id: "kept", look: auto_, letGo: true, next: "kept", say: ["If you want different lengths later, or the words were off after all, ", b("Auto timeline"), " splits the song up again. It does that with new shots, so anything you changed in the old ones is gone. That's why the timing and the lengths came first."] };
     }
     const ref = "s:" + it.id, bad = tried && $("#status").classList.contains("bad"), press = () => [...document.querySelectorAll("#insp .takes button")].find((x) => x.textContent === "Render this shot");
-    if (page.busy()) return { n: 7, id: "busy", bar: true, say: [n ? `Your video is rendering, from the start of the song to the end of shot ${n + 1}. The shots are made first, then what's between them.` : "Your shot is rendering."], live: () => $("#status").textContent };
-    if (page.stateOf(ref) !== "ok") return !open(it) ? { n: 7, in: ["tl"], id: "openrender", act: spot(it), show: () => click(spot(it)), say: [`Click shot ${n + 1} again, to render it.`] }
-      : { n: 7, in: ["insp"], id: "render" + bad, act: press, show: () => click(press), live: bad ? () => $("#status").textContent : null, say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render this shot"), " to try again."]
-        : ["A whole song takes a long time to render, so make sure you like what you're getting first. Press ", b("Render this shot"), ".", n ? " Everything before it gets made too, so that it lands on the right part of the song." : ""] };
-    if (!played) return { n: 7, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), fill: () => page.player.seek(0), say: [`That's the first ${Math.round(P.shots.slice(0, n + 1).reduce((f, s, i) => f + s.len + (i < n && s.join.kind === "flow" ? s.join.len : 0), 0) / 24)} seconds of your music video. Press play to watch it.`] };
+    const upto = P.shots.slice(0, n + 1).flatMap((x, i) => (i < n && x.join.kind === "flow" ? ["s:" + x.id, "j:" + x.join.id] : ["s:" + x.id])), many = upto.length, between = many - n - 1, ready = page.stateOf(ref) === "ok";
+    if (n && !ready && !page.busy() && !tried && !read.includes("along")) return { n: 8, in: ["tl"], id: "along", wide: true, look: () => around(...upto.map((r) => block_(r)())), next: "along",
+      say: [`We're about to render shot ${n + 1}, to see it before you wait for the whole song. It can't be made by itself though, so all ${many} of these get made:`],
+      rows: [["Shot 1", ["You have ", b("Keystone"), " on, so every shot starts from the first frame of shot 1. That has to exist first."]], [between ? "Everything in between" : n > 1 ? "The shots in between" : "In this order", "The song is one long recording. Making them in a row from the start is how each one gets its own part of it."]],
+      then: ["None of it is wasted. It's the start of your video, and it won't be made again when you render the rest."] };
+    if (page.busy()) return { n: 8, id: "busy", bar: true, say: [n ? `${many} clips are rendering, from the start of your song to the end of shot ${n + 1}.${between ? " The shots are made first, then the bridges between them." : ""}` : "Your shot is rendering."], live: () => $("#status").textContent };
+    if (page.stateOf(ref) !== "ok") return !open(it) ? { n: 8, in: ["tl"], id: "openrender", act: spot(it), show: () => click(spot(it)), say: [`Click shot ${n + 1} again, to render it.`] }
+      : { n: 8, in: ["insp"], id: "render" + bad, act: press, show: () => click(press), live: bad ? () => $("#status").textContent : null, say: bad ? ["That didn't render. Here is what was said about it. Press ", b("Render this shot"), " to try again."]
+        : [n ? `Press ` : "A whole song takes a long time to render, so make sure you like what you're getting first. Press ", b("Render this shot"), n ? `, and all ${many} get made.` : "."] };
+    if (!played) return { n: 8, id: "end", bar: true, last: true, act: () => $("#view .cap .pp:not(.pp0):not(.loopbtn)"), fill: () => page.player.seek(0), say: [`That's the first ${Math.round(P.shots.slice(0, n + 1).reduce((f, s, i) => f + s.len + (i < n && s.join.kind === "flow" ? s.join.len : 0), 0) / 24)} seconds of your music video. Press play to watch it.`] };
     const left = P.shots.flatMap((s, i) => (i < P.shots.length - 1 && s.join.kind === "flow" ? ["s:" + s.id, "j:" + s.join.id] : ["s:" + s.id])).filter((r) => page.stateOf(r) !== "ok").length;
-    return { n: 7, id: "seen", bar: true, done: true, say: [...(left ? ["Press ", b("Render"), ` to make the other ${left}, and leave it running. `] : []), "Everything from the other tutorials works in here too, so she can change clothes or turn up somewhere else between verses."] };
+    return { n: 8, id: "seen", bar: true, done: true, say: [...(left ? ["Press ", b("Render"), ` to make the other ${left}, and leave it running. `] : []), "Everything from the other tutorials works in here too, so she can change clothes or turn up somewhere else between verses."] };
   }
   // ---- one that is watched: at each step the hand works the page's own controls, and the film becomes what that comes to. What is said is about what
   // has just happened, and ends on what comes next, so one press goes with one line. A step: v, the film as it stands (sceneOf); pick, what is selected; enter,

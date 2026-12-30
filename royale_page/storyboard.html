@@ -589,6 +589,9 @@
   .wiz .wizsteps button i { flex:none; width:18px; height:18px; line-height:18px; border-radius:50%; text-align:center; font-style:normal; font-size:11px; background:var(--line); color:var(--text); transition:background .15s; }
   .wiz .wizsteps button.on { color:var(--text); border-color:var(--accent); } .wiz .wizsteps button.on i { background:var(--accent); color:#fff; } .wiz .wizsteps button.done i { background:#4f8dff55; }
   .wiz .wizbody { min-height:300px; max-height:60vh; overflow:auto; padding-right:4px; }
+  .ear { margin:8px 0 2px; } .ear .row { gap:10px; align-items:center; } .ear .earplay { flex:none; width:38px; height:38px; font-size:14px; } .ear .earsays { flex:1; min-width:0; font-size:12px; line-height:19px; color:var(--dim); }
+  .ear .earsays div { height:19px; padding:0 8px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; } .ear .earsays .now { font-size:13px; font-weight:600; color:#0b0d10; } .ear .earsays .now:not(:empty) { background:var(--b); border-radius:4px; }
+  .ear canvas { display:block; width:100%; height:58px; margin-top:6px; cursor:pointer; touch-action:none; } .ear .earsum { min-height:16px; margin-top:3px; }
   .wizfile { gap:8px; align-items:center; font-size:12.5px; } .wizfile .grow { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .wrow { display:flex; gap:10px; align-items:flex-start; padding:8px 0; border-bottom:1px solid var(--line); }
   .wrow .wpic { flex:none; display:flex; gap:4px; } .wrow .wth { width:64px; height:64px; object-fit:cover; border-radius:5px; display:flex; align-items:center; justify-content:center; font-size:10.5px; color:var(--dim); background:var(--bg); }

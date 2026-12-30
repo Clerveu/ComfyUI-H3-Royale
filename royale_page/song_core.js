@@ -7,7 +7,7 @@
 //   SONG.parseLRC(text)                  -> [{t, text}]
 //   SONG.toLRC(lines)                    -> the same lines as .lrc text
 //   SONG.autoOffset(lines, an)           -> {offset, sure}: how far the lyrics have to move to land on the singing in this file
-//   SONG.fill(o)                         -> {pieces: [{shot, bridge}], used}: clips over a stretch, as long as they can be, each cut just ahead of a sung line
+//   SONG.fill(o)                         -> {pieces: [{shot, bridge}], used, late}: clips over a stretch, as long as they can be, each cut just ahead of a sung line
 (function () {
   const FPS = 24, HOP = 100, MIN_LEN = 22, MAX_LEN = 362;   // the engine's numbers (royale_fields.py, storyboard.py)
   const LANGS = ["English", "Spanish", "French", "German", "Italian", "Portuguese", "Japanese", "Korean", "Chinese", "Russian", "Dutch", "Swedish", "Polish"];
@@ -113,10 +113,11 @@
   //     with the bridge out of a shot that is there already}
   // Clips joined by cuts add up to 17k + 5 for each of them, so which frame they can end on is set by how many there
   // are: the last few frames are never worth another clip, or the count comes from that and not from the longest clip.
-  // -> {pieces: [{shot, bridge}] (frames; bridge: the bridge after it as rendered, 0 = a cut or the end), used: frames covered, lead: that first bridge on screen}
+  // -> {pieces: [{shot, bridge}] (frames; bridge: the bridge after it as rendered, 0 = a cut or the end), used: frames covered, lead: that first bridge on screen,
+  //     late: the frames where a clip starts on a line or inside one}
   function fill(o) {
     const end = Math.floor(o.frames), H = 5, lines = [...(o.lines || [])].sort((a, b) => a - b), beats = o.beats || [];
-    if (end < MIN_LEN) return { pieces: [], used: 0 };
+    if (end < MIN_LEN) return { pieces: [], used: 0, late: [] };
     const maxF = Math.min(MAX_LEN, Math.max(MIN_LEN, Math.round((o.max || 15) * FPS)));
     const shots = [], owns = [];   // what a shot, and a bridge, can add on screen
     for (let g = MIN_LEN; g <= MAX_LEN; g += 17) { if (g <= maxF || !shots.length) shots.push(g); if (g - 2 * H <= maxF || !owns.length) owns.push(g - 2 * H); }
@@ -170,13 +171,14 @@
         if (v < cs[e]) { cs[e] = v; ps[e] = f; }
       }
     }
-    if (bestAt < 0) return { pieces: [], used: 0 };
-    const out = [{ shot: bestLen, bridge: 0 }]; let lead = 0;
+    if (bestAt < 0) return { pieces: [], used: 0, late: [] };
+    const out = [{ shot: bestLen, bridge: 0 }], late = [], note = (f) => { if (f > 0 && cut[f] >= 40) late.unshift(f); }; let lead = 0;
     for (let f = bestAt; f > 0;) {   // back along the way it came
-      if (o.bridges) { const b0 = ps[f], s0 = pb[b0]; if (!b0) { lead = f; break; } out.unshift({ shot: b0 - s0, bridge: f - b0 + 2 * H }); f = s0; }
+      note(f);
+      if (o.bridges) { const b0 = ps[f], s0 = pb[b0]; note(b0); if (!b0) { lead = f; break; } out.unshift({ shot: b0 - s0, bridge: f - b0 + 2 * H }); f = s0; }
       else { const s0 = ps[f]; out.unshift({ shot: f - s0, bridge: 0 }); f = s0; }
     }
-    return { pieces: out, used: bestAt + bestLen, lead };
+    return { pieces: out, used: bestAt + bestLen, lead, late };
   }
 
   window.SONG = { FPS, LANGS, analyze, beats, findLyrics, parseLRC, toLRC, autoOffset, fill };

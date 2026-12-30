@@ -4516,7 +4516,8 @@
         if (late) box.append(el("div", { class: "note warn", text: late })); }
       box.append(hushTick([b]));
       if (lay.sentView) { box.append(el("div", { id: "sentpre", class: "svbox" })); setTimeout(fillSent, 0); }
-      box.append(part("Takes", takesRow(ref)));
+      const along = isShot && !job && besideOf(ref) ? scopeOf(ref).filter((r) => r === ref || stateOf(r) !== "ok") : [];
+      box.append(part("Takes", [takesRow(ref), along.length > 2 ? el("div", { class: "note", text: `Renders ${along.length} clips: this one and everything before it.` }) : null]));
       box.append(lenRow(b));
       {   // done to the take once it is rendered
         const after = [volumeRow(b)];
@@ -6478,11 +6479,6 @@ void main() {
     ta.focus({ preventScroll: true }); ta.setSelectionRange(from, to);
     if (!document.execCommand("insertText", false, x)) { ta.setRangeText(x, from, to, "end"); ta.dispatchEvent(new Event("input", { bubbles: true })); }
   }
-  function toClip(text) {   // the page is often open from another machine, where a browser has no clipboard of its own to offer
-    const t = el("textarea", { style: "position:fixed;left:0;top:0;opacity:0" }), was = document.activeElement, keep_ = was && was.selectionStart != null ? [was.selectionStart, was.selectionEnd] : null;
-    t.value = text; document.body.append(t); t.select(); document.execCommand("copy"); t.remove();
-    if (was && was !== document.body) { was.focus({ preventScroll: true }); if (keep_) was.setSelectionRange(...keep_); }
-  }
   const bare = (t) => ` ${(t || "").toLowerCase().replace(/[’']/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim()} `;
   // under a prompt: the lines heard there. A click puts one in at the cursor; one already in the words is ticked
   function spokenHere(box, ref, ta) {
@@ -6494,7 +6490,7 @@ void main() {
     for (const l of here) {
       const inIt = has.includes(bare(l.text));
       box.append(el("button", { class: "spokenl" + (inIt ? " in" : ""), "data-n": l.n, title: inIt ? "It is in your prompt" : "Put it in your prompt", onpointerdown: (e) => e.preventDefault(),
-        onclick: () => { const a = ta.selectionStart, z = ta.selectionEnd; toClip(`"${l.text}"`); putSaid(ta, l.text, a, z); } },
+        onclick: () => { putSaid(ta, l.text, ta.selectionStart, ta.selectionEnd); } },
         el("b", { text: "/" + l.n }), el("span", {}, l.from ? el("i", { text: "… ", title: "It starts in the shot or bridge before" }) : null, l.text, l.to ? el("i", { text: " …", title: "It goes on in the next shot or bridge" }) : null), el("em", { text: inIt ? "✓" : "" })));
     }
   }
@@ -6918,9 +6914,10 @@ void main() {
     const list = () => { vers.textContent = ""; for (const v of found) vers.append(el("option", { value: v.id, text: `${v.artistName} – ${v.trackName} · ${mmss(v.duration)}${v.albumName ? " · " + v.albumName : ""}` }));
       vers.style.display = found.length > 1 ? "" : "none"; };
     if (S.version && found.some((v) => v.id === S.version.id)) { list(); vers.value = S.version.id; }
+    const moved = () => (S.version && S.version.moved && S.version.moved === S.offset ? ` Moved ${Math.abs(S.offset).toFixed(2)} s ${S.offset < 0 ? "earlier" : "later"} to sit on the singing.` : "");
     const use = (v) => { edit(() => { S.lines = SONG.parseLRC(v.syncedLyrics); S.version = { id: v.id, name: `${v.artistName} – ${v.trackName}`, dur: v.duration }; S.offset = 0; });
       msg.className = "note"; msg.textContent = `${S.lines.filter((l) => l.text).length} lines.`;
-      if (c) analysis(c).then((an) => { const r = SONG.autoOffset(lyricLines(), an); if (P.song === S && r.sure && Math.abs(r.offset) >= 0.05) { edit(() => { S.offset = +r.offset.toFixed(2); }); msg.textContent += ` Moved ${Math.abs(r.offset).toFixed(2)} s ${r.offset < 0 ? "earlier" : "later"} to sit on the singing.`; } if (after) after(); }, () => after && after());
+      if (c) analysis(c).then((an) => { const r = SONG.autoOffset(lyricLines(), an); if (P.song === S && r.sure && Math.abs(r.offset) >= 0.05) { edit(() => { S.offset = S.version.moved = +r.offset.toFixed(2); }); msg.textContent += moved(); } if (after) after(); }, () => after && after());
       else if (after) after(); };
     const go = el("button", { text: "Find lyrics", onclick: async () => {
       if (!title.value.trim()) { msg.className = "note warn"; msg.textContent = "Type the song's title."; return; }
@@ -6931,7 +6928,7 @@ void main() {
       catch (e) { msg.className = "note warn"; msg.textContent = "The lookup didn't answer: " + e.message; }
       go.disabled = false; } });
     vers.onchange = () => { const v = found.find((x) => String(x.id) === vers.value); if (v) use(v); };
-    if (S.version) msg.textContent = `${S.version.name}: ${S.lines.filter((l) => l.text).length} lines.`; else if (S.lines.length) msg.textContent = `${S.lines.filter((l) => l.text).length} lines.`;
+    if (S.version) msg.textContent = `${S.version.name}: ${S.lines.filter((l) => l.text).length} lines.${moved()}`; else if (S.lines.length) msg.textContent = `${S.lines.filter((l) => l.text).length} lines.`;
     return el("div", { class: "lyfind" }, el("div", { class: "row", style: "gap:6px" }, artist, title, go), vers, msg);
   }
   function findDialog() { dialog(dlgHead("Find the lyrics"), lyricFind(null), dlgFoot(null, el("button", { class: "go", text: "Done", onclick: closeDialog }))); }
@@ -6996,12 +6993,14 @@ void main() {
     return { max, bridges: a.bridges == null ? joinsAs() !== "cut" : !!a.bridges, every: a.every || "" };
   }
   // the longest clip, cut or bridge, and words for every clip: the same rows in the wizard and in Auto timeline's own window
-  function paceRows() {
+  const clipSlider = (live) => { const set = (v) => { snap(); const a = theSong().auto = theSong().auto || {}; if (v === 15) delete a.max; else a.max = v; save(); if (live) live(); };
+    return slider("Longest clip", { min: 2, max: 15, step: 1, value: autoOpts().max, rest: 15, fmt: (v) => v + " s", set, live: live ? (v) => live(v) : null,
+      tip: "Each shot and bridge runs as long as this allows and ends just ahead of a sung line, so no line is cut in two. Lower it for faster cutting." }); };
+  function paceRows(length = true) {   // length: false in the wizard, where it is set with the song
     const A = () => (theSong().auto = theSong().auto || {}), o = autoOpts(), keep = (fn) => { snap(); fn(A()); save(); };
-    const wrap = el("div", {}), redo = () => { wrap.replaceWith(paceRows()); };
+    const wrap = el("div", {}), redo = () => { wrap.replaceWith(paceRows(length)); };
     const seg = (opts, cur, on) => el("div", { class: "seg" }, ...opts.map(([k, t, tip]) => el("button", { class: cur === k ? "on" : "", text: t, title: tip || null, onclick: () => { keep((a) => on(a, k)); redo(); } })));
-    wrap.append(slider("Longest clip", { min: 2, max: 15, step: 1, value: o.max, rest: 15, fmt: (v) => v + " s", set: (v) => keep((a) => { if (v === 15) delete a.max; else a.max = v; }),
-        tip: "Each shot and bridge runs as long as this allows and ends just ahead of a sung line, so no line is cut in two. Lower it for faster cutting." }),
+    wrap.append(...(length ? [clipSlider()] : []),
       prow("Joined by", seg([[true, "Bridges", "One shot runs into the next with no cut"], [false, "Cuts", "The next shot simply starts"]], o.bridges, (a, k) => { a.bridges = k; })));
     const ev = el("textarea", { class: "one", rows: 2, placeholder: "Optional. Say what is on screen in every clip: zara dances in the rain." }); ev.value = o.every;
     ev.onfocus = () => snap(); ev.oninput = () => { A().every = ev.value; save(); };
@@ -7069,6 +7068,57 @@ void main() {
     });
     analysis(c).catch(() => say("Couldn't read that file as sound.", true));
   }
+  // the part of the song the film covers, and what divides it, as SONG.fill takes them
+  function songParts(c, dur) {
+    const S = theSong(), t0 = +c.t0 || 0, t1 = +c.t1 || dur, off = +S.offset || 0;
+    return { t0, t1, frames: Math.round((t1 - t0) * FPS), lineAt: S.lines.filter((l) => (l.text || "").trim()).map((l) => (l.t + off - t0) * FPS),
+      beatAt: ((songAn.get(c.file) || {}).beats || []).map((t) => (t - t0) * FPS).filter((f) => f >= 0) };
+  }
+  function songSplit(max) {   // the shots and bridges it would be made into: [{f0, n, flow}] on screen, and the frames where one starts on a line or inside one
+    const c = songCardAny(), dur = c && (c.dur || (songAn.get(c.file) || {}).dur); if (!dur) return null;
+    const o = autoOpts(), q = songParts(c, dur), r = SONG.fill({ frames: q.frames, lines: q.lineAt, beats: q.beatAt, max: max || o.max, bridges: o.bridges }), clips = []; let f = 0;
+    for (const p of r.pieces) { clips.push({ f0: f, n: p.shot }); f += p.shot; if (p.bridge) { clips.push({ f0: f, n: p.bridge - 10, flow: true }); f += p.bridge - 10; } }
+    return { ...q, clips, late: r.late };
+  }
+  // The song before there is a film to play it in: played with its lyrics lighting up, so their timing can be set by ear, and under it where each
+  // shot and bridge would end. One sound for as long as the window is open, so drawing the window again doesn't stop it
+  const ear = { a: null, file: "", at: null };
+  const hush = () => { if (ear.a) ear.a.pause(); };
+  function songEar() {
+    const S = theSong(), c = songCardAny(), W = 720, H = 58;
+    if (ear.file !== c.file) { hush(); Object.assign(ear, { a: new Audio(viewURL(c.file)), file: c.file, at: null }); }
+    const a = ear.a, play = el("button", { class: "earplay", title: "Play the song", onclick: () => { if (!a.paused) { a.pause(); return; } player.pause();
+      a.volume = Math.max(0, Math.min(1, +pref.volume || 0.5)); if (ear.at == null) a.currentTime = from(); ear.at = 1; a.play().catch(() => say("The song couldn't be played.", true)); if (!ear.on) { ear.on = true; tick(); } } });
+    const says = [-1, 0, 1].map((k) => el("div", { class: k ? "" : "now" })), cv = el("canvas", { width: W, height: H, title: "Click to go there" }), sum = el("div", { class: "note earsum" });
+    const box = el("div", { class: "ear" }, el("div", { class: "row" }, play, el("div", { class: "earsays" }, ...says)), cv, sum);
+    const first = () => S.lines.filter((l) => (l.text || "").trim())[0], from = () => (first() ? Math.max(0, first().t + (+S.offset || 0) - 3) : +c.t0 || 0);   // a little ahead of the first line
+    let q = null, back = null;
+    const xOf = (t) => (t - q.t0) / (q.t1 - q.t0) * W;
+    box.split = (max) => {   // the strip: the song, its lines, and the clips under it; what is late in red
+      q = songSplit(max); if (!q) return;
+      back = el("canvas", { width: W, height: H }); const g = back.getContext("2d"), an = songAn.get(c.file), fx = (f) => f / q.frames * W;
+      if (an) { const wave = el("canvas", { width: W, height: 32 }); waveInto(wave, an, q.t0, q.t1, false); g.drawImage(wave, 0, 0); }
+      g.fillStyle = "#6cb6ff"; for (const f of q.lineAt) g.fillRect(Math.round(fx(f)), 33, 2, 5);
+      for (const k of q.clips) { g.fillStyle = k.flow ? "#5b6271" : "#8d97ab"; g.fillRect(fx(k.f0), 41, Math.max(1, fx(k.n) - 1), 14); }
+      g.fillStyle = "#ef6b6b"; for (const f of q.late) g.fillRect(Math.round(fx(f)) - 1, 38, 3, 20);
+      const n = q.clips.filter((k) => !k.flow).length, m = q.clips.length - n;
+      sum.textContent = `${n} shot${n === 1 ? "" : "s"}${m ? ` and ${m} bridge${m === 1 ? "" : "s"}` : ""}.${!q.lineAt.length ? "" : q.late.length ? ` ${q.late.length} start${q.late.length === 1 ? "s" : ""} in the middle of a line.` : " No line is cut in half."}`;
+      sum.classList.toggle("warn", q.late.length > 0); box.paint();
+    };
+    box.paint = () => {
+      const on = !a.paused, t = ear.at == null ? from() : a.currentTime; play.textContent = on ? "⏸" : "▶"; play.classList.toggle("on", on);
+      const L = S.lines, T = t - (+S.offset || 0); let k = -1; while (k + 1 < L.length && L[k + 1].t <= T + 0.02) k++;
+      says.forEach((n, i) => { const l = L[k + i - 1], w = l ? (l.text || "").trim() || "♪" : ""; if (n.textContent !== w) n.textContent = w; });
+      const g = cv.getContext("2d"); g.clearRect(0, 0, W, H); if (back) g.drawImage(back, 0, 0); if (q) { g.fillStyle = "#fff"; g.fillRect(xOf(t), 0, 2, H); }
+    };
+    const to = (e) => { if (!q) return; const r = cv.getBoundingClientRect(); ear.at = 1; a.currentTime = Math.max(q.t0, Math.min(q.t1 - 0.05, q.t0 + (e.clientX - r.left) / r.width * (q.t1 - q.t0))); box.paint(); };
+    cv.onpointerdown = (e) => { if (e.button) return; cv.setPointerCapture(e.pointerId); to(e); cv.onpointermove = to; }; cv.onpointerup = () => { cv.onpointermove = null; };
+    a.onpause = a.onseeked = () => { const n = $("#dlg .ear"); if (n) n.paint(); };
+    function tick() { const n = $("#dlg .ear"); if (!n || a !== ear.a) { ear.on = false; a.pause(); return; } if (!a.paused) n.paint(); requestAnimationFrame(tick); }
+    box.split(); box.paint();
+    if (!songAn.has(c.file)) analysis(c).then(() => { if (box.isConnected) box.split(); }, () => {});
+    return box;
+  }
   const songFiles = (take) => ({ accept: "audio/*,video/*", not: "That box takes a sound.", take: async ([f]) => { try { take([await upload(f)]); } catch (e) { say("Couldn't add " + f.name + ": " + e.message, true); } } });
   function wizSong() {
     const S = theSong(), c = songCardAny(), out = [];
@@ -7078,7 +7128,8 @@ void main() {
     if (!c || !c.file) { out.push(addTile("+ The song: a recording with the singing in it", pick, comfy, { wide: true, drop: into })); return out; }
     const dur = c.dur || (songAn.get(c.file) || {}).dur || 0;
     out.push(dropBox(el("div", { class: "row wizfile" }, el("span", { class: "grow", text: c.file.split("/").pop() + (dur ? ` · ${mmss(dur)}` : "") }), addBtn("Replace", pick, comfy)), into));
-    out.push(part("Lyrics", [lyricFind(() => wizPaint()), S.lines.length ? timingRow() : null,
+    const ear_ = songEar();
+    out.push(part("Lyrics", [lyricFind(() => wizPaint()), ear_, S.lines.length ? timingRow() : null, clipSlider(ear_.split),
       el("div", { class: "row cbtns" }, el("button", { text: "Paste lyrics", title: "An .lrc with times, or plain lines for new words on the lines there are", onclick: () => { wizBack(); pasteDialog(); } }))]));
     const lang = el("input", { type: "text", list: "langs" }); lang.value = P.language || ""; lang.onfocus = () => snap(); lang.oninput = () => { P.language = lang.value; changed(); };
     const part1 = (k, ph) => { const i = el("input", { type: "text", placeholder: ph, class: "clk" }); i.value = +c[k] ? mmss(+c[k]) : "";
@@ -7153,7 +7204,7 @@ void main() {
     const was = keepScroll && $("#dlg .wizbody") ? $("#dlg .wizbody").scrollTop : 0, active = keepScroll ? document.activeElement : null;
     if (active && active.closest && active.closest("#dlg .wiz") && /^(INPUT|TEXTAREA)$/.test(active.tagName)) return;   // typing in it: left as it is
     wizAt = step = Math.max(0, Math.min(WIZ.length - 1, step)); dlgBack = null;
-    const body = el("div", { class: "wizbody" }, ...[wizSong, wizCast, wizPlaces, () => [paceRows()]][step]().filter(Boolean));
+    const body = el("div", { class: "wizbody" }, ...[wizSong, wizCast, wizPlaces, () => [paceRows(false)]][step]().filter(Boolean));
     if (basic()) for (const r of body.querySelectorAll('.pr[data-tier="2"], .pr[data-tier="3"]')) r.style.display = "none";   // basic: what every film needs; anything set still shows (its tier is taken off)
     const steps = el("div", { class: "wizsteps" }, ...WIZ.map((t, k) => el("button", { class: k === step ? "on" : k < step ? "done" : "", onclick: () => songWizard(k) }, el("i", { text: String(k + 1) }), t)));
     const end = () => { wizAt = -1; closeDialog(); if (!songBar() && songCardAny() && songCardAny().file && P.shots.length) putSong(); draw(); };
@@ -7177,13 +7228,11 @@ void main() {
     if (P.shots.some((s) => !isBlank(s)) && !await ask(`Replace the ${P.shots.length} shot${P.shots.length === 1 ? "" : "s"} this film has?`, { yes: "Replace" })) return;
     let dur = c.dur || 0;
     if (!dur) { try { dur = (await analysis(c)).dur; } catch (e) { say("Couldn't read the song: " + e.message, true); return; } }
-    const t0 = +c.t0 || 0, t1 = +c.t1 || dur, o = autoOpts(), off = +S.offset || 0;
+    const o = autoOpts(), { t0, t1, frames, lineAt, beatAt } = songParts(c, dur);
     wizAt = -1; closeDialog();
     await guarded(() => {
       if (!c.dur) c.dur = dur;
-      const lineAt = S.lines.filter((l) => (l.text || "").trim()).map((l) => (l.t + off - t0) * FPS);
-      const beatAt = ((songAn.get(c.file) || {}).beats || []).map((t) => (t - t0) * FPS).filter((f) => f >= 0);
-      const { shots } = shotsFor(Math.round((t1 - t0) * FPS), lineAt, o, false, beatAt); if (!shots.length) return;
+      const { shots } = shotsFor(frames, lineAt, o, false, beatAt); if (!shots.length) return;
       if (!P.loop) shots[shots.length - 1].join.kind = "cut";
       const was = songBar();
       P.shots = shots; derive();
@@ -7917,7 +7966,7 @@ void main() {
   // what each card does (cards.js), at #cards
   const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => greet() });
   // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, sung: (ref) => (sungAll().get(ref) || []).length, P: () => P, sel: () => sel, select, player, making: () => making && making.c, upSig }) : null;
+  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, sung: (ref) => (sungAll().get(ref) || []).length, split: () => songSplit(), hush, hearing: () => !!ear.a && !ear.a.paused, P: () => P, sel: () => sel, select, player, making: () => making && making.c, upSig }) : null;
 
   // the first thing anyone sees: what the page adds to their words and how to change it (once, and not to be skipped); then, for someone new, where to begin
   async function greet() {
