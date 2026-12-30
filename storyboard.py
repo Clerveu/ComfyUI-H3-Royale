@@ -225,12 +225,12 @@ MARK = re.compile(r"(?m)(?:^[ \t]*|(?<=[ \t]))([>~])(?=[ \t\r\n]|$)|^[ \t]*([>~]
 SETTINGS = [
     ("pin", re.compile(r"\[?pin\s+(?:image\s+(\d+)|(source|audio(?:\s*\d+)?))\s+(first|last|start|frame\s+-?\d+)\]?(?=[\s,]|$)")),
     ("anchor", re.compile(r"\[?anchor\s+(?:image\s+(\d+)|off)\]?(?=[\s,]|$)")),
-    ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
+    ("copy", re.compile(r"\[?copy\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+from\s+(\d+))?(?:\s+([+-]\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
     ("part", re.compile(r"\[?copied\s+in\s+part\]?(?=[\s,]|$)")),
     ("quiet", re.compile(r"\[?copied\s+only\]?(?=[\s,]|$)")),
-    ("roll", re.compile(r"\[?roll\s+(audio|video)\s+(\d+)\]?(?=[\s,]|$)")),
-    ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?\]?(?=[\s,]|$)")),
-    ("edit", re.compile(r"\[?edit\s+video\s+(\d+)\]?(?=[\s,]|$)")),
+    ("roll", re.compile(r"\[?roll\s+(?:audio\s+(\d+)|video\s+(\d+)(?:\s+from\s+(\d+))?)\]?(?=[\s,]|$)")),
+    ("guide", re.compile(r"\[?guide\s+video\s+(\d+)(?:\s+(\d+(?:\.\d+)?))?(?:\s+from\s+(\d+))?\]?(?=[\s,]|$)")),
+    ("edit", re.compile(r"\[?edit\s+video\s+(\d+)(?:\s+from\s+(\d+))?\]?(?=[\s,]|$)")),
     ("continue", re.compile(r"\[?continue\s+video\s+(\d+)(?:\s+(\d+))?\]?(?=[\s,]|$)")),
     ("mix", re.compile(r"\[?mix\s+audio\s+(\d+)(?:\s+frame\s+(\d+))?(?:\s+([+-]?\d+(?:\.\d+)?))?(\s+loop(?:\s+(\d+))?(?:\s+fade\s+(\d+))?)?\]?(?=[\s,]|$)")),
     ("steps", re.compile(r"\[?steps\s+(\d+)\]?(?=[\s,]|$)")),
@@ -793,7 +793,7 @@ def parse(text):
                     p.setdefault("refs", []).append(("video", c["video"], on))
                 elif c["kind"] == "song":
                     if on:
-                        p.setdefault("copy", []).append((c["audio"], 0, 0.0))
+                        p.setdefault("copy", []).append((c["audio"], 0, 0.0, 0))
                     else:
                         p.setdefault("refs", []).append(("audio", c["audio"], False))
                 else:
@@ -822,8 +822,8 @@ def parse(text):
                     p["trim"] = [int(s.group(1)), int(s.group(2))]
                 elif key in ("reverse", "mute", "draft", "part", "quiet"):
                     p[key] = True
-                elif key == "copy":   # (number, the frame of this piece it starts on, dB)
-                    p.setdefault("copy", []).append((int(s.group(1)), int(s.group(2) or 0), float(s.group(3) or 0)))
+                elif key == "copy":   # (number, the frame of this piece it starts on, dB, its own first frames left out)
+                    p.setdefault("copy", []).append((int(s.group(1)), int(s.group(2) or 0), float(s.group(4) or 0), int(s.group(3) or 0)))
                 elif key == "speed":
                     p["speed"] = float(s.group(1))
                 elif key in ("freeze", "fade"):
@@ -831,11 +831,17 @@ def parse(text):
                 elif key == "volume":
                     p["volume"] = float(s.group(1))
                 elif key == "roll":
-                    p.setdefault("roll" if s.group(1) == "audio" else "vroll", []).append(int(s.group(2)))
+                    p.setdefault("roll" if s.group(1) else "vroll", []).append(int(s.group(1) or s.group(2)))
+                    if s.group(3):   # the frame of the video it starts from, here and for guide and edit
+                        p.setdefault("vfrom", {})[int(s.group(2))] = int(s.group(3))
                 elif key == "guide":
                     p["guide"] = (int(s.group(1)), float(s.group(2)) if s.group(2) else 1.0)
+                    if s.group(3):
+                        p.setdefault("vfrom", {})[int(s.group(1))] = int(s.group(3))
                 elif key == "edit":
                     p["edit"] = int(s.group(1))
+                    if s.group(2):
+                        p.setdefault("vfrom", {})[int(s.group(1))] = int(s.group(2))
                 elif key == "continue":
                     p.setdefault("pins", []).append({"what": f"video {int(s.group(1))}", "tail": int(s.group(2) or 22), "where": "first"})
                 elif key == "mix":
@@ -1667,8 +1673,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
     mixing, mix_first = {}, []
     # copy audio N: above the first piece, from the take's first frame; on a shot's line, from that shot on. Either
     # runs through the pieces after it until the sound ends or "-audio N" stops it, beside any other that is on.
-    # number -> (the piece it started on, from which frame of it, dB)
-    copying = {sb["copy"]: ("take", 0, 0.0)} if sb["copy"] is not None else {}
+    # number -> (the piece it started on, from which frame of it, dB, how many of its own first frames are left out)
+    copying = {sb["copy"]: ("take", 0, 0.0, 0)} if sb["copy"] is not None else {}
     for n, db, loop in sb["mix"]:
         mixing[n] = MIX_LEVEL if db is None else db
         mix_first.append([ref_items[n - 1][1], n, "start", mixing[n], "take"] + ([0, loop] if loop else []))
@@ -1769,8 +1775,8 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
         for k, n, on in p.get("refs") or ():
             if k == "audio" and not on:
                 copying.pop(n, None)   # -audio N stops a copied sound from this piece on
-        for n, at, db in p.get("copy") or ():
-            copying[n] = (i, at, db)
+        for n, at, db, skip in p.get("copy") or ():
+            copying[n] = (i, at, db, skip)
         # a recording that is the whole of the sound by its own card: no voice sample goes along with it
         whole = not p.get("part") and any("audio reuse" in (sb["audios"].get(n) or {}).get("job", "") for n in copying)
         # a person speaks in this piece when the words give them a speaker label ahead of a line: {zara} (S1) ... <d>
@@ -1835,6 +1841,9 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             have_refs["audio"].add(n)
         rolling = {n: o for n, o in rolling.items() if n in have_refs["audio"]}   # -audio N stops a rolling sound
         stops = {n for kind, n, on in p.get("refs") or () if kind == "video" and not on}   # -video N stops all it does
+        vrolling = {n: o for n, o in vrolling.items() if n not in stops}   # stopped first: the same line may start it again, on another part of it
+        guiding, editing = (None if g and g["n"] in stops else g for g in (guiding, editing))
+        vfrom = p.get("vfrom") or {}
         for what in ("vroll", "guide", "edit"):
             said = p.get(what)
             if said is None:
@@ -1846,23 +1855,19 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
                 continue
             if what == "vroll":
                 for n in said:
-                    vrolling[n] = i
+                    vrolling[n] = (i, vfrom.get(n, 0))
                     have_refs["video"].add(n)
                     if n in track_no:   # a video comes with its paired soundtrack
                         have_refs["audio"].add(track_no[n])
             elif what == "guide":
-                guiding = {"n": said[0], "origin": i, "strength": said[1], "how": (vcard.get(said[0]) or {}).get("guide") or "edges, people free"}
+                guiding = {"n": said[0], "origin": i, "from": vfrom.get(said[0], 0), "strength": said[1], "how": (vcard.get(said[0]) or {}).get("guide") or "edges, people free"}
             else:
                 track = ((vcard.get(said) or {}).get("mask") or "").strip()
                 if not track:
                     raise ValueError(f"{where}: edit video {said}: say who is made again, on a mask: line under the video's card "
                                      "(mask: the man in the pirate hat)")
-                editing = {"n": said, "origin": i, "track": track, **((vcard.get(said) or {}).get("mask_shape") or {})}
-        vrolling = {n: o for n, o in vrolling.items() if n in have_refs["video"] and n not in stops}
-        if guiding and guiding["n"] in stops:
-            guiding = None
-        if editing and editing["n"] in stops:
-            editing = None
+                editing = {"n": said, "origin": i, "from": vfrom.get(said, 0), "track": track, **((vcard.get(said) or {}).get("mask_shape") or {})}
+        vrolling = {n: o for n, o in vrolling.items() if n in have_refs["video"]}
         my_mix = list(mix_first) if i == 0 else []
         for kind, n, on in p.get("refs") or ():
             if kind == "audio" and n in mixed:
@@ -1973,24 +1978,25 @@ def build(storyboard, prompt, shots, seed, loaded, has_video=False, audios=(), b
             out["refmods"], out["mods_owned"] = [r[:3] for r in rows], owned
         if not out["prompt"]:
             notes.append(f"{where} has no words (nothing after its marker and no prompt in the prompt box); H3 gets an empty prompt")
-        for n, (o, at, db) in copying.items():
+        for n, (o, at, db, skip) in copying.items():
             if not 1 <= n <= there["audio"]:
                 raise ValueError(f"{where}: copy audio {n}: the media loader has " + (f"{there['audio']} sound(s)" if there["audio"] else "no sounds"))
             c = {"audio": n, "from": "take"} if o == "take" else {"audio": n, "from": "shot", "origin": o}
-            out.setdefault("copy", []).append(dict(c, **({"at": at} if at else {}), **({"db": db} if db else {})))
+            out.setdefault("copy", []).append(dict(c, **({"at": at} if at else {}), **({"db": db} if db else {}), **({"skip": skip} if skip else {})))
         if p.get("quiet"):
             out["quiet"] = True
         my_sizes = {n - 1: vcard[n]["size"] for n in my_videos if (vcard.get(n) or {}).get("size")}
         if my_sizes:   # {loader video index: short edge}: handed to H3 at that size
             out["vsize"] = my_sizes
-        my_vrolls = [[n - 1, o, n] for n, o in sorted(vrolling.items()) if n in my_videos]
-        if my_vrolls:   # [loader video index, the index of the shot it started on, its number]
+        my_vrolls = [[n - 1, o, n] + [k] * bool(k) for n, (o, k) in sorted(vrolling.items()) if n in my_videos]
+        if my_vrolls:   # [loader video index, the index of the shot it started on, its number, the frame of it it started from when not 0]
             out["vroll"] = my_vrolls
         if guiding:
-            out["guide"] = {"video": guiding["n"] - 1, "origin": guiding["origin"], "n": guiding["n"], "how": guiding["how"], "strength": guiding["strength"]}
+            out["guide"] = {"video": guiding["n"] - 1, "origin": guiding["origin"], "n": guiding["n"], "how": guiding["how"], "strength": guiding["strength"],
+                            **({"from": guiding["from"]} if guiding["from"] else {})}
         if editing:
             out["edit"] = {"video": editing["n"] - 1, "origin": editing["origin"], "n": editing["n"], "track": editing["track"],
-                           **{k: editing[k] for k in MASK_SHAPE0 if k in editing}}
+                           **({"from": editing["from"]} if editing["from"] else {}), **{k: editing[k] for k in MASK_SHAPE0 if k in editing}}
         my_rolls = [[ref_items[n - 1][1], o, n] for n, o in sorted(rolling.items()) if n in my_audio]
         if my_rolls:   # [loader sound index, where it started ("take" or a piece's index), its number]
             out["roll"] = my_rolls

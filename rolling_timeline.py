@@ -2761,18 +2761,21 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         import torchaudio
         at = []
         for c in own:
-            snd, o = ref_sound(c["audio"], p["name"]), c.get("origin", i)
+            snd, o, skip = ref_sound(c["audio"], p["name"]), c.get("origin", i), int(c.get("skip") or 0)
+            key = [snd_key(snd), skip] if skip else snd_key(snd)
+            if skip:   # its own first frames left out
+                snd = dict(snd, waveform=snd["waveform"][..., round(skip / FPS * snd["sample_rate"]):])
             f = (0 if c.get("from") == "take" else starts[o] + (pieces[o]["hin"] if pieces[o]["kind"] == "bridge" else 0)) + int(c.get("at") or 0) - p["astart"]
             n = snd["waveform"].shape[-1] / snd["sample_rate"] * FPS
             if f < p["render"] and f + n > 0.5:
-                at.append((snd, f, n, float(c.get("db") or 0)))
+                at.append((snd, f, n, float(c.get("db") or 0), key))
         p["cat"], p["locks"] = 0, []
         if not at and not p.get("quiet"):   # none of them sounds here: H3 makes all of this piece's
             p["cps"], p["cpid"] = None, None
             return
         sr = max((int(snd["sample_rate"]) for snd, *_ in at), default=48000)
         buf = torch.zeros(1, 2, math.ceil((p["render"] + 4) / FPS * sr))   # a little past the end: fitted fills out whole latents
-        for snd, f, n, db in at:
+        for snd, f, n, db, _ in at:
             wf = snd["waveform"][:1].float()
             if int(snd["sample_rate"]) != sr:
                 wf = torchaudio.functional.resample(wf, int(snd["sample_rate"]), sr)
@@ -2790,7 +2793,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         if p.get("quiet"):
             p["locks"].append((float(p["hin"]), float(p["render"] - p["hout"])) if p["kind"] == "bridge" else (0.0, float(p["render"])))
         p["cps"] = {"waveform": buf, "sample_rate": sr}
-        p["cpid"] = [[snd_key(snd), f, db] for snd, f, _, db in at] + [["placed", p["lead"]] + (["quiet"] if p.get("quiet") else [])]
+        p["cpid"] = [[key, f, db] for _, f, _, db, key in at] + [["placed", p["lead"]] + (["quiet"] if p.get("quiet") else [])]
 
     # Run-up. H3 doesn't always start a clip in motion: the first few frames of a shot can hesitate (a held
     # frame at 0->1, sometimes again at 5->6), which nobody sees at the head of a standalone clip but which
@@ -2831,6 +2834,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             snd = ref_sound(own["audio"], p["name"])
             if own.get("from") == "take":
                 p["cps"], p["cpid"] = snd, [snd_key(snd), "take"]
+            elif own.get("skip"):   # the same, from partway into the sound: what this piece renders falls here in it
+                at = p["astart"] - starts[own.get("origin", i)] + int(own["skip"])
+                quiet = torch.zeros(snd["waveform"].shape[:-1] + (round(max(0, -at) / FPS * snd["sample_rate"]),), dtype=snd["waveform"].dtype)
+                p["cps"] = {"waveform": torch.cat([quiet, snd["waveform"]], -1), "sample_rate": snd["sample_rate"]} if at < 0 else snd
+                p["cat"], p["cpid"] = max(0, at), [snd_key(snd), "shot", max(0, -at)]
             else:   # from the shot that named it (its hidden run-up silent ahead of the sound), on through later pieces
                 o = own.get("origin", i)
                 lead_o = pieces[o]["lead"]
@@ -2859,15 +2867,15 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         # a loader video running along from the shot that named it: this piece's stretch starts where its render
         # does, counted from that shot's first frame on screen (its hidden run-up gets the video's first frame)
         p["vrolled"] = {}
-        for j, o, n in ([] if image else p.get("vroll") or ()):
+        for j, o, n, *skip in ([] if image else p.get("vroll") or ()):   # skip: the frame of the video it started from
             if not refs or j >= len(refs["videos"]):
                 raise ValueError(f"{p['name']}: roll video {n}: the media loader has no such video")
-            p["vrolled"][j] = p["astart"] - starts[o]
+            p["vrolled"][j] = p["astart"] - starts[o] + sum(skip)
         for k in ("guide", "pedit"):
             if p.get(k):
                 if not refs or p[k]["video"] >= len(refs["videos"]):
                     raise ValueError(f"{p['name']}: {'guide' if k == 'guide' else 'edit'} video {p[k]['n']}: the media loader has no such video")
-                p[k] = dict(p[k], off=p["astart"] - starts[p[k]["origin"]])
+                p[k] = dict(p[k], off=p["astart"] - starts[p[k]["origin"]] + int(p[k].get("from") or 0))
 
     ve = None
     if any(p.get("pedit") for p in pieces):

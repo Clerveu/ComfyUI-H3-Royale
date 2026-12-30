@@ -507,6 +507,9 @@
   const placed = (u) => { const c = cardOf(u.card); return !!c && c.kind === "sound" && !isMod(c) && ["copy", "under"].includes(howOf(u)); };
   // ambience (u.use "amb") is an overlay looped for as long as its bar is (rolling_timeline.looped): u.run frames, or to
   // the film's end; u.fade, the frames it comes in and goes out over
+  // a video that runs along its bar is played from frame u.in of its card's part on, each bar its own
+  const filmed = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && !!c.file && ["roll", "guide"].includes(howOf(u)); };
+  const vin = (u) => (filmed(u) ? +u.in || 0 : 0), filmLeft = (u) => clipFrames(cardOf(u.card)) - vin(u);   // filmLeft: the frames there are from there on
   const looped = (u) => u.use === "amb", ambFade = (u) => (u.fade == null ? 12 : +u.fade);
   const dbOf = (u) => (u.db != null ? +u.db : looped(u) ? -10 : 0);
   const timesOf = (u) => (howOf(u) === "under" ? { at: screenAt(), len: (r) => (blockLen(r) ? onScreen(blockOf(r)) : 0) } : { at: startsAt(), len: blockLen });
@@ -524,6 +527,7 @@
   function tidySounds() {
     const refs = blockList(); if (!refs.length) return;
     for (const u of P.uses) {
+      if (filmed(u) && u.in) { const n = clipFrames(cardOf(u.card)); if (n && u.in >= n) u.in = n - 1; }   // its card uses less of the video now
       if (!placed(u)) continue;
       if (u.use === "copy" && u.music == null) u.music = musicUse(u);
       if (looped(u)) { if (u.db == null) u.db = -10; delete u.in; }
@@ -945,12 +949,13 @@
   const VSIZES = [["480", "480p, for detail"], ["360", "360p, motion only"], ["own", "H3's own size (about 768p)"]];
   const vidSize = (u) => { const c = cardOf(u.card) || {}; return c.kind === "video" && c.file && ["roll", "whole"].includes(howOf(u)) ? u.size || "480" : null; };
   function fileEntries() {
-    const pos = posMap(), out = new Map(), names = new Set();
+    const pos = posMap(), out = new Map(), names = new Set(), meets = (x, y) => pos.get(x.a) <= pos.get(y.b) && pos.get(y.a) <= pos.get(x.b);
     for (const u of [...P.uses].sort((x, y) => pos.get(x.a) - pos.get(y.a))) {
       const c = cardOf(u.card); if (!c || !isFile(c) || !(c.file || fileMod(c))) continue;
       const how = howOf(u), lines = fileLines(u), snd = keepsSound(u), db = how === "under" ? dbOf(u) : null;
-      const key = placed(u) ? "placed " + u.id : JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
+      let key = placed(u) ? "placed " + u.id : JSON.stringify([c.id, u.use, how, lines, snd, db, how === "frames" ? +u.tail || 22 : 0, u.use === "swap" && masked(u) ? [oneLine(u.of), maskWords(u)] : "",
                                   how === "guide" ? [u.guide || "edges, people free", +(u.strength ?? 1)] : 0, vidSize(u)]);
+      if (out.has(key) && out.get(key).uses.some((x) => vin(x) !== vin(u) && meets(x, u))) key += u.id;   // two parts of one video on the same shot: two videos
       if (!out.has(key)) {
         let nm = `${c.name}.${u.use}`, k = 1; while (names.has(nm)) nm = `${c.name}.${u.use}${++k}`; names.add(nm);
         out.set(key, { name: nm, card: c, how, lines, snd, db, uses: [], like: u, mod: fileMod(c) });
@@ -1084,9 +1089,10 @@
           names.push(e.how === "under" ? `mix ${e.name}${off ? ` frame ${off}` : ""} ${e.db}${looped(u) ? ` loop${u.run != null ? " " + Math.round(u.run) : ""} fade ${ambFade(u)}` : ""}` : off || db || !shot ? `copy ${e.name}${off ? ` frame ${off}` : ""}${db ? " " + sign(db) : ""}` : e.name);
           continue;
         }
-        names.push(e.how === "under" ? `mix ${e.name} ${e.db}` : e.how === "roll" ? `roll ${e.name}` : e.how === "guide" ? `guide ${e.name} ${+(e.like.strength ?? 1)}` : e.name);
-        if (masked(e.like)) names.push(`edit ${e.name}`);
-        if (e.snd) names.push("copy audio " + trackNo(e.n));
+        const from = vin(u) ? ` from ${vin(u)}` : "";
+        names.push(e.how === "under" ? `mix ${e.name} ${e.db}` : e.how === "roll" ? `roll ${e.name}${from}` : e.how === "guide" ? `guide ${e.name} ${+(e.like.strength ?? 1)}${from}` : e.name);
+        if (masked(e.like)) names.push(`edit ${e.name}${from}`);
+        if (e.snd) names.push(`copy audio ${trackNo(e.n)}${from}`);
       }
       if ((blockOf(ref) || {}).hush) names.push("copied only"); else if (copiedInPart(ref, all.uses)) names.push("copied in part");
       return [cards, names.length ? " " + names.join(", ") : ""];
@@ -1291,7 +1297,7 @@
           return fx && (pins.length || vids.length) ? [[pins, vids]] : []; };
         const out = new Map();
         const runsAlong = (k) => { const ref = C.refs[k], x = onAtRef(ref).uses.filter((u) => timed(u) && howOf(u) !== "under" && cardOf(u.card).file)
-          .map((u) => [fileKey(cardOf(u.card)), howOf(u), placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0),
+          .map((u) => [fileKey(cardOf(u.card)), howOf(u), placed(u) ? +u.db || 0 : 0, begins.get(ref) - begins.get(u.a) - (placed(u) ? +u.off || 0 : 0) + vin(u),
             ...(placed(u) && (u.in || u.run != null) ? [+u.in || 0, u.run ?? -1] : [])]);
           const on0 = ref[0] === "s" && carriesOnAt(shotOf(ref)); if (on0) x.push(["continue", fileKey(on0.c), +on0.u.tail || 22]);
           return x.length ? [x] : []; };
@@ -1529,11 +1535,11 @@
     }
     tidySounds();
     const same = (a, b) => { const of = ({ id, a: x, b: y, ...rest }) => JSON.stringify(Object.entries(rest).sort()); return of(a) === of(b); };
-    for (const c of P.cards) {   // two bars of one card that touch are one bar
+    for (const c of P.cards) {   // two bars of one card that touch are one bar; of a video, each plays from its own start: only where one lies on the other
       const mine = P.uses.filter((u) => u.card === c.id && !placed(u)).sort((x, y) => pos.get(x.a) - pos.get(y.a));
       for (let k = 1; k < mine.length; k++) {
         const a = mine[k - 1], b = mine[k];
-        if (pos.get(b.a) <= pos.get(a.b) + 1 && same(a, b)) { if (pos.get(b.b) > pos.get(a.b)) a.b = b.b; P.uses.splice(P.uses.indexOf(b), 1); mine.splice(k--, 1); }
+        if (pos.get(b.a) <= pos.get(a.b) + (filmed(a) ? 0 : 1) && same(a, b)) { if (pos.get(b.b) > pos.get(a.b)) a.b = b.b; P.uses.splice(P.uses.indexOf(b), 1); mine.splice(k--, 1); }
       }
     }
     P.cards = P.cards.filter((c) => !c.of || cardOf(c.of));
@@ -2371,7 +2377,7 @@
           if (isLora(c)) ovr(bar, c.file, a, z);
           barPointer(bar, u, L);
           barMove(bar, u, L);
-          if (!packed && runsAlong(u, c)) { row.classList.add("run"); bar.classList.add("run"); clipStrip(bar, row, u, c, L, a, z); }
+          if (!packed && runsAlong(u, c)) { for (const n of [row, bar]) n.classList.add("run", "vrun"); clipStrip(bar, row, u, c, L, a, z); }
         }
       } };
     };
@@ -2388,7 +2394,7 @@
             lines[k - 1].after(r); lines[k - 1]._head.after(h); r._head = h; lines.push(r); }
         }
         ends[k] = x + (parseFloat(b.style.width) || 0) + 2;
-        if (k) { lines[k].append(b, ...(b._rest || [])); if (b.classList.contains("run")) { lines[k].classList.add("run"); lines[k]._head.classList.add("run"); } }
+        if (k) { lines[k].append(b, ...(b._rest || [])); for (const t of ["run", "vrun"]) if (b.classList.contains(t)) { lines[k].classList.add(t); lines[k]._head.classList.add(t); } }
       }
     };
     const head = $("#tlhead"); head.textContent = "";
@@ -2416,6 +2422,12 @@
       if (gone) hname.append(el("span", { style: "text-transform:none;letter-spacing:0", text: ` · ${gone} shy` }));
       const hlane = el("div", { class: "lane" }, el("div", { class: "ln", "data-lanehead": ln.id }, hname));
       lanes.append(lane); head.append(hlane);
+      if (!shut && shown.some((r) => P.uses.some((u) => u.card === r.id && filmed(u)))) {
+        const now = VID_VIEWS.findIndex(([k]) => k === vidView()), next = VID_VIEWS[(now + 1) % VID_VIEWS.length];
+        const sw = el("button", { class: "ib tlview", title: `Videos show ${VID_VIEWS[now][1]}. Click for ${next[1]}`, onclick: (e) => { e.stopPropagation(); lay.vidView = next[0]; keepLay(); drawTimeline(); } });
+        sw.innerHTML = `<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">${VID_ICON[vidView()]}</svg>`;
+        hlane.firstChild.append(sw);
+      }
       if (tick) { for (const r of shown) specs.get(r.id).fill(lnRow, true); continue; }
       // units: a row alone, or a group's rows together
       const units = [];
@@ -2670,9 +2682,12 @@
     return b;
   }
 
-  // ---- a video that runs along its bar: how much of it the bar uses, drawn on the bar. The used stretch is solid,
-  // past the video's end the bar is hatched (each shot is handed its last frame there), and a selected stretch longer
-  // than the bar goes on past its end, faint. The part of the video the card uses is the strip's two handles
+  // ---- a video that runs along its bar, drawn in it: its frames, its sound or both (vidView), each where it falls on the
+  // shots. Dragged along inside the bar it is another part of it these shots get (u.in), this bar's alone; past the
+  // video's end the bar is hatched (each shot is handed its last frame there), and what is left of it past the bar's end is outlined
+  const VID_VIEWS = [["both", "frames and waveform"], ["pics", "frames"], ["wave", "their waveform"]];
+  const vidView = () => (VID_VIEWS.some(([k]) => k === lay.vidView) ? lay.vidView : "both");
+  const WAVE_ICON = '<path d="M2.5 7v2M5.2 4.5v7M8 2.5v11M10.8 5v6M13.5 7v2"/>', VID_ICON = { pics: TL_ICON.pics, wave: WAVE_ICON, both: '<rect x="1.8" y="3.2" width="12.4" height="9.6" rx="1.4"/><path d="M4.6 7.2v1.6M6.9 5.6v4.8M9.1 6.4v3.2M11.4 7.2v1.6"/>' };
   const runsAlong = (u, c) => c.kind === "video" && c.file && ["roll", "guide"].includes(howOf(u)) && clipDur(c) > 0;
   const clipDur = (c) => +c.dur || +c.t1 || 0;
   function frameX(L, f) {   // a frame of the film to an x on the timeline
@@ -2684,37 +2699,86 @@
     }
     return last ? last.it.x + last.it.w - 2 + (f - last.it.rat - last.n) / FPS * P.zoom : 0;
   }
-  function clipStrip(bar, row, u, c, L, a, z) {
-    const f0 = a.rat, f1 = z.rat + blockLen(u.b), barW = z.x + z.w - a.x - 2, dur = clipDur(c);
-    const strip = el("div", { class: "vstrip" }), used = el("div", { class: "vuse" }), over = el("div", { class: "vover", title: "Past the video's end: each shot here is handed its last frame" });
-    const more = el("div", { class: "vmore", title: "Selected, past the bar's end: not used" });
-    const from = el("div", { class: "vh from", title: "Drag: where in the video the bar starts" }), to = el("div", { class: "vh to", title: "Drag: where in the video it ends" });
-    strip.append(used, over, from, to); bar.append(strip); row.append(more);
-    const lab = bar.childNodes[1];
-    const put = (t0, t1) => {   // seconds of the video
-      const n = Math.round((t1 - t0) * FPS), x = Math.min(barW, frameX(L, f0 + n) - a.x);
-      Object.assign(used.style, { width: x + "px" });
-      Object.assign(over.style, { left: x + "px", width: Math.max(0, barW - x) + "px" });
-      const xm = frameX(L, f0 + n) - a.x;
-      Object.assign(more.style, { left: a.x + barW + "px", width: Math.max(0, xm - barW) + "px", display: n > f1 - f0 ? "" : "none" });
-      to.style.left = Math.min(barW, x) - 4 + "px";
-    };
-    const t0 = () => +c.t0 || 0, t1 = () => +c.t1 || dur;
-    put(t0(), t1());
-    const grab = (h, which) => h.onpointerdown = (e) => {
-      if (e.button) return;
-      e.stopPropagation(); h.setPointerCapture(e.pointerId);
-      const x0 = e.clientX, a0 = t0(), b0 = t1(), was = lab.textContent; let A = a0, B = b0;
-      h.onpointermove = (m) => {
-        const d = (m.clientX - x0) / P.zoom;   // seconds, at the timeline's scale
-        if (which === "from") A = Math.min(B - 1 / FPS, Math.max(0, Math.round((a0 + d) * 10) / 10)); else B = Math.max(A + 1 / FPS, Math.min(dur, Math.round((b0 + d) * 10) / 10));
-        put(A, B); lab.textContent = which === "from" ? `from ${A.toFixed(1)} s of the video` : `to ${B.toFixed(1)} s of the video`;
-      };
-      h.onpointerup = () => { h.onpointermove = h.onpointerup = null; lab.textContent = was;
-        if (A !== a0 || B !== b0) edit(() => { c.t0 = A || 0; c.t1 = B >= dur - 0.05 ? 0 : B; }); else put(a0, b0); };
-    };
-    grab(from, "from"); grab(to, "to");
+  const waveWant = new Map(), wavePeaks = new Map();   // a file still being read -> what to draw again once it is; file -> its peaks, one a pixel at this zoom
+  function peaksNow(c, paint) {   // undefined: not read yet; null: no sound in it
+    if (c.hasAudio === false) return null;
+    if (!waves.has(c.file)) {
+      if (waveWant.has(c.file)) waveWant.get(c.file).add(paint);
+      else { waveWant.set(c.file, new Set([paint])); waveOf(c.file).then(() => { const on = waveWant.get(c.file); waveWant.delete(c.file); for (const f of on) f(); }); }
+      return undefined;
+    }
+    const d = waves.get(c.file), had = wavePeaks.get(c.file); if (!d || (had && had.zoom === P.zoom)) return d && had;
+    const per = 8000 / P.zoom, v = new Float32Array(Math.ceil(d.length / per)); let top = 0.01;
+    for (let i = 0; i < d.length; i++) { const k = Math.floor(i / per), x = Math.abs(d[i]); if (x > v[k]) v[k] = x; if (x > top) top = x; }
+    const p = { zoom: P.zoom, v, top }; wavePeaks.set(c.file, p); return p;
   }
+  function clipStrip(bar, row, u, c, L, a, z) {
+    const view = vidView(), H = 33, per = P.zoom / FPS, url = viewURL(c.file), C0 = Math.round((+c.t0 || 0) * FPS), C1 = Math.round((+c.t1 || clipDur(c)) * FPS), n = C1 - C0;   // in frames of the file: the part its card uses
+    const cv = el("canvas", {}), over = el("div", { class: "vover", title: "Past the video's end: each shot here is handed its last frame" }), strip = el("div", { class: "vstrip" }, cv, over), more = el("div", { class: "vmore", title: "The rest of the video, past the bar's end" });
+    bar.append(strip); row.append(more); bar._rest = [more];
+    let skip = vin(u), barW = 0;
+    const X = (f) => { const k = f - C0 - skip; return k < 0 ? k * per : frameX(L, a.rat + k) - a.x; };   // a frame of the file to an x in the bar
+    const paint = () => {   // as much of it as is in sight
+      if (!cv.isConnected) return;
+      const left = strip.getBoundingClientRect().left, sc = $("#tlscroll").getBoundingClientRect(), dpr = Math.min(2, window.devicePixelRatio || 1);
+      const x0 = Math.max(0, Math.floor(sc.left - left - 500)), x1 = Math.min(Math.ceil(barW), Math.ceil(X(C1)), Math.ceil(sc.right - left + 500)); cv.style.display = x1 > x0 ? "" : "none"; if (x1 <= x0) return;
+      cv.width = Math.round((x1 - x0) * dpr); cv.height = H * dpr; Object.assign(cv.style, { left: x0 + "px", width: x1 - x0 + "px" });
+      const g = cv.getContext("2d"); g.setTransform(dpr, 0, 0, dpr, -x0 * dpr, 0);
+      const pics = view !== "wave" && !thumbBad.has(url);
+      if (pics) {
+        const cr = c.crop || { x: 0, y: 0, w: 1, h: 1 }, one = [...thumbs].find(([k]) => k.startsWith(url + "#")), asp = one ? one[1].width * cr.w / (one[1].height * cr.h) : 16 / 9;
+        const T = Math.max(THUMB_STEP, Math.round(H * asp / per / THUMB_STEP) * THUMB_STEP);   // a picture every so many frames of the file, so they slide with it
+        const near = (f) => { for (let d = THUMB_STEP; d <= T; d += THUMB_STEP) for (const x of [f - d, f + d]) { const t = thumbs.get(url + "#" + x); if (t) return t; } return null; };
+        for (let f = Math.floor((C0 + skip) / T) * T; f < C1; f += T) {
+          const xa = X(f), xb = X(Math.min(C1, f + T)); if (xa > x1) break; if (xb < x0) continue;
+          const key = url + "#" + f; let t = thumbs.get(key);
+          if (t) { thumbs.delete(key); thumbs.set(key, t); }   // used: kept longest
+          else { const w = thumbWant.get(key); if (w) w.cbs.add(paint); else thumbWant.set(key, { url, f, cbs: new Set([paint]) }); t = near(f); }
+          if (!t) continue;
+          const sw = t.width * cr.w, sh = t.height * cr.h, sx = (c.mirror ? 1 - cr.x - cr.w : cr.x) * t.width, sy = cr.y * t.height, wide = Math.max(T * per, xb - xa), s = Math.max(wide / sw, H / sh), dw = sw * s, dh = sh * s;
+          g.save(); g.beginPath(); g.rect(xa, 0, xb - xa, H); g.clip(); g.translate(xa + wide / 2, H / 2); if (c.mirror) g.scale(-1, 1);
+          g.drawImage(t, sx, sy, sw, sh, -dw / 2, -dh / 2, dw, dh); g.restore();
+        }
+        if (thumbWant.size) thumbWork();
+      }
+      const p = view !== "pics" ? peaksNow(c, paint) : undefined;
+      if (p !== undefined && !(p === null && pics)) {
+        const h = pics ? 15 : H, mid = H - h / 2; if (pics) { g.fillStyle = "#0b0d1099"; g.fillRect(x0, H - h, x1 - x0, h); }
+        g.fillStyle = "#e4e6ea";
+        for (const it of L.items) {   // block by block: each at its own scale
+          const on = it.x + it.w - 2 - a.x, len = blockLen(it.ref); if (!len || it.x < a.x || on < x0) continue; if (it.x - a.x > x1) break;
+          for (let x = Math.max(x0, Math.ceil(it.x - a.x)); x < Math.min(x1, on); x++) {
+            const f = C0 + skip + it.rat - a.rat + (x + a.x - it.x) / (it.w - 2) * len; if (f >= C1) break;
+            const y = p ? Math.max(1, (p.v[Math.floor(f / FPS * p.zoom)] || 0) / p.top * (h - 3)) : 1; g.fillRect(x, mid - y / 2, 1, y);
+          }
+        }
+      }
+    };
+    const put = (a1, z1, k) => {   // over these blocks, from this frame of its part on
+      a = a1; z = z1; skip = k; barW = z.x + z.w - a.x - 2; const len = z.rat + blockLen(z.ref) - a.rat, end = Math.max(0, X(C1));
+      Object.assign(over.style, { left: end + "px", width: Math.max(0, barW - end) + "px" });
+      Object.assign(more.style, { left: a.x + barW + "px", width: Math.max(0, end - barW) + "px", display: n - skip > len ? "" : "none" });
+      const can = n - len > 0 || skip > 0; strip.classList.toggle("slide", can); strip.title = can ? "Drag the video along to choose the part these shots get" : "";
+      paint();
+    };
+    bar._film = put; put(a, z, skip); strips_.push(paint); requestAnimationFrame(paint);   // once it is on the page
+    strip.onpointerdown = (e) => {
+      if (e.button || e.altKey || !strip.classList.contains("slide")) return;   // nothing to choose between: the bar itself is dragged
+      e.stopPropagation(); e.preventDefault(); strip.setPointerCapture(e.pointerId);
+      const s0 = vin(u), hi = Math.max(s0, n - (z.rat + blockLen(z.ref) - a.rat)); let s = s0, on = false;
+      strip.onpointermove = (m) => {
+        if (!on && Math.abs(m.clientX - e.clientX) < 3) return;
+        on = true; s = Math.max(0, Math.min(hi, Math.round(s0 - (m.clientX - e.clientX) / per))); put(a, z, s); say(`Starts ${secs(s)} into the video`);
+      };
+      strip.onpointerup = strip.onpointercancel = (m) => {
+        strip.onpointermove = strip.onpointerup = strip.onpointercancel = null; if (!on) return;
+        barMoved = Date.now(); say("");
+        if (m.type === "pointercancel" || s === s0) put(a, z, s0); else edit(() => { if (s) u.in = s; else delete u.in; });
+      };
+    };
+  }
+  // a copy of a bar to drag about, with what is drawn on it
+  const cloneBar = (bar) => { const n = bar.cloneNode(true), from = bar.querySelectorAll("canvas"); n.querySelectorAll("canvas").forEach((c, k) => { if (from[k].width && from[k].height) c.getContext("2d").drawImage(from[k], 0, 0); }); return n; };
   // ---- a recording copied or overlaid: its bar is where it is heard, to the frame, with its waveform on it
   const timedItems = (L) => L.items.filter(onTime);
   function xAt(L, K, f, end) {   // a frame of the film to an x. end: one a bar ends on, which belongs to the block before it
@@ -2819,7 +2883,7 @@
       const roll = edgeScroll(e.clientX, (m) => bar.onpointermove(m));
       bar.onpointermove = (m) => {
         if (!on && Math.abs(m.clientX - e.clientX) < 4) return;
-        if (!on) { on = true; bar.classList.add("moving"); if (copy) { ghost = bar.cloneNode(true); ghost.classList.remove("sel", "moving"); bar.before(ghost); const cv = $("canvas", ghost); if (cv) cv.getContext("2d").drawImage($("canvas", bar), 0, 0); } }
+        if (!on) { on = true; bar.classList.add("moving"); if (copy) { ghost = cloneBar(bar); ghost.classList.remove("sel", "moving"); bar.before(ghost); } }
         roll.at(m);
         s = Math.max(0, Math.min(end - 1, caught(L, K, tlX(m) - offX, copy ? null : u)));
         put(s, Math.min(end, s + n)); name.textContent = `${copy ? "a copy " : ""}${spotOf(K, s)}`; say(`${copy ? "A copy starts" : "Starts"} ${spotOf(K, s)}`);
@@ -3176,7 +3240,7 @@
   function barPointer(bar, u, L) {
     for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
       e.stopPropagation(); h.setPointerCapture(e.pointerId);
-      const left = h.classList.contains("l"), was = JSON.stringify(P.uses); let did = false;
+      const left = h.classList.contains("l"), was = JSON.stringify(P.uses), in0 = vin(u), a0 = L.items.find((i) => i.ref === u.a); let did = false;
       const roll = edgeScroll(e.clientX, (m) => h.onpointermove(m));
       h.onpointermove = (m) => {
         if (Math.abs(m.clientX - e.clientX) > 3) roll.at(m);
@@ -3188,6 +3252,11 @@
         u[k] = s.ref;
         if (overruns(u) && !over) { u[k] = old; return; }   // a sound's bar stops at the end of its recording
         did = true; bar.style.left = a.x + "px"; bar.style.width = z.x + z.w - a.x - 2 + "px";
+        if (left && filmed(u)) {   // its video stays where it is, unless that leaves shots with none of it that could have some
+          const d = a.rat - a0.rat, n = clipFrames(cardOf(u.card)), k_ = Math.max(0, d > 0 && n ? Math.min(in0 + d, Math.max(0, n - (z.rat + blockLen(z.ref) - a.rat))) : in0 + d);
+          if (k_) u.in = k_; else delete u.in;
+        }
+        if (bar._film) bar._film(a, z, vin(u));
       };
       h.onpointerup = () => {
         roll.stop(); h.onpointermove = h.onpointerup = null;
@@ -3204,7 +3273,7 @@
   // With Alt held as the drag starts, the bar stays where it is and a copy lands
   function barMove(bar, u, L) {
     bar.onpointerdown = (e) => {
-      if (e.button || e.target.closest(".h, .vh")) return;
+      if (e.button || e.target.closest(".h")) return;
       const copy = e.altKey, x0 = e.clientX, y0 = e.clientY, row = bar.parentNode, unit = row.dataset.unit, lane = row.parentNode;
       const tb = L.items.filter((i) => i.kind === "shot" || i.sh.join.kind === "flow"), ix = (r) => tb.findIndex((i) => i.ref === r);
       const ia = ix(u.a), ib = ix(u.b); if (ia < 0 || ib < ia) return;
@@ -3234,7 +3303,7 @@
         let ln = lines().find(free) || null;
         if (!ln) {
           const ls = lines(), last = ls[ls.length - 1];
-          ln = el("div", { class: "rowl spare", "data-unit": unit }); const h = el("div", { class: "rowl spare" });
+          const tall = elm.classList.contains("vrun") ? " run vrun" : ""; ln = el("div", { class: "rowl spare" + tall, "data-unit": unit }); const h = el("div", { class: "rowl spare" + tall });
           last.after(ln); if (last._head) last._head.after(h); ln._head = h;
         }
         if (elm.parentNode !== ln) ln.append(elm);
@@ -3250,8 +3319,8 @@
         if (!on) {
           on = true;
           const r = bar.getBoundingClientRect(); offX = e.clientX - r.left; offY = e.clientY - r.top;
-          float = bar.cloneNode(true); float.classList.remove("sel"); float.classList.add("floating"); Object.assign(float.style, { width: r.width + "px", height: r.height + "px" }); document.body.append(float);
-          ghost = bar.cloneNode(true); ghost.classList.remove("sel"); ghost.classList.add("ghost");
+          float = cloneBar(bar); float.classList.remove("sel"); float.classList.add("floating"); Object.assign(float.style, { width: r.width + "px", height: r.height + "px" }); document.body.append(float);
+          ghost = cloneBar(bar); ghost.classList.remove("sel"); ghost.classList.add("ghost");
           if (!copy) bar.style.visibility = "hidden";
         }
         Object.assign(float.style, { left: m.clientX - offX + "px", top: m.clientY - offY + "px" });
@@ -5044,7 +5113,7 @@
   }
   // the footage lane: shots added after the last one until the video under the bar is covered, with bridges between them,
   // each as long as was asked for (the owner, 12-27: chosen, as on the original rolling node)
-  const videoLeft = (u) => { const at = startsAt(); return clipFrames(cardOf(u.card)) - (at.get(u.b) + blockLen(u.b) - at.get(u.a)); };   // frames of it past its bar's end
+  const videoLeft = (u) => { const at = startsAt(); return filmLeft(u) - (at.get(u.b) + blockLen(u.b) - at.get(u.a)); };   // frames of it past its bar's end
   const BRIDGES = GRID.map((g) => g - 44).filter((g) => g > 0);   // what a bridge can be on screen, with 22 of each shot under it
   const coverLens = (sh) => { const k = pref["sb.cover"] || {}; return { shot: GRID.includes(+k.shot) ? +k.shot : nearestLen(rawOn(sh)), bridge: BRIDGES.includes(+k.bridge) ? +k.bridge : 63 }; };   // as chosen the last time
   // does the shot it is put on take the length too: it is the film's last, and no other video on it would lose its end
@@ -5072,9 +5141,9 @@
     }
   }
   // what covering it from shot k on comes to: laid over a copy of the film, which is then let go. -> {n: shots it is on, added}
-  function coverCount(c, k, lens) {
+  function coverCount(c, k, lens, from) {
     const film = P; P = JSON.parse(JSON.stringify(P));
-    try { const was = P.shots.length, u = { id: uid(), card: c.id, a: sref(P.shots[k]), b: sref(P.shots[k]), use: "ref" }; P.uses.push(u); coverVideo(u, lens); return { n: P.shots.indexOf(shotOf(u.b)) - k + 1, added: P.shots.length - was }; }
+    try { const was = P.shots.length, u = { id: uid(), card: c.id, a: sref(P.shots[k]), b: sref(P.shots[k]), use: "ref", in: from }; P.uses.push(u); coverVideo(u, lens); return { n: P.shots.indexOf(shotOf(u.b)) - k + 1, added: P.shots.length - was }; }
     finally { P = film; derive(); }
   }
   // the two lengths, to type or step: lens is changed in place, then on()
@@ -5093,7 +5162,7 @@
   }
   const coverKeep = ({ shot, bridge }) => H3P.keep("sb.cover", { shot, bridge });
   function askCover(u) {   // the rest of a video whose bar stops short of its end
-    const c = cardOf(u.card), k = P.shots.indexOf(shotOf(u.a)), lens = { ...coverLens(shotOf(u.a)), first: false }, count = () => coverCount(c, k, lens);
+    const c = cardOf(u.card), k = P.shots.indexOf(shotOf(u.a)), lens = { ...coverLens(shotOf(u.a)), first: false }, count = () => coverCount(c, k, lens, vin(u));
     const put = () => guarded(() => coverVideo(u, lens));
     if (!count().added) { put(); return; }
     const go = el("button", { class: "go", onclick: () => { closeDialog(); coverKeep(lens); put(); } }), show = () => { go.textContent = `Cover all of it (${count().n} shots)`; };
@@ -5187,6 +5256,11 @@
       const pos = posMap(), quiet = P.shots.filter((s) => pos.get(u.a) <= pos.get(sref(s)) && pos.get(sref(s)) <= pos.get(u.b) && !(s.text || "").includes(`{${c.name}}`)), about = (P.about || "").includes(`{${c.name}}`);
       if (quiet.length && !about) out.push(el("div", { class: "note warn", text: `Write {${c.name}} in the prompt to say what to use from the video. Not in it yet: ${quiet.length > 6 ? `${quiet.length} shots` : quiet.map((s) => `shot ${P.shots.indexOf(s) + 1}`).join(", ")}.` }));
     }
+    if (filmed(u) && P.uses.includes(u) && clipFrames(c) > 1) {   // the part it starts at, typed: the video is dragged along in its bar for the rest
+      const t = el("input", { type: "number", min: 0, step: 0.1, value: +(vin(u) / FPS).toFixed(2), title: "Where in the video the bar starts" });
+      t.onchange = () => edit(() => { const v = Math.max(0, Math.min(clipFrames(c) - 1, Math.round((+t.value || 0) * FPS))); if (v) u.in = v; else delete u.in; });
+      out.push(prow("Starts", [t, el("span", { class: "dim sm", text: "s into the video" })], { cls: "lens" }));
+    }
     if (vidSize(u)) out.push(...((x) => (u.size ? x : tier(3, x)))([prow("Size", pick(VSIZES, vidSize(u), (v) => { u.size = v; }), { tip: "The size H3 is handed it at." })]));
     const who = (none) => pick([["", none], ...people_.map((p) => [p.id, p.name])], (u.who || [])[0] || "", (v) => { u.who = v ? [v] : []; });
     const note = (text, warn) => el("div", { class: "note" + (warn ? " warn" : ""), text });
@@ -5262,14 +5336,14 @@
         { force: !!(oneLine(u.sum) || oneLine(u.amb)) }));   // anything set always shows
     }
     if (c.kind === "video" && howOf(u) !== "whole" && howOf(u) !== "frames" && P.uses.includes(u)) {
-      const at = startsAt(), len = clipFrames(c), bar = at.get(u.b) + blockLen(u.b) - at.get(u.a);
+      const at = startsAt(), len = clipFrames(c) && filmLeft(u), bar = at.get(u.b) + blockLen(u.b) - at.get(u.a);
       if (len && bar > len + 1) out.push(note(`The video runs out ${secs(bar - len)} before this bar ends: from there each shot is handed its last frame. Shorten the bar, widen the part the card uses, or match the shot to it.`, true));
     }
     if (c.kind === "video" && howOf(u) !== "frames") {
-      const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0), sh = u.a[0] === "s" && P.uses.includes(u) ? shotOf(u.a) : null, f = len ? GRID.filter((g) => g <= Math.round(len * FPS) + 2).pop() || GRID[0] : 0;
+      const len = (+c.t1 || c.dur || 0) - (+c.t0 || 0) - vin(u) / FPS, sh = u.a[0] === "s" && P.uses.includes(u) ? shotOf(u.a) : null, f = len ? GRID.filter((g) => g <= Math.round(len * FPS) + 2).pop() || GRID[0] : 0;
       // a shot's length is what is on screen (12-17): setting its rendered length did nothing. One shot under the bar, or the whole video handed over
       const one = sh && (u.a === u.b || howOf(u) === "whole"), can = one && f && rawOn(sh) !== f && fits(() => { sh.len = f; sh.trim = null; });
-      if (one && f && rawOn(sh) !== f) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `The video is ${len.toFixed(1)} s, the shot ${secs(rawOn(sh))}.` }),
+      if (one && f && rawOn(sh) !== f) out.push(el("div", { class: "row nb" }, el("span", { class: "note grow", text: `The video is ${len.toFixed(1)} s${vin(u) ? " from where it starts" : ""}, the shot ${secs(rawOn(sh))}.` }),
         el("button", { text: "Match the shot", disabled: !can, title: can ? `Make the shot ${secs(f)}` : "Its bridges overlap more of it than that", onclick: () => edit(() => { sh.len = f; sh.trim = null; derive(); }) })));
       if (len > 15.2 && howOf(u) === "whole") out.push(note("H3 takes about 15 seconds of video at a time. Choose a part that long on the card.", true));
     }
