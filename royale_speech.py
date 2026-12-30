@@ -310,6 +310,6 @@ def _hear(model_dir, wav, db, thr, where, job):
     lines = _lines(kept)
     for line in lines:   # one with no punctuation of its own starts and ends as a sentence
         if not re.search(r"[.,!?…。！？、，]", "".join(w[2] for w in line)) and re.search(r"[A-Za-z]", line[0][2]):
-            line[0][2] = re.sub(r"[a-z]", lambda m: m.group(0).upper(), line[0][2], count=1)
+            line[0][2] = re.sub(r"[A-Za-z]", lambda m: m.group(0).upper(), line[0][2], count=1)
             line[-1][2] += "."
     return lines, LANGUAGES.get(lang or "en", "english").title()
