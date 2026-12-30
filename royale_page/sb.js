@@ -2744,14 +2744,16 @@
   function soundBar(row, u, c, L, label, tk, packed, isShy) {
     const K = timesOf(u), bar = el("div", { class: `bar sound${tk ? " tick" : " snd"}${sel.type === "use" && sel.ids[0] === u.id ? " sel" : ""}${isShy ? " shy" : ""}`, "data-use": u.id, style: tintStyle(c),
       title: tk ? label : "Drag it to where it is heard; drag an end to shorten it; hold Alt and drag for a copy" });
-    const put = (f, z) => { const x = xAt(L, K, f), w = Math.max(tk ? 3 : 10, xAt(L, K, z, true) - x); Object.assign(bar.style, { left: x + "px", width: w + "px" }); return w; };
+    const waved = !tk && !packed && !musicUse(u);   // a song's is on its own lane
+    const put = (f, z, skip = +u.in || 0, grid = null) => { const x = xAt(L, K, f), w = Math.max(tk ? 3 : 10, xAt(L, K, z, true) - x); Object.assign(bar.style, { left: x + "px", width: w + "px" });
+      if (waved) barWave(bar, u, c, L, K, f, z, skip, grid); return w; };
     const w = put(soundFrom(u, K), soundTo(u, K));
     bar.onclick = () => { if (Date.now() - barMoved > 400) select("use", u.id); };
     row.append(bar);
     if (tk) return;
     const name = el("span", { class: "sl", text: label }); bar.append(name);
     if (w >= 30) bar.append(el("div", { class: "h l" }), el("div", { class: "h r" }));   // a short one is all handle: zoom in for its ends
-    if (!packed) { row.classList.add("run"); bar.classList.add("run"); if (!musicUse(u)) barWave(bar, u, c, L, K, w); }   // a song's is on its own lane
+    if (!packed) { row.classList.add("run"); bar.classList.add("run"); }
     soundEnds(bar, u, L, K, put);
     soundMove(bar, u, L, K, put, name);
     if (!packed && howOf(u) === "copy" && !musicUse(u)) soundRest(row, bar, u, L, K);
@@ -2766,31 +2768,37 @@
     row.append(...bar._rest);
     const t = $("#tlin"); t.style.width = Math.max(parseFloat(t.style.width) || 0, x + w + 140) + "px";
   }
-  function barWave(bar, u, c, L, K, w) {
-    const an = anNow(c), lp = looped(u) ? loopNow(c) : null; if (!an || w > 12000 || (looped(u) && !lp)) return;
-    const step = w > 3000 ? 3 : 1, cv = el("canvas", { width: Math.max(1, Math.round(w / step)), height: 30 }), g = cv.getContext("2d"), x0 = parseFloat(bar.style.left), f0 = soundFrom(u, K), t0 = lp ? 0 : (+c.t0 || 0) + (+u.in || 0) / FPS, src = lp || an, len = src.peaks.length;
+  // the bar's sound, on it from frame f of the film to z with its first skip frames left out. Drawn again at each step of
+  // a drag: the sound keeps its place and size, and an end covers or uncovers it. grid: the x its columns are counted
+  // from, the same all through the drag of an end, or the peaks flicker
+  function barWave(bar, u, c, L, K, f, z, skip, grid) {
+    const an = anNow(c), lp = looped(u) ? loopNow(c) : null, x0 = parseFloat(bar.style.left), w = parseFloat(bar.style.width); let cv = $("canvas", bar);
+    if (!an || w > 12000 || (looped(u) && !lp)) { if (cv) cv.remove(); return; }
+    if (!cv) bar.prepend(cv = el("canvas", { height: 30 }));
+    const step = w > 3000 ? 3 : 1, gx = grid ?? x0, from = gx + Math.floor((x0 - gx) / step) * step, src = lp || an, len = src.peaks.length;
+    cv.width = Math.max(1, Math.ceil((x0 + w - from) / step)); Object.assign(cv.style, { left: from - x0 + "px", width: cv.width * step + "px" });
     const top = src.top || (src.top = src.peaks.reduce((m, x) => Math.max(m, x), 0.01));   // against its own loudest: where it is, not how loud
+    const g = cv.getContext("2d"), t0 = lp ? 0 : +c.t0 || 0, lead = (lp ? 0 : skip) - f, at = (F) => Math.floor((t0 + (lead + F) / FPS) * 100);
     g.fillStyle = "#0b0d1066";
-    let a = Math.max(0, Math.floor(t0 * 100));
+    let F = fAt(L, K, from);
     for (let x = 0; x < cv.width; x++) {
-      const b = Math.max(a + 1, Math.floor((t0 + (fAt(L, K, x0 + (x + 1) * step) - f0) / FPS) * 100)); let pk = 0;
-      for (let i = a; i < b && (lp || i < len); i++) if (src.peaks[i % len] > pk) pk = src.peaks[i % len];
-      if (lp) pk *= ambGain(u, f0 + a / 100 * FPS, K);
-      const h = Math.max(1, pk / top * 14); g.fillRect(x, 22 - h / 2, 1, h); a = b;   // under its name
+      const F1 = fAt(L, K, from + (x + 1) * step), a = at(F), b = Math.max(a + 1, at(F1)); let pk = 0;
+      for (let i = Math.max(0, a); i < b && (lp || i < len); i++) if (src.peaks[i % len] > pk) pk = src.peaks[i % len];
+      if (lp) pk *= ambGain(u, F, K, f, z);
+      const h = Math.max(1, pk / top * 14); g.fillRect(x, 22 - h / 2, 1, h); F = F1;   // under its name
     }
-    bar.prepend(cv);
   }
   function soundEnds(bar, u, L, K, put) {
     for (const h of bar.querySelectorAll(".h")) h.onpointerdown = (e) => {
       if (e.button) return;
       e.stopPropagation(); h.setPointerCapture(e.pointerId);
-      const left = h.classList.contains("l"), s0 = soundFrom(u, K), z0 = soundTo(u, K), head = looped(u) ? s0 : +u.in || 0, rec = recLen(u), end = filmEnd(K); let s = s0, z = z0;
+      const left = h.classList.contains("l"), s0 = soundFrom(u, K), z0 = soundTo(u, K), head = looped(u) ? s0 : +u.in || 0, rec = recLen(u), end = filmEnd(K), grid = parseFloat(bar.style.left); let s = s0, z = z0;
       const roll = edgeScroll(e.clientX, (m) => h.onpointermove(m));
       h.onpointermove = (m) => {
         if (Math.abs(m.clientX - e.clientX) > 3) roll.at(m); else if (s === s0 && z === z0) return;
         const f = caught(L, K, tlX(m), u);
         if (left) s = Math.max(s0 - head, 0, Math.min(z0 - 2, f)); else z = Math.max(s0 + 2, Math.min(end, rec == null ? end : s0 + rec, f));
-        put(s, z); say(left ? `Starts ${spotOf(K, s)}` : `Ends ${spotOf(K, z)} · ${secs(z - s)} long`);
+        put(s, z, left ? head + s - s0 : undefined, grid); say(left ? `Starts ${spotOf(K, s)}` : `Ends ${spotOf(K, z)} · ${secs(z - s)} long`);
       };
       h.onpointerup = h.onpointercancel = (m) => {
         roll.stop(); h.onpointermove = h.onpointerup = h.onpointercancel = null; barMoved = Date.now(); say("");
@@ -2811,7 +2819,7 @@
       const roll = edgeScroll(e.clientX, (m) => bar.onpointermove(m));
       bar.onpointermove = (m) => {
         if (!on && Math.abs(m.clientX - e.clientX) < 4) return;
-        if (!on) { on = true; bar.classList.add("moving"); if (copy) { ghost = bar.cloneNode(true); ghost.classList.remove("sel", "moving"); bar.before(ghost); } }
+        if (!on) { on = true; bar.classList.add("moving"); if (copy) { ghost = bar.cloneNode(true); ghost.classList.remove("sel", "moving"); bar.before(ghost); const cv = $("canvas", ghost); if (cv) cv.getContext("2d").drawImage($("canvas", bar), 0, 0); } }
         roll.at(m);
         s = Math.max(0, Math.min(end - 1, caught(L, K, tlX(m) - offX, copy ? null : u)));
         put(s, Math.min(end, s + n)); name.textContent = `${copy ? "a copy " : ""}${spotOf(K, s)}`; say(`${copy ? "A copy starts" : "Starts"} ${spotOf(K, s)}`);
@@ -6306,8 +6314,8 @@ void main() {
     }).catch((e) => say("Couldn't loop that sound: " + e.message, true));
     return null;
   }
-  function ambGain(u, f, K = timesOf(u)) {   // how loud its fades leave it at a frame of the film, 0 to 1
-    const a = soundFrom(u, K), z = soundTo(u, K), n = Math.min(ambFade(u), (z - a) / 2);
+  function ambGain(u, f, K = timesOf(u), a = soundFrom(u, K), z = soundTo(u, K)) {   // how loud its fades leave it at a frame of the film, 0 to 1
+    const n = Math.min(ambFade(u), (z - a) / 2);
     return n > 0 ? Math.sin(Math.max(0, Math.min(1, (f - a) / n, (z - f) / n)) * Math.PI / 2) : 1;
   }
 
