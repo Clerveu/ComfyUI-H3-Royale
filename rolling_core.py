@@ -570,7 +570,8 @@ def _build_control(frames, lock):
             covered += float(grown.double().sum())
             del mask
             for i in range(0, grown.shape[0], step):
-                clip, m = frames[a + i:a + i + step], grown[i:i + step]
+                m = grown[i:i + step]
+                clip = frames[a + i:a + i + m.shape[0]]   # no further than this window: the next one draws the rest
                 edges = first(Canny.execute(image=clip, low_threshold=lo, high_threshold=hi)).cpu()
                 ctrl = edges * (1.0 - m * (1.0 - hole)).unsqueeze(-1)
                 u8 = (ctrl[..., :3].clamp(0, 1) * 255).round().to(torch.uint8)
