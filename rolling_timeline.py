@@ -3249,7 +3249,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             wf = torch.nn.functional.pad(wf, (0, hop - wf.shape[-1] % hop))
         return {"waveform": wf, "sample_rate": rate}
 
-    heard = {}  # a latent's sound, decoded once: (its data, shape) -> (latent, waveform)
+    gridded = {}  # a latent's sound, decoded once: (its data, shape) -> (latent, waveform)
 
     def on_grid(sound_lat, t0, steps):
         """`steps` audio latents of a placed piece's sound (sound_lat, its audio latent) from t0 seconds into it, made
@@ -3260,11 +3260,11 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         shot. Decoded without vae_decode_audio's loudness scaling, so the level is the shot's own. None: no sound there."""
         hop = int(getattr(audio_vae, "downscale_ratio", 800))
         key = (sound_lat.data_ptr(), tuple(sound_lat.shape))  # unbind hands out a new view each time; this is its data
-        if key not in heard:
-            if len(heard) > 3:
-                heard.pop(next(iter(heard)))
-            heard[key] = (sound_lat, audio_vae.decode(sound_lat).movedim(-1, 1).float().cpu())
-        wf = heard[key][1]
+        if key not in gridded:
+            if len(gridded) > 3:
+                gridded.pop(next(iter(gridded)))
+            gridded[key] = (sound_lat, audio_vae.decode(sound_lat).movedim(-1, 1).float().cpu())
+        wf = gridded[key][1]
         s0 = round(t0 * int(getattr(audio_vae, "audio_sample_rate", 32000)))
         if steps <= 0 or not 0 <= s0 < wf.shape[-1]:
             return None
