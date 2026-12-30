@@ -252,6 +252,8 @@ def read(settings):
         raise ValueError("settings is a list of names and values, like {\"steps\": 8}")
     out = defaults()
     for key, v in settings.items():
+        if key == "_film":  # Print Film on the storyboard page: the clips the film is put together from (rolling_timeline.film_clips)
+            out["_film"] = v
         if key.startswith("_"):  # the panel's own state (which view the arms are in, what the seed does after a run)
             continue
         f = BY_KEY.get(key)
@@ -357,6 +359,7 @@ def base_of(st):
         "pin_hold_sound": said(st["pin_hold_sound"]), "sparse": said(st["sparse_attention"]),
         "lead_in": st["lead_in"], "bridge_color": st["bridge_color"], "bridge_method": st["bridge_method"],
         "encoder": said(st["encoder"]), "video_vae": said(st["video_vae"]), "audio_vae": said(st["audio_vae"]),
+        "film": st.get("_film"),
     }
 
 

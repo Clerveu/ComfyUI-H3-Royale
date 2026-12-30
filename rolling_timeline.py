@@ -874,14 +874,18 @@ def grade(x, tints):
 
 
 def graded(x, tints):
-    """grade, on the graphics card. -> the frames, back in memory."""
+    """grade, on the graphics card. -> the frames, back in memory: 0..1, or as they came if that was 1-byte frames."""
     import comfy.model_management as mm
     dev = mm.get_torch_device()
     try:
-        mm.free_memory(5 * x.numel() * x.element_size(), dev)   # the block, and what its sums need beside it
+        mm.free_memory(20 * x.numel(), dev)   # the block as floats, and what its sums need beside it
+        if x.dtype == torch.uint8:
+            return grade(x.to(dev).float() / 255, tints).mul_(255).round_().to(torch.uint8).cpu()
         return grade(x.to(dev, copy=True), tints).cpu()
     except mm.OOM_EXCEPTION:   # no room on the card: the same sums on the CPU, on the frames as they came
         mm.soft_empty_cache()
+        if x.dtype == torch.uint8:
+            return grade(x.float() / 255, tints).mul_(255).round_().to(torch.uint8)
         return grade(x, tints)
 
 
@@ -909,6 +913,20 @@ def stretch_sound(wf, sr, speed, n_out):
     return out[:, :n_out] if out.shape[1] >= n_out else torch.nn.functional.pad(out, (0, n_out - out.shape[1]))
 
 
+def frames_from(pipe, n, H, W):
+    """n frames of rgb24 off a pipe -> uint8 [as many as came, H, W, 3]. A megabyte at a time: on Windows each read of a
+    pipe costs as much as the room it is given, so one read for a whole shot took 43 s where this takes two."""
+    out = torch.empty(n * H * W * 3, dtype=torch.uint8)
+    room, at = memoryview(out.numpy()), 0
+    while at < len(room):
+        k = pipe.readinto(room[at:at + 2**20])
+        if not k:
+            break
+        at += k
+    k = at // (H * W * 3)
+    return out[:k * H * W * 3].reshape(k, H, W, 3)
+
+
 class _RawReader:
     """The film as rendered, read back a block at a time in order: from the sink's buffer, or from the video file
     the sink has streamed so far."""
@@ -930,15 +948,12 @@ class _RawReader:
     def read(self, a, n):
         if self.proc is None:
             return self.sink.buf[a:a + n]
-        size = self.sink.H * self.sink.W * 3
         while self.pos < a:   # blocks follow one another: nothing is skipped in practice
-            self.proc.stdout.read(size)
+            frames_from(self.proc.stdout, 1, self.sink.H, self.sink.W)
             self.pos += 1
-        data = self.proc.stdout.read(size * n)
-        got = len(data) // size
+        out = frames_from(self.proc.stdout, n, self.sink.H, self.sink.W)
+        got = out.shape[0]
         self.pos += got
-        out = torch.frombuffer(bytearray(data[:got * size]), dtype=torch.uint8).reshape(got, self.sink.H, self.sink.W, 3) if got else \
-            torch.zeros((0, self.sink.H, self.sink.W, 3), dtype=torch.uint8)
         if got < n:   # the file came up short (the encoder's last frames): its last frame held
             last = out[-1:] if got else torch.zeros((1, self.sink.H, self.sink.W, 3), dtype=torch.uint8)
             out = torch.cat([out, last.expand(n - got, -1, -1, -1)])
@@ -955,7 +970,63 @@ class _RawReader:
                 pass
 
 
-def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
+def film_clips(film, pieces, starts):
+    """film: {"project", "clips": [a file of the project's per piece, in order]}, the takes the storyboard page shows
+    -> [(path, H, W)], each holding its piece's block (block_spans); None when they don't hold all of the film."""
+    import os
+    import re
+    import shutil
+    import subprocess
+    import folder_paths
+    try:
+        project, files = str(film["project"]), [str(f) for f in film["clips"]]
+    except (KeyError, TypeError):
+        return None
+    exe = shutil.which("ffprobe")
+    if exe is None or len(files) != len(pieces) or not re.match(r"^[A-Za-z0-9_-]{1,64}$", project):
+        return None
+    out = []
+    for f, (_, n) in zip(files, block_spans(pieces, starts)):
+        path = os.path.join(folder_paths.get_user_directory(), "h3_royale_storyboard", project, f)
+        if not re.match(r"^[A-Za-z0-9_-]{1,80}\.mp4$", f) or not os.path.isfile(path):
+            return None
+        r = subprocess.run([exe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,nb_frames", "-of", "csv=p=0", path], capture_output=True, text=True)
+        try:
+            w, h, k = (int(x) for x in r.stdout.strip().split(",")[:3])
+        except ValueError:
+            return None
+        if k != n:
+            return None
+        out.append((path, h, w))
+    return out
+
+
+class _ClipReader:
+    """The film as rendered, a block at a time, from its takes' own files (film_clips): each at the film's size."""
+
+    def __init__(self, clips, pieces, starts, H, W):
+        self.at, self.H, self.W = {s: c for c, (s, _) in zip(clips, block_spans(pieces, starts))}, H, W
+
+    def read(self, a, n):
+        import shutil
+        import subprocess
+        path, h, w = self.at[a]
+        p = subprocess.Popen([shutil.which("ffmpeg"), "-v", "error", "-i", path, "-an"] + ([] if (h, w) == (self.H, self.W) else ["-vf", f"scale={self.W}:{self.H}:flags=bilinear"])
+                             + ["-f", "rawvideo", "-pix_fmt", "rgb24", "-"], stdout=subprocess.PIPE)
+        try:
+            out = frames_from(p.stdout, n, self.H, self.W)
+        finally:
+            p.stdout.close()
+            p.wait()
+        if out.shape[0] < n:
+            raise RuntimeError(f"ffmpeg read {out.shape[0]} of the {n} frames of {path}")
+        return out
+
+    def close(self):
+        pass
+
+
+def post_film(sink, audio, sr, pieces, starts, stream_to, tag, reader=None):
     """The film as rendered -> the film as it is shown: each block's trim, reverse, speed and freeze, the colour of
     the looks on it, its fades and volume, and the dissolves between shots. Each block is worked out from its own
     frames and sound only, the way the storyboard page's player plays the blocks' kept clips, with the same
@@ -965,7 +1036,7 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
     plan, F2 = shown_plan(pieces, starts)
     spf = sr / FPS
     H, W = sink.H, sink.W
-    reader = _RawReader(sink)
+    reader = reader or _RawReader(sink)
     new = FrameSink(F2, (H, W), sink.path if sink.path is not None else _stream_path({}, F2, H, W), proxy=sink.keep_proxy)
     C = audio.shape[1]
     snd = torch.zeros((1, C, round(F2 * spf)), dtype=torch.float32)
@@ -979,9 +1050,12 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag):
             tints, m = q.get("colour") or [], b["out"]
             for j0 in range(0, m, 16):
                 js = list(range(j0, min(m, j0 + 16)))
-                x = raw[[idx[j] for j in js]].float()
-                if raw.dtype == torch.uint8:
-                    x /= 255
+                x = raw[[idx[j] for j in js]]
+                mixed = fi or fo or any(j < b["d"] for j in js)
+                if raw.dtype != torch.uint8:
+                    x = x.float()
+                elif mixed:   # something is blended with it here, so not rounded in between
+                    x = x.float() / 255
                 if tints:
                     x = graded(x, tints)
                 g = torch.tensor([min(1.0, j / fi if fi and j < fi else 1.0, (m - 1 - j) / fo if fo and j >= m - fo else 1.0) for j in js])
@@ -2632,7 +2706,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                  same_seed=False, frame_pins=None, source_video=None, source_mask=None, source=None,
                  model_kind=None, eta=None, s_noise=None, pin_hold=None, pin_hold_sound=None, upscaler=None,
                  control_video=None, lock=None, upscale_model=None, runup=17, bridge_color=True,
-                 names_only=False, refs=None, own_model=None, mod_groups=None):
+                 names_only=False, refs=None, own_model=None, mod_groups=None, film=None):
     # mod_groups: the stack by name (rolling_refmods.groups), for the RefMods cards name: see set_mods.
     # own_model: a function handed a piece's own settings ({"loras", "shift", "audio_shift"}, see read_own) that
     # returns the model that piece is sampled with: the take's chain with those LoRAs at those strengths, those
@@ -4193,11 +4267,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             out[a:a + 16] = torch.nn.functional.interpolate(x, size=hw, mode="bilinear", align_corners=False).clamp(0, 1).movedim(1, -1)
         return out
 
-    def decode(r, paste=True):
-        if r.get("i") is not None:
-            tell(piece=r["i"], stage="dec", state="doing")
+    def heard(r):
+        """A piece's sound: [1, C, S] and its rate, its hidden start still on it."""
         samples = r["hi"] if r["hi"] is not None else r["lo"]
-        imgs = nodes.VAEDecode().decode(vae, {"samples": samples})[0].float().cpu()
         if r.get("i") is not None and pieces[r["i"]]["cps"] is not None and pieces[r["i"]]["snd"] is not None:
             # a recording copied into it: at its own level. Comfy's node turns each loud clip down by itself, so a
             # recording running over a cut would change level there
@@ -4206,6 +4278,13 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         else:
             aud = vae_decode_audio(audio_vae, {"samples": samples})
             wf, sr = aud["waveform"].float().cpu(), aud["sample_rate"]
+        return wf, sr
+
+    def decode(r, paste=True):
+        if r.get("i") is not None:
+            tell(piece=r["i"], stage="dec", state="doing")
+        imgs = nodes.VAEDecode().decode(vae, {"samples": r["hi"] if r["hi"] is not None else r["lo"]})[0].float().cpu()
+        wf, sr = heard(r)
         if paste and r.get("i") is not None and pastes(r["i"]):
             imgs = pasted(r["i"], imgs)
         lead = r.get("lead", 0)
@@ -4238,6 +4317,9 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                   f"{' '.join(f'{x:.2f}' for x in d.tolist())} (0-255)")
         st["sink"].place(1 if fade else 0, s, seg, fade)
         del imgs, seg
+        place_sound(r, wf, s, j, fade)
+
+    def place_sound(r, wf, s, j, fade):
         out = st["audio"]
         spf = st["sr"] / FPS
         a0 = round(s * spf)
@@ -4372,108 +4454,134 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
                   "ease": color and p["kind"] == "bridge", "work": work(i)}
                  for i, p in enumerate(pieces)])
 
-    # shot 1: from the pictures alone
-    enc0 = []
+    # Print Film on the storyboard page: every piece is made and its take is a file already. The picture comes from those
+    # files, so nothing is decoded again but the sound, which is still taken as it was made (a take's file has its own volume)
+    clips = film_clips(film, pieces, starts) if film and use_cache and not frame_labels and all(cached(i) for i in range(P)) else None
+    if clips:
+        for i, p in enumerate(pieces):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            up = bool(upscaler) and not p.get("draft")
+            x = load(fps[i][1 if up else 0])
+            if x is None:   # its cache file went away meanwhile: the whole film the long way
+                clips = None
+                used["cached"].clear()
+                st.update(audio=None, sr=None)
+                break
+            for stage in ("lo", "hi") if up else ("lo",):
+                tell(piece=i, stage=stage, state="cached")
+            tell(piece=i, stage="dec", state="doing")
+            r = {"i": i, "lo": x, "hi": None, "len": p["frames"]}
+            wf, st["sr"] = heard(r)
+            lead = p["lead"] if p["kind"] == "shot" else 0
+            if st["audio"] is None:
+                st["audio"] = torch.zeros((1, wf.shape[1], round(F / FPS * st["sr"])), dtype=torch.float32)
+            j = joint(i)
+            place_sound(r, wf[..., round(lead / FPS * st["sr"]):], starts[i], j, PIN if j and j[1] != "mask" else 0)
+            used["cached"].append(name(i))
+            tell(piece=i, stage="dec", state="done")
+    if not clips:
+        # shot 1: from the pictures alone
+        enc0 = []
 
-    def enc_first():  # asked for once by each stage that renders; the text encoder runs once
-        if not enc0:
-            enc0.append(encode(pieces[0], None))
-        return enc0[0]
+        def enc_first():  # asked for once by each stage that renders; the text encoder runs once
+            if not enc0:
+                enc0.append(encode(pieces[0], None))
+            return enc0[0]
 
-    prev = render_shot(0, enc_first)
-    enc0.clear()
-    dec0 = decode(prev)
-    keep_first(0, prev, dec0[0])
-    still = None
-    if use_still:
-        # always cut from the first stage, upscaled run or not: the later pieces are then handed the same
-        # picture either way, so turning the upscale on reuses every cached first-stage piece (and keeps
-        # the performance that was approved at preview size)
-        # (an edit that pastes: from the pasted frames in both cases, and the pieces' cache name says so)
-        src = dec0[0] if prev["hi"] is None else decode({"i": 0, "lo": prev["lo"], "hi": None, "lead": prev["lead"]})[0]
-        mid = src.shape[0] // 2
-        still = src[mid:mid + 1].clone()
-        del src
-        plan += f"\n  the still = frame {mid} of shot 1"
-    place(0, prev, dec0)
-    loop_head = dec0[0][:max(3, PIN, pieces[-1]["hout"])].clone() if pieces[-1].get("loop") else None
-    del dec0
+        prev = render_shot(0, enc_first)
+        enc0.clear()
+        dec0 = decode(prev)
+        keep_first(0, prev, dec0[0])
+        still = None
+        if use_still:
+            # always cut from the first stage, upscaled run or not: the later pieces are then handed the same
+            # picture either way, so turning the upscale on reuses every cached first-stage piece (and keeps
+            # the performance that was approved at preview size)
+            # (an edit that pastes: from the pasted frames in both cases, and the pieces' cache name says so)
+            src = dec0[0] if prev["hi"] is None else decode({"i": 0, "lo": prev["lo"], "hi": None, "lead": prev["lead"]})[0]
+            mid = src.shape[0] // 2
+            still = src[mid:mid + 1].clone()
+            del src
+            plan += f"\n  the still = frame {mid} of shot 1"
+        place(0, prev, dec0)
+        loop_head = dec0[0][:max(3, PIN, pieces[-1]["hout"])].clone() if pieces[-1].get("loop") else None
+        del dec0
 
-    # every later piece that has to be rendered is encoded now, in one go, so the text encoder comes back
-    # only once. Pieces coming from the cache aren't encoded at all.
-    enc, seen = {}, {}
-    for i in range(1, P):
-        p = pieces[i]
-        if use_cache and cached(i):
-            continue
-        key = (p["text"], p["render"], tuple(p["pics"]), p["vstart"] if p["video"] else None, tuple(p["auds"]),
-               p["astart"] if cp is not None and cp in p["auds"] else None,
-               tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")), tuple(p["cut"]),
-               tuple(sorted(p.get("vrolled", {}).items())), tuple((j, off) for j, (_, off, _) in sorted((p.get("rolled") or {}).items())),
-               # which of the loader's videos and sounds, at what size, which cards' RefMods, its own edit: two shots
-               # can read the same after the tags are renumbered (<Video 1> in both) and still be handed different ones
-               tuple(tuple(x) for x in p["refs"]), tuple(sorted((p.get("vsize") or {}).items())),
-               tuple((id(m), round(float(x), 4)) for m, x in p["mrows"]) if p["mrows"] is not None else None,
-               json.dumps(p.get("pedit"), sort_keys=True, default=str))
-        if key not in seen:  # pieces with the same words, length and media (the same stretch of the video) share one encode
-            seen[key] = encode(p, still)
-            _mark(f"encode piece {i + 1}/{P}")
-        else:
-            tell(piece=i, stage="read", state="done")
-        enc[i] = seen[key]
-    if read_before:
-        print(f"{tag} words and references read on an earlier take and not again: {', '.join(read_before)}")
+        # every later piece that has to be rendered is encoded now, in one go, so the text encoder comes back
+        # only once. Pieces coming from the cache aren't encoded at all.
+        enc, seen = {}, {}
+        for i in range(1, P):
+            p = pieces[i]
+            if use_cache and cached(i):
+                continue
+            key = (p["text"], p["render"], tuple(p["pics"]), p["vstart"] if p["video"] else None, tuple(p["auds"]),
+                   p["astart"] if cp is not None and cp in p["auds"] else None,
+                   tuple((g["i2v"], g["pic"]) for g in p["fpins"] if g.get("i2v")), tuple(p["cut"]),
+                   tuple(sorted(p.get("vrolled", {}).items())), tuple((j, off) for j, (_, off, _) in sorted((p.get("rolled") or {}).items())),
+                   # which of the loader's videos and sounds, at what size, which cards' RefMods, its own edit: two shots
+                   # can read the same after the tags are renumbered (<Video 1> in both) and still be handed different ones
+                   tuple(tuple(x) for x in p["refs"]), tuple(sorted((p.get("vsize") or {}).items())),
+                   tuple((id(m), round(float(x), 4)) for m, x in p["mrows"]) if p["mrows"] is not None else None,
+                   json.dumps(p.get("pedit"), sort_keys=True, default=str))
+            if key not in seen:  # pieces with the same words, length and media (the same stretch of the video) share one encode
+                seen[key] = encode(p, still)
+                _mark(f"encode piece {i + 1}/{P}")
+            else:
+                tell(piece=i, stage="read", state="done")
+            enc[i] = seen[key]
+        if read_before:
+            print(f"{tag} words and references read on an earlier take and not again: {', '.join(read_before)}")
 
-    def get_enc(i):
-        if i not in enc:  # the cache file went away between the check and the render
-            enc[i] = encode(pieces[i], still)
-        return enc[i]
+        def get_enc(i):
+            if i not in enc:  # the cache file went away between the check and the render
+                enc[i] = encode(pieces[i], still)
+            return enc[i]
 
-    # each later shot, with the bridge before it when there is one (a shot straight after a shot: a hard cut)
-    for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"] + ([P - 1] if pieces[-1].get("loop") else []):
-        comfy.model_management.throw_exception_if_processing_interrupted()
-        if pieces[i].get("loop"):   # the bridge back into shot 1, from the last shot's frames and shot 1's own
-            head = {"i": 0, "lo": made[0]["lo"], "hi": made[0]["hi"], "len": pieces[0]["frames"], "rlen": pieces[0]["render"], "lead": pieces[0]["lead"]}
-            br = render_bridge(i, lambda: get_enc(i), prev, head)
-            br_dec = colorfix(i, decode(br, paste=False), loop_head) if color else decode(br, paste=False)
-            if pastes(i):
-                br_dec = (pasted(i, br_dec[0]),) + tuple(br_dec[1:])
-            place(i, br, br_dec)
-            del br_dec, br
-            print(f"{tag} rendered {name(i)}, back into {name(0)}: the film loops")
-            break
-        shot = render_shot(i, lambda: get_enc(i))
-        cur_dec = None
-        if i in key_at.values():   # a later shot opens on its first frame
-            cur_dec = decode(shot)
-            keep_first(i, shot, cur_dec[0])
-        if pieces[i - 1]["kind"] != "bridge":
-            place(i, shot, cur_dec)
-            print(f"{tag} rendered {name(i)}/{N}, a hard cut from {name(i - 1)}")
+        # each later shot, with the bridge before it when there is one (a shot straight after a shot: a hard cut)
+        for i in [k for k in range(1, P) if pieces[k]["kind"] == "shot"] + ([P - 1] if pieces[-1].get("loop") else []):
+            comfy.model_management.throw_exception_if_processing_interrupted()
+            if pieces[i].get("loop"):   # the bridge back into shot 1, from the last shot's frames and shot 1's own
+                head = {"i": 0, "lo": made[0]["lo"], "hi": made[0]["hi"], "len": pieces[0]["frames"], "rlen": pieces[0]["render"], "lead": pieces[0]["lead"]}
+                br = render_bridge(i, lambda: get_enc(i), prev, head)
+                br_dec = colorfix(i, decode(br, paste=False), loop_head) if color else decode(br, paste=False)
+                if pastes(i):
+                    br_dec = (pasted(i, br_dec[0]),) + tuple(br_dec[1:])
+                place(i, br, br_dec)
+                del br_dec, br
+                print(f"{tag} rendered {name(i)}, back into {name(0)}: the film loops")
+                break
+            shot = render_shot(i, lambda: get_enc(i))
+            cur_dec = None
+            if i in key_at.values():   # a later shot opens on its first frame
+                cur_dec = decode(shot)
+                keep_first(i, shot, cur_dec[0])
+            if pieces[i - 1]["kind"] != "bridge":
+                place(i, shot, cur_dec)
+                print(f"{tag} rendered {name(i)}/{N}, a hard cut from {name(i - 1)}")
+                settle(starts[i + 1] if i < P - 1 else F)
+                prev = shot
+                continue
+            br = render_bridge(i - 1, lambda: get_enc(i - 1), prev, shot)
+            if color:
+                cur_dec = cur_dec or decode(shot)
+                jt = joint(i)  # the shot waits while its bridge is decoded and eased: held small, its seam frames as they are
+                cur_dec = (st["sink"].hold(cur_dec[0], max(3, PIN, jt[0] if jt else 0)),) + tuple(cur_dec[1:])
+                br_dec = colorfix(i - 1, decode(br, paste=False), cur_dec[0])
+                if pastes(i - 1):
+                    br_dec = (pasted(i - 1, br_dec[0]),) + tuple(br_dec[1:])
+                place(i - 1, br, br_dec)
+                del br_dec
+                place(i, shot, cur_dec)
+                del cur_dec
+            else:
+                place(i - 1, br)
+                place(i, shot, cur_dec)
+            print(f"{tag} rendered {name(i)}/{N} + {name(i - 1)}")
             settle(starts[i + 1] if i < P - 1 else F)
             prev = shot
-            continue
-        br = render_bridge(i - 1, lambda: get_enc(i - 1), prev, shot)
-        if color:
-            cur_dec = cur_dec or decode(shot)
-            jt = joint(i)  # the shot waits while its bridge is decoded and eased: held small, its seam frames as they are
-            cur_dec = (st["sink"].hold(cur_dec[0], max(3, PIN, jt[0] if jt else 0)),) + tuple(cur_dec[1:])
-            br_dec = colorfix(i - 1, decode(br, paste=False), cur_dec[0])
-            if pastes(i - 1):
-                br_dec = (pasted(i - 1, br_dec[0]),) + tuple(br_dec[1:])
-            place(i - 1, br, br_dec)
-            del br_dec
-            place(i, shot, cur_dec)
-            del cur_dec
-        else:
-            place(i - 1, br)
-            place(i, shot, cur_dec)
-        print(f"{tag} rendered {name(i)}/{N} + {name(i - 1)}")
-        settle(starts[i + 1] if i < P - 1 else F)
-        prev = shot
-        del br
+            del br
+        settle(F)
 
-    settle(F)
     tell(event="doing", what="together" if has_post(pieces) else "write")
     vol = read_volume(volume)
     mixing, fades = bool(sound and refs and mix_ev), None
@@ -4483,8 +4591,14 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         from .rolling_core import ride_sound
         st["audio"] = ride_sound(st["audio"], st["sr"])
         vol = "match"
-    if has_post(pieces):   # the film as it is shown: trims, speed, reverse, freeze, colour, fades, dissolves, volume
-        st["sink"], st["audio"], F, fades = post_film(st["sink"], st["audio"], st["sr"], pieces, starts, stream_to, tag)
+    if clips:
+        import types
+        hh, ww = next((c[1:] for c, p in zip(clips, pieces) if not p.get("draft")), clips[0][1:])
+        st["sink"] = types.SimpleNamespace(H=hh, W=ww, path=stream_to, keep_proxy=not stream_to)
+        print(f"{tag} the picture comes from the takes' own files: nothing is decoded again but the sound")
+    if has_post(pieces) or clips:   # the film as it is shown: trims, speed, reverse, freeze, colour, fades, dissolves, volume
+        st["sink"], st["audio"], F, fades = post_film(st["sink"], st["audio"], st["sr"], pieces, starts, stream_to, tag,
+                                                      _ClipReader(clips, pieces, starts, hh, ww) if clips else None)
     if mixing:   # under the film as it is shown: a song isn't cut, stretched or silenced with the shots over it
         mix_under(st["audio"], st["sr"], mix_ev, refs, tag, mix_shift, fades)
     final_audio = {"waveform": st["audio"], "sample_rate": st["sr"]} if sound else None

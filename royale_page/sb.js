@@ -6161,7 +6161,8 @@ void main() {
     const G = {
       "10": { class_type: "H3RoyaleWords", inputs: { words } },
       "20": { class_type: "MiniMaxH3MediaLoader", inputs: { media_state: JSON.stringify(C.media) } },
-      "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], references: ["20", 0], settings: S } },
+      "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], references: ["20", 0],
+        settings: how.film ? Object.assign({}, S, { _film: { project: P.id, clips: C.refs.map(clipOf) } }) : S } },   // the clips the film is put together from: the ones the viewer plays
     };
     if (C.mods.length) { G["60"] = modStack(C); G["50"].inputs.mods = ["60", 0]; }
     const canvas = { nodes: [{ id: 10, type: "H3RoyaleWords", widgets_values: [words] }, { id: 50, type: "H3RollingRoyale", inputs: [{ name: "prompt", link: 1 }], widgets_values: [S] }],
@@ -6369,7 +6370,7 @@ void main() {
     if (take.status !== "done") return done(take.status === "stopped" ? "Stopped." : `The run ${take.status}: ${take.error || ""}`.slice(0, 400), take.status !== "stopped");
     if (j.film) {   // the film as shown, put together for Print Film: kept as the film's own file
       try {
-        const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [] });
+        const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [], whole: true });
         if (P.film) dropFiles([P.film.file]);
         P.film = { file: r.file, key: j.key, run: m[1] };
       } catch (e) { return done("The film was put together, but it couldn't be kept: " + e.message, true); }
@@ -6402,7 +6403,7 @@ void main() {
     }
     if (j.full) {
       try {
-        const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [] });
+        const r = await post("/h3royale/sb/keep", { project: P.id, name: `film_${uid()}`, run: m[1], file: take.file, start: 0, frames: take.frames || 1, cache: [], whole: true });
         if (P.film) dropFiles([P.film.file]);
         P.film = { file: r.file, key: j.key, run: m[1] };
       } catch (e) { /* the blocks are kept; the film can be rendered again from the cache */ }

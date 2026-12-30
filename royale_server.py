@@ -671,6 +671,10 @@ def register(routes):
         out, tmp = os.path.join(d, clip), os.path.join(d, clip[:-4] + ".tmp.mp4")
 
         def cut():
+            if b.get("whole"):   # all of the file (a film): copied as it is
+                shutil.copyfile(video, tmp)
+                os.replace(tmp, out)
+                return True
             r = subprocess.run([exe, "-v", "error", "-y", "-ss", f"{start / fps:.4f}", "-i", video, "-frames:v", str(frames),
                                 "-c:v", "libx264", "-crf", "17", "-preset", "fast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
                                 "-movflags", "+faststart", tmp])

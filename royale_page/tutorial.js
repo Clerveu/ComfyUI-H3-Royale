@@ -137,7 +137,7 @@ window.H3Tutorial = (page) => {
             join: { kind: "cut", seed: 177119275 } }] },
       begin: (P) => sceneOf(P, SOUND[0].v) },
     // watched too: the owner's own film of 12-29, to the letter but for the look card's name, on his takes (take), and shot 1 upscaled as well (silent1up)
-    finish: { offer: "Give your film a look", what: "Color, film stocks, fades and a sharper picture, on shots you've already made", title: "Color and finishing", steps: 9, go: "Let's watch", watch: true,
+    finish: { offer: "Give your film a look", what: "Color, film stocks, fades and a sharper picture, on shots you've already made", title: "Color and finishing", steps: 10, go: "Let's watch", watch: true,
       learn: ["What H3 decides about how a shot looks, and what's yours to change afterwards", "How to use black and white, the color settings and over 170 LUTs", "How to add fades and dissolves", "What upscaling does, and when to do it"],
       end: ["This one's a demo, so there's nothing to do but watch. Each time you press Show me, the next thing happens on the page."],
       film: { name: "Silent Film Tutorial", about: "A black and white 1920's silent film", volume: "match", lanes: ["look", "sound", "person", "place"], cards: [
@@ -379,8 +379,8 @@ window.H3Tutorial = (page) => {
     if (!read.includes("at:film") && sel.type) return { n: 1, in: ["insp"], id: "at:tofilm", act: at("#toFilm"), say: ["Press ", b("Whole film"), " to see what your shots share."] };
     return stop_("at:film", at("#inspp"), ["First, a quick look around. This is ", b("Whole film"), ", for everything your shots share, like the shape of the picture, its size and the model that makes it."], { in: ["insp"] })
       || stop_("at:films", at("#bProjects"), ["Every film you make is in ", b("Films"), ". That's where you go to open one, or to start a new one."])
-      || stop_("at:make", () => around($("#bAll"), $("#aResults")), ["These are for when you have shots to make:"], { rows: [["Render", "Makes every shot that's new or that you've changed."], ["Upscale", "Once you're happy with every shot, makes them bigger and sharper."],
-        ["Print Film", "Saves the whole film, or each shot as a file of its own."], ["Results", "A direct link to the H3 Royale results page."]] })
+      || stop_("at:make", () => around($("#bAll"), $("#aResults")), ["These are for when you have shots to make:"], { rows: [["Render", "Makes every shot that's new or that you've changed, each as its own clip. This isn't your movie yet."], ["Upscale", "Once you're happy with every shot, makes them bigger and sharper."],
+        ["Print Film", "Joins your clips into one video file, with your color, fades and sound changes in it."], ["Results", "A direct link to the H3 Royale results page."]] })
       || stop_("at:tools", at("#tools"), [b("Basic"), " shows the controls every film needs, and ", b("Full"), " shows all of them. Stay in Basic until you want something it doesn't have."])
       || stop_("at:tuts", at("#bTuts"), ["We highly recommend the rest of the ", b("Tutorials"), ". Each one has you make something different, and they're the best way to find all the knobs and dials."])
       || stop_("at:set", at("#bSet"), ["Most of ", b("Settings"), " can wait. These are the ones you might want to change early on:"], { rows: [["Saving", [b("Autosave"), " saves your films as you work. Turn it off if you'd rather save them yourself."]],
@@ -889,9 +889,12 @@ window.H3Tutorial = (page) => {
       run: async () => { await press(takeBtn("Upscale this take"), true); scene({ ...DONE_, fade: true, up: true }); page.select("shot", "s:t_s0"); await pause(900); await hear(26, 120); } },
     { id: "again", n: 9, wide: true, v: { ...DONE_, fade: true, up: true }, pick: ["shot", "s:t_s0"], at: 60, in: ["insp", "tl"], look: blk("s0"),
       say: ["Since it goes through H3 again, things can change. This time a little color came back. You never saw it, because the look goes on after upscaling."],
-      rows: [["When you're finished", [b("Print Film"), ", at the top, saves the film with everything you've done to it."]]],
       then: ["Here's that upscaled shot with our look taken off."], press: "Play it",
       run: async () => { scene({ fade: true, up: true }); page.select("shot", "s:t_s0"); await pause(500); await hear(26, 150); } },
+    { id: "order", n: 10, wide: true, v: { ...DONE_, fade: true, up: true }, at: 60, look: () => around($("#bAll"), $("#bFinish"), $("#bExport")), by: () => $("#bFinish"),
+      say: ["Everything under ", b("After rendering"), " is only in the viewer so far. Your clips haven't changed."],
+      rows: [["1. Render", "Makes each shot as its own clip."], ["2. Upscale", "Makes those clips bigger, one by one."], ["3. Print Film", "Joins them and puts in your color, fades and sound. Change something afterwards, and you print again."]],
+      press: "Next", run: null },
   ];
   // each one that is watched: its steps, the film at one of them, the film it ends on, and what is said once it is theirs to render
   const WATCHED = {
@@ -901,7 +904,7 @@ window.H3Tutorial = (page) => {
     talk: { steps: TALK, film: talkOf, last: { taken: false }, n: 8,
       says: { busy: "Your film is rendering. It's three shots, so give it a few minutes.", end: (n) => `That's ${n} seconds, and H3 made every sound in it. Press play to watch it.`,
         seen: ["To have the train under the talking too, do ", b("Your own audio"), " next. It's in Tutorials."] } },
-    finish: { steps: SILENT, film: silentOf, last: { ...DONE_, fade: true, taken: false }, n: 9,
+    finish: { steps: SILENT, film: silentOf, last: { ...DONE_, fade: true, taken: false }, n: 10,
       says: { busy: "Your film is rendering. It's six shots, so give it a few minutes.", end: (n) => `That's ${n} seconds, with the look already on it. Press play to watch it.`,
         seen: ["The look's on its card, so try a few LUTs on it. When you like it, press ", b("Print Film"), " at the top to save it."] } },
     fix: { steps: FIX, film: fixOf, last: { takes: 0 }, n: 7,

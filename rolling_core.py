@@ -296,6 +296,12 @@ class FrameSink:
         """seg's frames from frame s on; with wts (one per frame, 0..1), each its share over the frame already there
         (a dissolve)."""
         n = min(seg.shape[0], self.F - s)
+        if seg.dtype == torch.uint8:   # rounded already, with nothing to mix it with
+            if self.path is not None and wts is None:
+                self._ensure(s + n)
+                self.frames[s - self.p0:s - self.p0 + n] = list(seg[:n])
+                return
+            seg = seg[:n].float() / 255
         seg = seg[:n].float()
         if wts is not None:
             w = wts[:n].view(-1, 1, 1, 1).float()
@@ -344,7 +350,7 @@ class FrameSink:
             af = volume_filter(self.exe, wav, volume)
             r = subprocess.run([self.exe, "-v", "error", "-y", "-i", self.tmp, "-i", wav, "-c:v", "copy"]
                                + (["-af", af] if af else [])
-                               + ["-c:a", "aac", "-b:a", "192k", self.path])   # no -shortest: it cut the film's last 1 to 3 frames
+                               + ["-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", self.path])   # no -shortest: it cut the film's last 1 to 3 frames
             if r.returncode == 0:
                 import os
                 os.remove(self.tmp)

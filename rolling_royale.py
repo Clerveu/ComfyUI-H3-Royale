@@ -1675,7 +1675,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
 
     def shown(S):
         """S as it is written down: with words not kept, a slot's words are (words 1), (words 2) ..."""
-        S = {kk: v for kk, v in S.items() if kk != "seeds_set"}
+        S = {kk: v for kk, v in S.items() if kk not in ("seeds_set", "film")}
         if not keep:
             S["lock"] = hide_track(S.get("lock"))
             S["slots"] = {k: (f"(words {numbered.setdefault((k, v), sum(1 for x in numbered if x[0] == k) + 1)})" if v else "")
@@ -1990,7 +1990,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
             model_kind=S["model_kind"], eta=S["eta"], s_noise=S["s_noise"], pin_hold=S["pin_hold"],
             pin_hold_sound=S["pin_hold_sound"], upscaler=S["upscaler"], upscale_model=S.get("upscale_model"),
             mods=rolling_refmods.rows(mod_groups, S["refmods"]) if mods is not None else None, mod_groups=mod_groups,
-            stack_pictures=S.get("refmod_pictures", "every 4th"), cond_tag=cond_tag(S), refs=refs, own_model=own_builder(S), **more)
+            stack_pictures=S.get("refmod_pictures", "every 4th"), cond_tag=cond_tag(S), refs=refs, own_model=own_builder(S), film=S.get("film"), **more)
 
     # ---- which pieces of the waiting takes will come from the cache, for the page's strips and its time left.
     # A take is named once its model file and text encoder are loaded (its LoRAs go onto a copy, nothing new is
