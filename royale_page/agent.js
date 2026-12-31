@@ -175,7 +175,7 @@ window.H3Agent = (A) => {
   const BAR = {
     person: [["narrator", "true or false", "Heard and not seen, on these shots.", both((u) => (u.voice == null ? null : u.voice)), (u, r, v) => { A.setHeard(u, !!v); }]],
     place: [["used_as", '"stage" or "frame"', "As on its card, for these shots only.", (u) => u.framing, (u, r, v) => { u.framing = one(v, { stage: "stage", frame: "frame" }, "used_as"); }]],
-    sound: [["used_as", Object.keys(SOUND_USE).join(", "), "direct copy: it is the sound there, and H3 matches mouths to it. overlay: laid under the finished film, H3 never hears it. ambience: an overlay that goes round without a seam for as long as its bar is. reference: H3 makes something like it.", (u) => word(u.use, SOUND_USE), (u, r, v) => { A.setUse(u, one(v, SOUND_USE, "used_as")); }],
+    sound: [["used_as", Object.keys(SOUND_USE).join(", "), "direct copy: it is the sound there. H3 makes none of its own while it plays, and draws the picture around it. overlay: laid under the finished film, H3 never hears it. ambience: an overlay that goes round without a seam for as long as its bar is. reference: H3 makes something like it.", (u) => word(u.use, SOUND_USE), (u, r, v) => { A.setUse(u, one(v, SOUND_USE, "used_as")); }],
       ["starts", "seconds", "How far into its first shot or bridge it starts.", (u) => (A.placed(u) ? s2(+u.off || 0) : null), (u, r, v) => { u.off = Math.max(0, fr(v)); }], FILM_IN,
       ["plays_for", "seconds, or null for all of it", "How long it plays.", (u) => (u.run == null ? null : s2(u.run)), (u, r, v) => { if (has(v)) u.run = Math.max(1, fr(v)); else delete u.run; }],
       ["level", "dB", "Louder or quieter. 0 is as the file is; an ambience is at -10 when not said.", (u) => u.db, (u, r, v) => { u.db = num(v, "level"); }],
@@ -388,7 +388,7 @@ window.H3Agent = (A) => {
       printed = null; printing = true; A.printFilm().then((r) => { printed = r; }).finally(() => { printing = false; }); await new Promise((ok) => setTimeout(ok, 300)); return waited(q); } },
   };
   const some = (all, find) => { const f = String(find || "").toLowerCase(), hit = f ? all.filter((x) => JSON.stringify(x).toLowerCase().includes(f)) : all; return hit.length > 100 ? { list: hit.slice(0, 100), more: hit.length - 100 } : hit; };
-  function rename(c, n) { c.name = A.oneWord(String(n).split(".").pop()); const free = A.freeName(c, false); if (free !== c.name || !c.name) { notes.push(`It is called ${free}: ${c.name ? "that name is taken" : "a name is one word of letters and numbers"}.`); c.name = free; } }
+  function rename(c, n) { c.name = A.oneWord(String(n).split(".").pop()); const free = A.freeName(c, false); if (free !== c.name || !c.name) { notes.push(`It is called ${free}: ${c.name ? `${c.name} is taken, or is a word the page uses itself` : "a name is one word of letters and numbers"}.`); c.name = free; } }
   async function setFilm({ settings, template, ...v }) {
     if (template) { if (!(await A.templates())[template]) no(`There is no template ${JSON.stringify(template)}. have templates lists them.`); await keepCopy(); await A.tplLoad(template); }
     if (settings) {
