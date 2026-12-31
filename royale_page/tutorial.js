@@ -1319,6 +1319,10 @@ window.H3Tutorial = (page) => {
   }
   for (const t of ["pointerdown", "keydown"]) window.addEventListener(t, (e) => { if (running && !(e.target.closest && e.target.closest(".how"))) stop(); }, true);
 
+  // one that isn't made yet: its card says so, and there is nothing on it to press
+  const SOON = { offer: "Take control of how shots join", what: "Advanced continuity", pics: ["pizzeria", "zara", "scooter", "mansion"],
+    learn: ["How much of each shot a bridge overlaps, and when to change it", "How to carry a movement all the way through a join", "How to open a shot like any shot before it"] };
+
   // ---- the tutorials' own page, over the storyboard: all of them, how far each has been taken, and what each comes to. At #tutorials, so the browser's Back leaves it
   let shelf = null;
   const browsing = () => location.hash === "#tutorials";
@@ -1335,7 +1339,9 @@ window.H3Tutorial = (page) => {
         el("div", { class: "in" }, el("div", { class: "hd" }, el("h3", { text: T.offer }), half ? el("span", { class: "st half", text: "Part way" }) : t.done ? el("span", { class: "st done", text: "✓ Done" }) : null), el("div", { class: "what", text: T.what }), el("ul", {}, ...T.learn.map((x) => el("li", { text: x }))),
           el("div", { class: "acts" }, btn(half ? "Continue" : t.done ? "Do it again" : "Start", () => start(id), "go"), half ? btn("Start over", over) : null, el("span", { class: "grow" }), T.theirs ? null : btn("Open the finished film", () => look(id)))));
     };
-    shelf = el("div", { id: "tutshelf" }, el("div", { class: "wrap" }, el("div", { class: "top" }, el("h2", { text: "Tutorials" }), el("span", { class: "grow" }), el("button", { text: "Back to your film", onclick: putAway })), el("button", { class: "cardsway", onclick: page.cards }, el("b", { text: "What each card does" }), el("span", { class: "dim", text: "Every kind of card, with an example" })), el("button", { class: "cardsway", onclick: () => start("how", true) }, el("b", { text: "What this tool adds to your prompts" }), el("span", { class: "dim", text: "And how to change it or take it out" })), el("div", { class: "tiles" }, ...Object.entries(TUTS).filter(([, T]) => !T.launch).map(tile))));
+    shelf = el("div", { id: "tutshelf" }, el("div", { class: "wrap" }, el("div", { class: "top" }, el("h2", { text: "Tutorials" }), el("span", { class: "grow" }), el("button", { text: "Back to your film", onclick: putAway })), el("button", { class: "cardsway", onclick: page.cards }, el("b", { text: "What each card does" }), el("span", { class: "dim", text: "Every kind of card, with an example" })), el("button", { class: "cardsway", onclick: () => start("how", true) }, el("b", { text: "What this tool adds to your prompts" }), el("span", { class: "dim", text: "And how to change it or take it out" })), el("div", { class: "tiles" }, ...Object.entries(TUTS).filter(([, T]) => !T.launch).map(tile),
+      el("div", { class: "tile soon" }, el("div", { class: "pics" }, ...SOON.pics.map((p) => el("img", { src: picURL("soon" + p), draggable: "false" }))),
+        el("div", { class: "in" }, el("div", { class: "hd" }, el("h3", { text: SOON.offer })), el("div", { class: "what", text: SOON.what }), el("ul", {}, ...SOON.learn.map((x) => el("li", { text: x }))), el("div", { class: "acts" }, el("span", { class: "st", text: "Coming Soon" })))))));
     document.body.append(shelf);
   }
   window.addEventListener("hashchange", () => (browsing() || location.hash === "#cards" ? shelve() : putAway()));   // #cards: the card guide, over this page (cards.js)

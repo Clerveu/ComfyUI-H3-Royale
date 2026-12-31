@@ -7989,8 +7989,8 @@ void main() {
 
   // what each card does (cards.js), at #cards
   const guide = H3Cards.guide({ $, el, basic, graded, hush: () => player.pause(), closed: () => greet() });
-  // the tutorial (tutorial.js), only at ?tutorial for now
-  const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, sung: (ref) => (sungAll().get(ref) || []).length, split: () => songSplit(), hush, hearing: () => !!ear.a && !ear.a.paused, P: () => P, sel: () => sel, select, player, making: () => making && making.c, upSig }) : null;
+  // the tutorials (tutorial.js)
+  const tutorial = window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, sung: (ref) => (sungAll().get(ref) || []).length, split: () => songSplit(), hush, hearing: () => !!ear.a && !ear.a.paused, P: () => P, sel: () => sel, select, player, making: () => making && making.c, upSig });
 
   // The page as an agent works it (agent.js): everything it does goes through what is handed over here. ?agent: a page in a
   // browser nobody sees, which has no film until the agent says which
@@ -8025,7 +8025,6 @@ void main() {
       const list = await listProjects().catch(() => []);
       if (!(list.length && await openProject(list[0].id))) await newProject();
     }
-    if (tutorial) $("#bTuts").style.display = "";
     greet();
   })();
 })();

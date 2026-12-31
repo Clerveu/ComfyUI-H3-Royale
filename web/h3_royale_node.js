@@ -491,7 +491,7 @@ function makePanel(node, panel) {
     const fail = (e) => say(String(e?.message || e), "error");
     const draw = () => {
       const all = tpl.all || {}, names = Object.keys(all).sort((a, b) => a.localeCompare(b)), cur = S._template && S._template in all ? S._template : "";
-      bar.innerHTML = `<span class="lab">template</span><select>${`<option value="">none</option>` + opts(names, cur)}</select><span class="mark"></span><span class="sp"></span>` +
+      bar.innerHTML = `<span class="go"><span class="btn" data-go="/h3royale/storyboard" title="Make a film on a timeline">Storyboard page ↗</span><span class="btn" data-go="/h3royale" title="Watch, compare and rate what this node has rendered">Results page ↗</span></span><span class="lab">template</span><select>${`<option value="">none</option>` + opts(names, cur)}</select><span class="mark"></span><span class="sp"></span>` +
         `<span class="btn${cur ? "" : " off"}" data-a="save" title="${cur ? "write what is on the node now over this template" : "no template is loaded: use Save as new"}">Save</span>` +
         `<span class="btn" data-a="new" title="keep what is on the node now as a new template">Save as new</span>` +
         `<span class="btn${cur ? "" : " off"}" data-a="del" title="remove this template from the list; the node stays as it is">Delete</span>`;
@@ -508,7 +508,8 @@ function makePanel(node, panel) {
           await tplRead(); if (tpl.all && name in tpl.all) return say(`There is already a template called "${name}". Pick it and press Save to write over it, or use another name.`, "warn");
           const v = snapshot(); await tplChange((a) => (a[name] = v)); S._template = name; draw(); changed(); },
         del: async () => { if (!cur || !(await sure("Delete template", `Delete the template "${cur}"? The node stays as it is.`))) return; await tplChange((a) => delete a[cur]); S._template = ""; draw(); changed(); } };
-      bar.querySelectorAll(".btn").forEach((b) => (b.onclick = () => { if (!b.classList.contains("off")) act[b.dataset.a]().catch(fail); }));
+      bar.querySelectorAll(".btn[data-a]").forEach((b) => (b.onclick = () => { if (!b.classList.contains("off")) act[b.dataset.a]().catch(fail); }));
+      bar.querySelectorAll(".btn[data-go]").forEach((b) => (b.onclick = () => window.open((api.api_base || "") + b.dataset.go, "_blank")));
     };
     bar.mark = () => { const m = bar.querySelector(".mark"), all = tpl.all || {}; if (m) m.textContent = S._template && S._template in all && !same(all[S._template]) ? "changed since it was loaded" : ""; };
     bar.redraw = draw; draw(); return bar;

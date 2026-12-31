@@ -69,6 +69,7 @@
 
 /* the template bar across the top of the panel, and a row whose file isn't on this Comfy */
 .h3r .tpl { grid-column:1 / -1; display:flex; align-items:center; gap:8px; background:var(--well); border-radius:10px; min-height:26px; margin:3px 4px 0; padding:2px 10px; }
+.h3r .tpl { flex-wrap:wrap; } .h3r .tpl .go { flex:0 0 100%; display:flex; gap:8px; }
 .h3r .tpl .lab { color:var(--dim); } .h3r .tpl .sp { flex:1; }
 .h3r .tpl select { background:#2c2c2c; border:0; border-radius:5px; color:var(--text); font:inherit; padding:2px 7px; outline:0; height:20px; min-width:180px; max-width:340px; cursor:pointer; }
 .h3r .tpl .mark { color:var(--add); font-size:11px; } .h3r .tpl .mark:not(:empty)::before { content:""; display:inline-block; width:6px; height:6px; border-radius:50%; background:var(--add); margin-right:5px; vertical-align:1px; }

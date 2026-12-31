@@ -61,3 +61,4 @@
 #tutshelf .st { font-size:12.5px; font-weight:600; white-space:nowrap; } #tutshelf .st.half { color:#ffce4a; } #tutshelf .st.done { color:#74d3ab; }
 #tutshelf .what { margin:4px 0 10px; color:var(--dim); } #tutshelf ul { flex:1; margin:0 0 16px; padding-left:20px; font-size:14px; line-height:1.45; } #tutshelf li { margin:3px 0; }
 #tutshelf .acts { display:flex; align-items:center; gap:8px; } #tutshelf .acts button { padding:7px 13px; }
+#tutshelf .soon .pics { filter:saturate(.35) brightness(.7); } #tutshelf .soon h3, #tutshelf .soon ul { color:var(--dim); } #tutshelf .soon .st { border:1px dashed var(--line); border-radius:8px; padding:7px 13px; color:var(--dim); }
