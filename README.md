@@ -13,7 +13,7 @@ A ComfyUI node pack for MiniMax H3 video.
 
 **This is 0.9, a public beta.** I made this for myself. Then I spent over a week building tutorials for it, so apparently I made it for you too.
 
-It's good, and it would make me super happy to see others getting use out of it. But I've only ever used it the way I use it, so there are bound to be gaps I can't see. If something is broken, confusing or missing, [tell me](https://github.com/Clerveu/ComfyUI-H3-Royale/issues) and I'll try to make it better. You don't need to credit me or link back.
+It's good, and it would make me super happy to see others getting use out of it. But I've only ever used it the way I use it, so there are bound to be gaps I can't see. If something is broken, [tell me](https://github.com/Clerveu/ComfyUI-H3-Royale/issues) and I'll try to fix it. If it's confusing or missing something, [come talk about it](https://github.com/Clerveu/ComfyUI-H3-Royale/discussions). You don't need to credit me or link back.
 
 [Install](#install) · [What it needs](#what-it-needs) · [All the docs](#reference) · [For AI agents](#for-ai-agents)
 
