@@ -7365,7 +7365,7 @@ void main() {
       el("button", { text: "Put back", title: "Back to the page's own layout", onclick: async () => { if (await ask("Empty the layout written by hand?", { yes: "Empty it" })) { snap(); P.scene = ""; changed(); drawInspector(); drawSent(); } } })));
     if (!isMV()) box.append(prow("Language", one("language", {}), { tip: "The language spoken lines are in.", tier: 1 }));
     box.append(tk("Keystone: every shot opens like shot 1", !!P.settings.keystone, (on) => guarded(() => { P.settings.keystone = on; }),
-      { tier: 1, tip: "Shot 1's first frame is locked, out of sight, into the start of every later shot, so each one starts from the same place, framing and pose. Shots set by hand stay as they are. To open shots like another shot: + New, Keystone. (Geiru Keystone, from roycho87's Geiru Context Suite.)" }));
+      { tier: 1, tip: "Shot 1's first frame is locked, out of sight, into the start of every later shot, so each one starts from the same place, framing and pose. Shots set by hand stay as they are. To open shots like another shot: + New, Keystone. (The same technique as roycho87's Geiru Keystone, used here to make separate shots match.)" }));
     const fp = Object.entries(P.parts || {});
     if (fp.length) box.append(part("Changed in the whole film", fp.map(([pid, v]) => el("div", { class: "fs-line" },
       el("span", { text: `${partName(pid)}${v ? "" : ": left out"}` }), el("button", { text: "Put back", onclick: () => { snap(); delete P.parts[pid]; changed(); draw(); } })))));
