@@ -188,9 +188,9 @@ FIELDS = [
        "match, so pace carries across the join; shots and bridges then need to be about 3 seconds or longer. One "
        "bridge can say 'overlap 5' or 'overlap 22' on its storyboard line.", opts=list(BRIDGE_HOLDS)),
     _f("keystone", "bool", "keystone", False, "long",
-       "Geiru Keystone, from roycho87's Geiru Context Suite: shot 1's first frame, the only frame from before any "
-       "drift, is locked into the hidden first frame of every later shot, so each shot starts from shot 1's place, "
-       "framing and pose. A shot framed like another picture than shot 1 keeps its own. One shot can say 'keystone off' on its storyboard line, or 'keystone 3' to open like shot 3."),
+       "Shot 1's first frame is locked into the hidden first frame of every later shot, so each shot starts from shot "
+       "1's place, framing and pose. The same technique as roycho87's Geiru Keystone, used here to make separate shots "
+       "match. A shot framed like another picture than shot 1 keeps its own. One shot can say 'keystone off' on its storyboard line, or 'keystone 3' to open like shot 3."),
     _f("same_seed", "bool", "same_seed", False, "long",
        "On: every shot and bridge renders on the take's seed, so only the words and what is locked into a piece "
        "make it different. Off: shot N uses seed + N - 1 and bridge N seed + 50000 + N - 1."),
