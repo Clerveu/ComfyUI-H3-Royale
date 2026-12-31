@@ -1,0 +1,18 @@
+# Sends the pack to the Comfy registry, which is where ComfyUI's Manager gets it: when a release is published on
+# GitHub, or by hand. The version is the one in pyproject.toml, and the registry takes each version once.
+name: Publish to the Comfy registry
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Comfy-Org/publish-node-action@d2366e7abb6ab16f3bb03e3520ae25c8cf749bc9
+        with:
+          skip_checkout: 'true'
+          personal_access_token: ${{ secrets.H3_COMFY }}

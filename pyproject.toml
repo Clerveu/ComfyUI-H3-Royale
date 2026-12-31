@@ -12,6 +12,6 @@ Documentation = "https://github.com/Clerveu/ComfyUI-H3-Royale/blob/main/README.m
 "Bug Tracker" = "https://github.com/Clerveu/ComfyUI-H3-Royale/issues"
 
 [tool.comfy]
-PublisherId = ""
+PublisherId = "clerveu"
 DisplayName = "H3 Royale"
 Icon = ""
