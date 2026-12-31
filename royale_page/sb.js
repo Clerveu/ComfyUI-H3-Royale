@@ -138,6 +138,7 @@
   let undo = [];
   let lastL = null;                   // the timeline as last drawn (layout)
   let panel = null;                   // the Royale box's own list of settings
+  let agent = null;                   // the page as an agent works it (agent.js)
 
   // a join has an id of its own (a film's first joins took their shot's), so its takes go with it when shots move
   const sref = (sh) => "s:" + sh.id, jref = (sh) => "j:" + ((sh.join && sh.join.id) || sh.id);
@@ -334,9 +335,9 @@
     await replanNow(); const had = plan.error, before = faults();
     edit(fn);
     const fresh = [...faults()].filter((k) => !before.has(k));
-    if (fresh.length) { undoOne(true); say("Not done: " + faultWords(fresh[0]), true); return; }
+    if (fresh.length) { undoOne(true); say("Not done: " + faultWords(fresh[0]), true); return faultWords(fresh[0]); }   // -> why, where it was taken back
     await replanNow();
-    if (plan.error && !had) { const why = plan.error; undoOne(true); planSaid = false; say("Not done: " + why, true); }   // planSaid: or the next clean plan would wipe the reason
+    if (plan.error && !had) { const why = plan.error; undoOne(true); planSaid = false; say("Not done: " + why, true); return why; }   // planSaid: or the next clean plan would wipe the reason
   }
   function faultWords(k) {   // why a change was taken back, from the key faults() gives it
     const t = k.split(":")[0];
@@ -1420,12 +1421,22 @@
       if (files.length) await post("/h3royale/sb/drop", { project: was.id, files });
     } catch (e) { /* they stay */ }
   }
+  // The render under way is kept in the film's file, so whichever page opens the film next goes on waiting for it and puts
+  // its takes on the film. It is never in P itself, or an undo would bring back one that has ended
+  const heldJob = () => { const j = job; if (!j) return null; const { busy, man, film, cmp, ...o } = j; return { ...o, sigs: [...j.sigs], snaps: [...j.snaps], ...(film ? { film: { film: true, up: film.up, drafts: film.drafts ? [...film.drafts] : null } } : {}),
+    ...(cmp ? { cmp: { ref: cmp.ref, what: cmp.what, combos: cmp.combos } } : {}), ...(roll ? { roll } : {}) }; };
+  function takeJob(h) {
+    if (!h || !h.pid) return;
+    const { roll: r, ...j } = h; job = { ...j, sigs: new Map(j.sigs), snaps: new Map(j.snaps), busy: new Set(j.film || j.place ? [] : (j.refs || []).filter((x) => blockOf(x) && stateOf(x) !== "ok")), back: 0 };
+    if (j.film) job.film.drafts = j.film.drafts ? new Set(j.film.drafts) : null;
+    roll = r || null; poll();
+  }
   async function saveNow() {
     clearTimeout(saveTimer);
     if (!P) return;
     P.edited = Date.now();
     const at = rev, id = P.id, gone = drops; drops = [];
-    try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(P) }); savedRev = Math.max(savedRev, at); paintSaved(); if (gone.length) post("/h3royale/sb/drop", { project: id, files: gone }).catch(() => {}); }
+    try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(job ? { ...P, job: heldJob() } : P) }); savedRev = Math.max(savedRev, at); paintSaved(); if (gone.length) post("/h3royale/sb/drop", { project: id, files: gone }).catch(() => {}); }
     catch (e) { drops = gone.concat(drops); say("Couldn't save this film: " + e.message, true); }
   }
   // undo and redo: the film as it was, without its takes (a render that lands meanwhile is never undone)
@@ -1566,7 +1577,7 @@
   function say(text, bad) { if (roll && roll.n > 1 && text && !bad) text = `Take ${roll.k} of ${roll.n} · ` + text; const s = $("#status"); s.textContent = text || ""; s.className = "sm " + (bad ? "bad" : "dim"); s.title = text || ""; }
 
   // ---------------------------------------------------------------- drawing
-  function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; paintSaved(); }
+  function draw() { sungMemo = null; lineNow = -2; wizPaint(); drawBin(); drawTimeline(); drawInspector(); drawViewer(); $("#pname").value = P.name; paintSaved(); if (agent) agent.here(); }
   function drawStates() {
     for (const b of document.querySelectorAll(".blk[data-ref]")) {
       const st = stateOf(b.dataset.ref), dot = $(".dot", b);
@@ -3559,18 +3570,17 @@
   const across = (blanks) => (w, C) => { for (const b of blanks) if ((b.prev || b.next) && (!b.prev || w.cover.has(b.prev)) && (!b.next || w.cover.has(b.next))) C.add(sref(b.N)); };
   function moveShots(ids, target, fill) {   // to the gap before P.shots[target], or in place of the blank shot fill
     if (fill) {
-      guarded(() => {
+      return guarded(() => {
         const before = faults(), was = barsBefore(), runs = runsOf(ids);
         const { blanks, edges: e0 } = takeOut(ids, false), edges = e0.concat(fillIn(runs, fill));
         settle(before, edges, () => barsAfter(was, across(blanks), edges.map((j) => "j:" + j.id)));
       });
-      return;
     }
     const anchor = P.shots.slice(0, target).filter((s) => !ids.includes(s.id)).pop() || null;
     const rest = P.shots.filter((s) => !ids.includes(s.id)), k = anchor ? rest.indexOf(anchor) + 1 : 0;
     const next = [...rest.slice(0, k), ...P.shots.filter((s) => ids.includes(s.id)), ...rest.slice(k)];
     if (next.every((s, i) => s === P.shots[i])) { drawTimeline(); return; }
-    guarded(() => {
+    return guarded(() => {
       const before = faults(), was = barsBefore(), runs = runsOf(ids);
       const { blanks, edges: e0 } = takeOut(ids, false);
       const edges = e0.concat(putIn(runs, anchor ? P.shots.indexOf(anchor) + 1 : 0));
@@ -3579,7 +3589,7 @@
   }
   function deleteShots(ids) {   // a blank shot closes up; any other leaves one where a bridge held it
     const gone = ids.filter((id) => { const s = P.shots.find((x) => x.id === id); return s && isBlank(s); });
-    guarded(() => {
+    return guarded(() => {
       const before = faults(), was = barsBefore();
       const a = takeOut(gone, true), b = takeOut(ids.filter((id) => !gone.includes(id)), false), edges = a.edges.concat(b.edges);
       settle(before, edges, () => barsAfter(was.filter((w) => !(placed(w.u) && [...w.cover].every((r) => !posMap().has(r)))), across(b.blanks), null));   // a sound only they had goes with them
@@ -3622,7 +3632,7 @@
   const swapIds = (o, m) => (typeof o === "string" ? (m.has(o) ? m.get(o) : o) : Array.isArray(o) ? o.map((x) => swapIds(x, m))
     : o && typeof o === "object" ? Object.fromEntries(Object.entries(o).map(([k, v]) => [k, swapIds(v, m)])) : o);
   function pasteClip(c, t, fill) {   // the copy into the film before P.shots[t], or in place of the blank shot fill
-    guarded(() => {
+    return guarded(() => {
       const same = c.from === P.id, before = faults(), was = barsBefore(), cm = bringCards(c.cards, same), rm = new Map();
       const cmap = new Map([...cm].filter(([a, b]) => a !== b));
       const runs = c.runs.map((run) => run.map((s0, k) => {
@@ -4158,14 +4168,7 @@
     const ts = takesOf(ref), row = el("div", { class: "takes" });
     row.append(el("button", { class: "go", text: ref[0] === "s" ? "Render this shot" : "Render this bridge", disabled: !!job, onclick: () => render(ref) }));
     ts.forEach((t, k) => row.append(el("button", { class: P.picks[ref] === t.id ? "on" : "", text: t.label ? `${k + 1} · ${t.label}` : String(k + 1), title: "Show this take" + (t.sig === sigs.get(ref) ? "" : " (made from different words, length or settings)"),
-      onclick: () => edit(() => {
-        P.picks[ref] = t.id; const b = blockOf(ref); if (!t.snap) return;
-        const { on, skip, v, trim, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit (what is done after rendering stays)
-        const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, auto: null, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
-        if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
-        if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
-        if (!isFlow(b)) keySane(b);
-      }) })));
+      onclick: () => pickTake(ref, t) })));
     row.append(el("button", { text: "New take", disabled: !!job, title: "Render a new take", onclick: () => rollTakes(ref, 1, true) }));
     row.append(el("button", { text: `Roll ${rollN()}`, disabled: !!job, title: `Render ${rollN()} new takes`, onclick: () => rollTakes(ref, rollN()) }));
     if (picked(ref)) {
@@ -4180,6 +4183,14 @@
     if (picked(ref) && ts.length) row.append(ibtn("✕", "Delete the take shown", () => dropTake(ref), { cls: "takex" }));
     return row;
   }
+  const pickTake = (ref, t) => edit(() => {
+    P.picks[ref] = t.id; const b = blockOf(ref); if (!t.snap) return;
+    const { on, skip, v, trim, ...was } = t.snap;   // the block as it was for that take; its length and holds only where they still fit (what is done after rendering stays)
+    const put = () => { Object.assign(b, b.kind ? { hin: 5, hout: 5, drop: 0, auto: null, ends: "both" } : {}, was); if (v !== 2) b.len = b.frames - (b.kind ? armIn(b) + armOut(b) : lead(b)); };
+    if (fits(put)) put(); else Object.assign(b, { seed: was.seed, text: was.text }, ...["own", "keystone", "pins"].filter((k) => k in was).map((k) => ({ [k]: was[k] })));
+    if (t.set) setVals(b, t.set);   // a compared take: its values become the block's own
+    if (!isFlow(b)) keySane(b);
+  });
   function dropTake(ref) {
     const t = picked(ref); if (!t) return;
     P.takes[ref] = takesOf(ref).filter((x) => x.id !== t.id);
@@ -5145,7 +5156,7 @@
     catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
     job = { pid, place: c.id, lib: !!inLib, more: !!more, words: said, refs: [], names: [], sigs: new Map(), snaps: new Map(), busy: new Set(), t0: Date.now(), run: null };
     say(`The pictures of ${callIt(c)}: in Comfy's queue…`);
-    poll();
+    saveAside(); poll();
   }
   async function pickDraw(c, d) {
     try {
@@ -6177,7 +6188,7 @@ void main() {
             busy: new Set(how.film ? [] : want.filter((r) => r && (r === ref || stateOf(r) !== "ok" || how.finish))),
             snaps: new Map(C.refs.map((r) => [r, snapOf(blockOf(r))])) };
     say(how.film ? "Putting the film together…" : "In Comfy's queue…");
-    drawTimeline(); drawInspector();
+    saveAside(); drawTimeline(); drawInspector();
     poll();
   }
   // the shots (by number, from 0) a run of one block is of, when it can't go alone: the shots it opens like, and shot 1 ahead
@@ -6202,8 +6213,8 @@ void main() {
   // takes that are rendered as they stand: finishing never makes a draft
   const unfinished = () => plan.refs.filter((r) => !finOf(r));
   const canFinish = (refs) => !job && !plan.error && refs.length > 0 && refs.every((r) => stateOf(r) === "ok");
-  function finishAll() { if (canFinish(plan.refs) && unfinished().length) render(null, null, { finish: true }); }
-  function finishOne(ref) { if (canFinish(scopeOf(ref)) && !finOf(ref)) render(ref, null, { finish: true }); }
+  function finishAll() { if (canFinish(plan.refs) && unfinished().length) return render(null, null, { finish: true }); }
+  function finishOne(ref) { if (canFinish(scopeOf(ref)) && !finOf(ref)) return render(ref, null, { finish: true }); }
   // the film as shown, for Print Film: put together by the engine from the cache when what was last put together is out
   // of date. -> the kept film, or null (said why)
   async function filmFile() {
@@ -6318,6 +6329,9 @@ void main() {
         if ((st.messages || []).some((m) => m[0] === "execution_interrupted")) return finish(j, "Stopped.");
         if (err) return finish(j, err[1].exception_message || "It was refused.");
         if (st.completed !== undefined || text) return finish(j, null, text);
+      } else if (j.back != null) {   // one this page came back to: gone from Comfy, it was restarted meanwhile
+        await readQueue(); j.back = [...queue.running, ...queue.pending].some((x) => x[1] === j.pid) ? 0 : j.back + 1;
+        if (j.back > 2 && job === j) return finish(j, "The render didn't finish: Comfy was restarted.");
       }
     } catch (e) { /* Comfy busy or restarting: look again */ }
     setTimeout(poll, 1500);
@@ -7222,10 +7236,10 @@ void main() {
     P.uses.push({ id: uid(), card: c.id, a: sref(P.shots[0]), b: sref(P.shots[P.shots.length - 1]), ...kept, ...(kept.use === "copy" ? { music: true } : {}), off: 0, who: (who || S.who || []).filter((x) => cardOf(x)) });
     delete S.who;
   }
-  async function makeFilm() {
+  async function makeFilm(sure) {   // sure: in place of the shots there, without asking
     const S = theSong(), c = songCardAny();
     if (!c || !c.file) { say("Choose the song first.", true); songWizard(0); return; }
-    if (P.shots.some((s) => !isBlank(s)) && !await ask(`Replace the ${P.shots.length} shot${P.shots.length === 1 ? "" : "s"} this film has?`, { yes: "Replace" })) return;
+    if (!sure && P.shots.some((s) => !isBlank(s)) && !await ask(`Replace the ${P.shots.length} shot${P.shots.length === 1 ? "" : "s"} this film has?`, { yes: "Replace" })) return;
     let dur = c.dur || 0;
     if (!dur) { try { dur = (await analysis(c)).dur; } catch (e) { say("Couldn't read the song: " + e.message, true); return; } }
     const o = autoOpts(), { t0, t1, frames, lineAt, beatAt } = songParts(c, dur);
@@ -7306,6 +7320,13 @@ void main() {
   function exportName(pattern) {
     const d = new Date(), p2 = (n) => String(n).padStart(2, "0");
     return fileName(String(pattern || "{film}").replace(/\{film\}/g, P.name || "film").replace(/\{date\}/g, `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())}`).replace(/\{time\}/g, `${p2(d.getHours())}-${p2(d.getMinutes())}`));
+  }
+  async function printFilm() {   // the film, put together and saved to the folder Settings names -> {folder, file}, or null (said why)
+    let pat = "{film}"; try { pat = (await getJSON("/h3royale/settings")).settings.export_name || pat; } catch (e) { /* the film's name */ }
+    const film = await filmFile(), name = exportName(pat); if (!film) return null;
+    const { folder } = await post("/h3royale/sb/export", { project: P.id, folder: name, files: [{ file: film.file, as: name }] });
+    say(`Saved in ${folder}`);
+    return { folder, file: name + ".mp4" };
   }
   async function exportDialog() {
     let pat = "{film}"; try { pat = (await getJSON("/h3royale/settings")).settings.export_name || pat; } catch (e) { /* the film's name */ }
@@ -7437,14 +7458,17 @@ void main() {
   async function openProject(id) {   // -> opened or not; null: they stay with the film that is open
     noteView(true);
     const how = await leave(), was = P, gone = drops; if (how === "stay") return null;
+    if (agent) await agent.claim(id);   // a hidden page an agent has it open in saves it and closes first
     let p;
     try { p = await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`); } catch (e) { return false; }
+    const held = p.job; delete p.job;
     P = Object.assign(blank(), p); undo = []; redo = []; sel = { type: null, ids: [] }; job = null; roll = null; makeQ = []; tidy();
     savedRev = rev; drops = [];
     if (how === "drop") letGo(was, gone);
     if (isMV() && lyricLines().length) lay.binTab = "lyr"; else if (lay.binTab === "lyr") lay.binTab = "film";   // a music video opens on its lyrics
     localStorage.setItem("h3sb.project", P.id);
     say(""); draw(); restoreView(); replan();
+    if (held) { await replanNow(); if (P && P.id === id) takeJob(held); }
     return true;
   }
   // a new film, from what Settings says (start): "last" the last film's settings, "defaults" the Royale box's own,
@@ -7968,9 +7992,22 @@ void main() {
   // the tutorial (tutorial.js), only at ?tutorial for now
   const tutorial = new URLSearchParams(location.search).has("tutorial") ? window.H3Tutorial({ $, el, lay, cards: () => guide.open(), viewOf, keepView, newProject, save, draw, applyTools, applyLay, keepLay, onAtRef, quotes, stateOf, keyed, uid, upload, newShot, say, edit, ask, askTools, openProject, listProjects, deleteFilm, saveNow, closeDialog, given: (fn) => { fn(); sel = { type: null, ids: [] }; tidy(); undo = []; redo = []; changed(); untouched = rev; draw(); }, setTools, busy: () => !!job, sung: (ref) => (sungAll().get(ref) || []).length, split: () => songSplit(), hush, hearing: () => !!ear.a && !ear.a.paused, P: () => P, sel: () => sel, select, player, making: () => making && making.c, upSig }) : null;
 
+  // The page as an agent works it (agent.js): everything it does goes through what is handed over here. ?agent: a page in a
+  // browser nobody sees, which has no film until the agent says which
+  const hidden = new URLSearchParams(location.search).has("agent");
+  agent = window.H3Agent({ hidden, FPS, GRID, BRIDGES, LEVELS, JOBS, HIDE, SONG, uid, sref, jref, shotOf, blockOf, cardOf, cardName, isFlow, isFile, isMod, isWords, isLora, isSubject, isBlank, isKeyId, baseOf, oneLine, oneWord, freeName,
+    hasJoin, blockList, onAtRef, heldStill, heardOnly, barred, lorasAt, usesOn, putOn, rebar, rebarHere, joinBars, saysOf, freshUse, setHeard, setUse, placed, musicUse, masked, maskOf, follows, barsBefore, barsAfter, namesAt, typedIn, filmNames, filmOn, filmOff,
+    rawOn, spd, fits, derive, holdIs, holdPatch, pinWhere, hasOwn, setKey, newShot, newJoin, joinsAs, clipFrames, lenFor, coverVideo, coverFirst, moveShots, deleteShots, clipOfShots, pasteClip, filmLen: () => (P.shots.length ? filmEnd({ at: screenAt(), len: (r) => (blockLen(r) ? onScreen(blockOf(r)) : 0) }) : 0),
+    refFile, refSet, mkRef, viewURL, upload, probe, getJSON, post, edit, guarded, undoOne, undos: () => undo.length, replanNow, compile, checkFilm, stateOf, takesOf, finOf, clipOf, pickTake, scopeOf, canFinish, unfinished, finishOne, finishAll, render, rollTakes, stopJob, printFilm, timeLeft,
+    making: () => !!makeNow || makeQ.length > 0, makePics, pickDraw, drawsOf, drawURL, setLab, panelInfo, defaults, templates, tplLoad, lutList, readMods, mods: () => modLib, readLib, loadFromLib, saveToLib, listProjects, newProject, openProject, saveNow,
+    songUse, songBar, songCardAny, theSong, lyricLines, takeLyrics, analysis, makeFilm, unsaved: () => !auto() && unsaved(), status: () => ({ text: $("#status").textContent, bad: $("#status").classList.contains("bad") }),
+    keepFilm: (p) => getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(p) }), letGoOfFilm: () => { clearTimeout(saveTimer); job = null; P = null; },
+    get P() { return P; }, get sel() { return sel; }, get plan() { return plan; }, get job() { return job; }, get roll() { return roll; } });
+  window.__sbAgent = agent;   // for checking it without a server
+
   // the first thing anyone sees: what the page adds to their words and how to change it (once, and not to be skipped); then, for someone new, where to begin
   async function greet() {
-    if (!P || guide.up() || $("#veil").classList.contains("open")) return;
+    if (!P || hidden || guide.up() || $("#veil").classList.contains("open")) return;
     if (tutorial && !pref["sb.how"]) await tutorial.start("how");
     if (!lay.tools && !(tutorial && (tutorial.on() || tutorial.browsing()))) askTools();
   }
@@ -7983,7 +8020,8 @@ void main() {
     readLib().then(() => { if (P) drawBin(); });
     await readMods();   // the RefMod library, where there is one
     const last = localStorage.getItem("h3sb.project");
-    if (!(last && await openProject(last))) {
+    if (hidden) { P = blank(await defaults()); draw(); untouched = rev; }
+    else if (!(last && await openProject(last))) {
       const list = await listProjects().catch(() => []);
       if (!(list.length && await openProject(list[0].id))) await newProject();
     }

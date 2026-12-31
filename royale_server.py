@@ -55,6 +55,9 @@
   POST /h3royale/run/<id>/queue       {what: upscale, arm, take}, {what: place, seed}, {what: continue} or
                                       {what: places}: builds a job from the run's job.json (royale_jobs.py) and puts
                                       it in Comfy's queue
+  POST /h3royale/agent                {do: a command, ...} or a list of them: done by the storyboard page that is open
+                                      (royale_page/agent.js), in a browser someone sees or a hidden one; {do: help} lists them
+  GET  /h3royale/agent                the same as {do: help}
   GET  /h3royale/status               {keep_words, cache: {files, bytes}}
   POST /h3royale/cache/clear          empties the piece, mask and place caches
   GET  /h3royale/where                {root, sep}: the folder the runs are saved in, for the pages' Copy path
@@ -871,6 +874,117 @@ def register(routes):
                     except OSError:
                         pass
         return _json({"ok": True})
+
+    @routes.post("/h3royale/sb/copy")
+    async def sb_copy(request):
+        """{from, to}: a film's kept clips for a copy of the film: the same files under another folder, no more space used
+        where the disk can link them."""
+        try:
+            b = await request.json()
+            a, z = sb_dir(b.get("from")), sb_dir(b.get("to"))
+        except (ValueError, TypeError, AttributeError):
+            return _fail("the request isn't in the shape expected")
+
+        def go():
+            if not os.path.isdir(a):
+                return
+            os.makedirs(z, exist_ok=True)
+            for n in os.listdir(a):
+                if SB_FILE.match(n) and not os.path.exists(os.path.join(z, n)):
+                    try:
+                        os.link(os.path.join(a, n), os.path.join(z, n))
+                    except OSError:
+                        shutil.copyfile(os.path.join(a, n), os.path.join(z, n))
+        await asyncio.get_running_loop().run_in_executor(None, go)
+        return _json({"ok": True})
+
+    # ---- the storyboard page worked by an agent. The film is made in the page, so what is asked here is handed to a page
+    # that is open and its answer handed back. Each open page keeps a line here and says which film it has. Asked for a film
+    # by name: the page that has it. Else the page the agent was last on; a hidden page (?agent) is the agent's own from the
+    # moment it opens. A film opened where someone can see it is let go by the hidden page that had it, and the agent goes along
+    pages, asks, mine = {}, {}, {"page": 0, "n": 0}
+
+    async def ask_page(p, body, wait=None):
+        mine["n"] += 1
+        n = mine["n"]
+        asks[n] = (p["id"], asyncio.get_running_loop().create_future())
+        try:
+            await p["ws"].send_json({"id": n, **body})
+            return await asyncio.wait_for(asks[n][1], wait)
+        except (asyncio.TimeoutError, ConnectionError, RuntimeError):
+            return {"error": "The page didn't answer."}
+        finally:
+            asks.pop(n, None)
+
+    @routes.get("/h3royale/agent/page")
+    async def agent_line(request):
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=64 * 1024 * 1024)
+        await ws.prepare(request)
+        mine["n"] += 1
+        me = {"id": mine["n"], "ws": ws, "hidden": request.query.get("hidden") == "1", "film": "", "name": "", "seen": time.time()}
+        pages[me["id"]] = me
+        if me["hidden"]:
+            mine["page"] = me["id"]
+        try:
+            async for m in ws:
+                if m.type != web.WSMsgType.TEXT:
+                    continue
+                d = json.loads(m.data)
+                if "answer" in d:
+                    if d.get("id") in asks and not asks[d["id"]][1].done():
+                        asks[d["id"]][1].set_result(d["answer"])
+                elif d.get("seen"):
+                    me["seen"] = time.time()
+                else:
+                    me["film"], me["name"] = str(d.get("film") or ""), str(d.get("name") or "")
+        finally:
+            pages.pop(me["id"], None)
+            for page, answer in list(asks.values()):
+                if page == me["id"] and not answer.done():
+                    answer.set_result({"error": "The page that was doing this closed. Ask again: a page that has the film open now answers."})
+        return ws
+
+    @routes.post("/h3royale/agent/claim")
+    async def agent_claim(request):
+        """{film}: a page someone sees is about to open it: a hidden page that has it saves it and closes first."""
+        try:
+            film = str((await request.json()).get("film") or "")
+        except (ValueError, AttributeError):
+            return _fail("the request isn't in the shape expected")
+        for p in [p for p in pages.values() if p["hidden"] and film and p["film"] == film]:
+            await ask_page(p, {"leave": True}, 20)
+            mine["page"], mine["film"] = 0, film
+        return _json({"ok": True})
+
+    async def agent_do(ask, base):
+        one = next((x for x in ask if isinstance(x, dict)), {}) if isinstance(ask, list) else ask
+        film = str(one.get("film") or "") if isinstance(one, dict) else ""
+        live = sorted(pages.values(), key=lambda p: (p["hidden"], -p["seen"]))   # one someone sees first, the last looked at first
+        p = next((p for p in live if film and (p["film"] == film or p["name"].lower() == film.lower())), None)
+        if film and p is None and one.get("do") != "open":
+            return {"error": f"{film} isn't open in any page. open opens it."}
+        gone = mine.get("film")   # the film the agent had in a page that closed for someone to see it
+        p = p or pages.get(mine["page"]) or next((p for p in live if gone and p["film"] == gone), None) or next((p for p in live if p["hidden"]), None) or (live[0] if live else None)
+        if p is None:
+            return {"error": "No storyboard page is open. Open one in a browser, or in one nobody sees: chrome (or msedge) --headless=new --user-data-dir=<a new empty folder> "
+                             f"{base}/h3royale/storyboard?agent   and leave it running."}
+        mine["page"] = p["id"]
+        mine.pop("film", None)
+        return await ask_page(p, {"ask": ask})
+
+    @routes.post("/h3royale/agent")
+    async def agent(request):
+        try:
+            ask = await request.json()
+        except ValueError:
+            ask = None
+        if not isinstance(ask, (dict, list)) or not ask:
+            return _fail('send {"do": a command, ...} or a list of them; {"do": "help"} lists them')
+        return _json(await agent_do(ask, f"{request.scheme}://{request.host}"))
+
+    @routes.get("/h3royale/agent")
+    async def agent_help(request):
+        return _json(await agent_do({"do": "help"}, f"{request.scheme}://{request.host}"))
 
     KINDS = {"picture": (".png", ".jpg", ".jpeg", ".webp", ".bmp"), "video": (".mp4", ".webm", ".mov", ".mkv"),
              "sound": (".wav", ".mp3", ".flac", ".ogg", ".m4a", ".aac", ".opus"), "lut": (".cube",)}
