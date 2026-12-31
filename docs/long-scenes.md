@@ -1,14 +1,14 @@
-# Long scenes and storyboards
+# Long scenes, written as text
 
-[Back to the front page](../README.md) · [Install](../README.md#install) · [The Royale box](royale.md) · [The results page](results-page.md) · [Storyboard cheat sheet](../STORYBOARD_GUIDE.md) · [A full storyboard, explained](../STORYBOARD_EXAMPLE.md)
+[Back to the front page](../README.md) · [The storyboard page](storyboard.md) · [The Royale box](royale.md) · [The results page](results-page.md) · [Text storyboard cheat sheet](../STORYBOARD_GUIDE.md) · [A full one, explained](../STORYBOARD_EXAMPLE.md)
 
-> This page is about one thing: making an H3 video that is longer than one clip, without it wearing down as it goes. It is done on the same box as everything else, [H3 Royale](royale.md): a take there is one shot, or a storyboard of many.
+> **This is the old way, and it isn't really being developed any more.** [The storyboard page](storyboard.md) makes the same films on a timeline you can see, and gives you far more to work with: takes, editing, looks, music videos, spoken lines and more. Writing a storyboard as text still works, and it's handy for agents and for comparing whole scenes on the Royale box.
 
 ## What it's for
 
 One H3 render is a single clip. The usual way to go longer is to chain: each new clip continues from the end of the one before. Every link in that chain is rendered from a render, so the errors add up as it goes: colour drifts, detail softens, the subject and the place wander. This is degradation, and the longer the chain, the worse the end looks compared with the start.
 
-This pack exists to avoid that. You write the video down as a list of moments, press Run once, and get one continuous video back. Nothing in it is chained: every frame is at most one step away from a fresh render, so a long video does not degrade as it goes, whatever its length.
+This avoids that. You write the video down as a list of moments, press Run once, and get one continuous video back. Nothing in it is chained: every frame is at most one step away from a fresh render, so a long video does not degrade as it goes, whatever its length.
 
 What you can do with it:
 
@@ -21,8 +21,6 @@ What you can do with it:
 - **Upscale the whole thing** in a second pass that reuses the pieces already rendered at preview size.
 
 - **Compare any of it.** The settings on this page can each be an arm, so two ways of joining a scene render on the same seeds side by side.
-
-What it does not do: no timeline to drag things on, no trimming, no loops, no stopping to approve a clip before the next one renders.
 
 ## What it looks like
 
@@ -130,7 +128,7 @@ pin image 3 frame 30      on a bridge: a frame it draws itself, counted from its
 
 A length a line doesn't give comes from `shot_seconds` and `bridge_seconds` on the box.
 
-The full list, with the lines for describing your pictures once so the box writes the matching prompt lines per piece, is in the [storyboard cheat sheet](../STORYBOARD_GUIDE.md). One scene of nineteen pieces with every setting in use and the reason for each is in [STORYBOARD_EXAMPLE.md](../STORYBOARD_EXAMPLE.md); that page is also the one to hand an agent that will write storyboards for you.
+The full list, with the lines for describing your pictures once so the box writes the matching prompt lines per piece, is in the [text storyboard cheat sheet](../STORYBOARD_GUIDE.md). One scene of nineteen pieces with every setting in use and the reason for each is in [STORYBOARD_EXAMPLE.md](../STORYBOARD_EXAMPLE.md); that page is also the one to hand an agent that will write storyboards for you.
 
 ## Things you can do with it
 
@@ -165,7 +163,7 @@ Not chaining has a cost: every shot is drawn fresh from its pictures and words a
 - **A picture of the place.** Wire it in and say what it is in the prompt. Every piece gets it.
 - **A place H3 draws for itself.** No picture needed: the box draws the empty place from your words before any take and hands that picture to every piece of every arm. Described in full below.
 - **`{still}`.** Write a line like `{still} shows the place and how the camera frames <Subject 1> in it.` in the prompt. Shot 1 renders without that line, a frame is cut from its middle, and every later piece is handed that frame as one more picture. `{still 2}` does the same starting from a photo: `picture 2` goes to shot 1 only, and after that the frame of shot 1 stands in under the same tag. That is the one to use when you have a picture of the place but don't want every shot copying the picture's framing: the picture shapes shot 1, and the later shots follow shot 1, camera and all.
-- **`keystone`** (Geiru Keystone, from roycho87's Geiru Context Suite). Shot 1's first frame is locked into the hidden start of every later shot, so each shot opens the way shot 1 did. A shot framed like another picture than shot 1 (`pin image 3 start`) keeps its own. One shot can say `keystone on` or `keystone off` on its line, or `keystone 3` to open the way shot 3 did. It relies on `lead-in on later shots` being on: with that off, the locked frame is in view.
+- **`keystone`** (the same technique as roycho87's Geiru Keystone, used for something else: [how the two compare](storyboard.md#if-you-know-geiru-keystone)). Shot 1's first frame is locked into the hidden start of every later shot, so each shot opens the way shot 1 did. A shot framed like another picture than shot 1 (`pin image 3 start`) keeps its own. One shot can say `keystone on` or `keystone off` on its line, or `keystone 3` to open the way shot 3 did. It relies on `head handle on later shots` being on: with that off, the locked frame is in view.
 
 The still counts as one of H3's nine pictures, and so does a place. On the results page, the per-piece view shows which pictures each piece was handed, the still and the place included.
 
@@ -188,7 +186,7 @@ place_seed = -1     the run's seed; any other number is that seed
 - With the switch off, `{place}` is sent as typed and the plan says so.
 
 ### Put a song in it
-`copy audio 1` above the first piece makes a song from the loader the whole take's sound, and the picture is drawn to fit it: with the lyrics typed into the pieces they fall in, she sings it; with "her mouth stays closed", it's the score. `mix audio 1 -8` lays it under the finished take's own sound instead, so people can still talk. The recipes are in the [storyboard cheat sheet](../STORYBOARD_GUIDE.md#music-music-videos-soundtracks-and-songs-in-the-room).
+`copy audio 1` above the first piece makes a song from the loader the whole take's sound, and the picture is drawn to fit it: with the lyrics typed into the pieces they fall in, she sings it; with "her mouth stays closed", it's the score. `mix audio 1 -8` lays it under the finished take's own sound instead, so people can still talk. The recipes are in the [text storyboard cheat sheet](../STORYBOARD_GUIDE.md#music-music-videos-soundtracks-and-songs-in-the-room).
 
 ### Choose how hard a bridge grips: 5 frames or 22
 

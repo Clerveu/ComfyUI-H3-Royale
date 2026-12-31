@@ -10,7 +10,10 @@ function sheetHtml(text) {
   // headings, paragraphs, code blocks, and lists: a list is a block of rows, and a row that opens with `code` is
   // drawn in two columns (what is typed | what it does) that wrap inside the box at whatever width it has
   const out = []; let code = null, para = [], rows = null;
-  const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/[*][*]([^*]+)[*][*]/g, "<b>$1</b>");
+  // a link: to a web address, or to the storyboard page itself where the sheet names that page's document; any other is only its words
+  const href = (u) => (/^https?:/.test(u) ? u : u === "docs/storyboard.md" ? (api.api_base || "") + "/h3royale/storyboard" : "");
+  const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/[*][*]([^*]+)[*][*]/g, "<b>$1</b>")
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (m, t, u) => (href(u) ? `<a href="${href(u)}" target="_blank" rel="noopener">${t}</a>` : t));
   const flush = () => {
     if (para.length) out.push("<p>" + para.map(inline).join("<br>") + "</p>"); para = [];
     if (rows) out.push('<div class="blk">' + rows.join("") + "</div>"); rows = null;
@@ -21,6 +24,7 @@ function sheetHtml(text) {
     const h = ln.match(/^(#{1,4})\s+(.*)/);
     if (h) { flush(); out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); continue; }
     if (!ln.trim()) { flush(); continue; }
+    if (/^> /.test(ln)) { flush(); out.push(`<p class="aside">${inline(ln.slice(2))}</p>`); continue; }
     const li = ln.match(/^(\s*)- (.*)/);
     if (li) {
       if (para.length) flush();
@@ -60,6 +64,7 @@ app.registerExtension({
     const how = document.createElement("style");
     how.textContent = ".h3howto { height:100%; width:100%; min-width:300px; overflow:auto; box-sizing:border-box; padding:4px 12px 10px; color:#ddd; font:13px/1.45 Arial, Helvetica, sans-serif; text-align:left; user-select:text; cursor:auto; }" +
       " .h3howto h1 { font-size:17px; margin:8px 0; } .h3howto h2, .h3howto h3, .h3howto h4 { font-size:14px; margin:12px 0 4px; } .h3howto p { margin:8px 0 4px; }" +
+      " .h3howto .aside { border-left:3px solid #4c8dff; background:#1f2733; border-radius:0 6px 6px 0; padding:8px 12px; margin:8px 0 12px; } .h3howto a { color:#6cb0ff; }" +
       " .h3howto pre { background:#222; border-radius:6px; padding:7px 9px; margin:4px 0 10px; font:12px/1.4 Consolas, ui-monospace, monospace; white-space:pre-wrap; overflow-wrap:anywhere; }" +
       " .h3howto code { background:#222; border-radius:3px; padding:0 3px; font-family:Consolas, ui-monospace, monospace; }" +
       " .h3howto { container-type:inline-size; } .h3howto h1:not(:first-child) { margin-top:28px; padding-top:14px; border-top:2px solid #555; }" +

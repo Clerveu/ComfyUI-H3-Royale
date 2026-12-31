@@ -1,8 +1,8 @@
 # The Royale results page
 
-[Back to the front page](../README.md) · [The Royale box](royale.md) · [Long scenes and storyboards](long-scenes.md)
+[Back to the front page](../README.md) · [The storyboard page](storyboard.md) · [The Royale box](royale.md)
 
-> This page is about watching, comparing and rating what a Royale run made. Setting a run up is on [the Royale page](royale.md).
+> This page is about watching, comparing and rating what a Royale run made. Setting a run up is on [the Royale page](royale.md). Every render from [the storyboard page](storyboard.md) shows up here too, as a run of its own.
 
 ## What it's for
 
@@ -279,7 +279,7 @@ Start New Runs Blind       runs started from then on open blind
 Play the Grid by Itself    kept in this browser
 Volume, Start Muted        shared with the storyboard page and kept in Comfy, so they follow you to any browser
 When a Run Finishes        mark the tab, play a sound, both, or nothing (a notification where the browser allows one); likewise kept in Comfy
-Keep Words                 off: nothing typed is saved or shown
+Keep Words                 off: nothing typed is saved with a run, or shown
 Runs Folder                where new runs are saved; runs already made stay where they are and stay in the list
 Cache Folder               where rendered pieces, masks and places are kept
 Rendered Pieces, Masks     the size of each cache in GB; 0 turns it off

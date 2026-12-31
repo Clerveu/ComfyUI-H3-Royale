@@ -1,10 +1,12 @@
-# A full storyboard, with every control in use
+# A full text storyboard, with every control in use
+
+> **This is the old way, and it isn't really being developed any more.** [The storyboard page](docs/storyboard.md) makes the same films on a timeline you can see, and gives you far more to work with: takes, editing, looks, music videos, spoken lines and more. Writing a storyboard as text still works, and it's handy for agents and for comparing whole scenes on the Royale box.
 
 This is one scene written out for the **H3 Royale** box, using every setting the storyboard box has, with the reason for each choice. It is meant to be read top to bottom by a person, or handed whole to an agent that is going to write storyboards.
 
 The two boxes are also in this repo as plain files you can paste: [`examples/classroom_prompt.txt`](examples/classroom_prompt.txt) and [`examples/classroom_storyboard.txt`](examples/classroom_storyboard.txt).
 
-**What has and hasn't been rendered.** The first five pieces (the chalkboard writing) are the storyboard behind the chalkboard clip in the README, with one sentence of the shared prompt shortened. The other fourteen pieces were written to show the controls working together. The whole file has been run through the node's parser and length checks, so it is valid as typed, but pieces 6 to 19 have not been rendered. Treat their wording as a starting point, not as tested takes.
+**What has and hasn't been rendered.** The first five pieces (the chalkboard writing) are the storyboard behind [the chalkboard clip](docs/long-scenes.md#what-it-looks-like), with one sentence of the shared prompt shortened. The other fourteen pieces were written to show the controls working together. The whole file has been run through the node's parser and length checks, so it is valid as typed, but pieces 6 to 19 have not been rendered. Treat their wording as a starting point, not as tested takes.
 
 ## The scene
 

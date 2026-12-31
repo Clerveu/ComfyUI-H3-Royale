@@ -1,8 +1,8 @@
 # H3 Royale: one scene, rendered several ways
 
-[Back to the front page](../README.md) · [Install](../README.md#install) · [The results page](results-page.md) · [Long scenes and storyboards](long-scenes.md) · [Cheat sheet](../ROYALE_CHEATSHEET.md)
+[Back to the front page](../README.md) · [Install](../README.md#install) · [The storyboard page](storyboard.md) · [The results page](results-page.md) · [Cheat sheet](../ROYALE_CHEATSHEET.md)
 
-> This page is about the box you set a comparison up on. Watching and rating what it made is on [the results page](results-page.md).
+> This page is about the box you set a comparison up on. Watching and rating what it made is on [the results page](results-page.md). To make a film, use [the storyboard page](storyboard.md).
 
 ## What it's for
 
@@ -18,7 +18,7 @@ What you can do with it:
 - **Run each arm on several seeds**, to see what is the setting and what is the roll.
 - **See the plan before anything renders**: every arm, the number of takes, a time estimate, and the exact words shot 1 is sent.
 - **Render anything H3 does** as the scene: a single clip, a continuation of a video, an edit of a video, with reference pictures, video and sound.
-- **Make a long scene.** A take can be one shot or a storyboard of many, joined without the wear that chaining clips causes. That has its own page: [Long scenes and storyboards](long-scenes.md).
+- **Compare a long scene.** A take can be one shot or many, from a [storyboard written as text](long-scenes.md). To make a film, use [the storyboard page](storyboard.md), which can also compare settings on any one of its shots.
 - **Keep the whole setup as a template** and load it into any workflow.
 
 Some of what an arm can change takes extra boxes and careful wiring in a plain H3 workflow. Here each is one line, so it can be tried against the baseline like anything else:
@@ -169,7 +169,7 @@ upscale denoise = 0.3 | 0.5
 upscaler = 3d | 2d | tiled
 ```
 
-Long scenes (see [Long scenes and storyboards](long-scenes.md)).
+Long scenes (see [Long scenes, written as text](long-scenes.md)).
 
 ```
 overlap = 5 | 22
@@ -276,7 +276,7 @@ The box's `report` output is the plan followed by one line per take (how long it
 
 ## A place H3 draws for itself
 
-With `place` on, the box draws an empty location from `place_prompt` before any take and hands that picture to every take of every arm; `{place}` in the prompt is its tag. It is one of the ways to keep a place the same across shots, and is described with the others on [Long scenes and storyboards](long-scenes.md#a-place-h3-draws-for-itself).
+With `place` on, the box draws an empty location from `place_prompt` before any take and hands that picture to every take of every arm; `{place}` in the prompt is its tag. It is one of the ways to keep a place the same across shots, and is described with the others on [Long scenes, written as text](long-scenes.md#a-place-h3-draws-for-itself).
 
 ## Caches and privacy
 
@@ -285,7 +285,7 @@ Before the first render, a note says what is kept and where; OK goes on and the 
 One file, `h3_royale.json` in Comfy's user folder, made when a setting is first changed (the results page's **settings** edit it):
 
 ```
-keep_words        true     false: no prompt, storyboard, arm words, place words or plan text is written anywhere; every setting still is
+keep_words        true     false: no prompt, storyboard, arm words, place words or plan text is saved with a run; every setting still is
 cache_dir         ""       where rendered pieces, masks and places are kept; empty = <user folder>/h3_royale_cache
 cache_gb          8        rendered pieces; the oldest go first; 0 = off, every piece renders fresh. Half as much again holds what pieces' words and references were read as, and the pieces behind storyboard films' takes are on top of it
 mask_cache_gb     4        0 = off
@@ -294,10 +294,23 @@ places_keep_days  30       0 = a place is kept only in its run folder
 
 A run writes nothing outside its own folder and the cache. Settings, under **On Your Disk**, shows how big everything is and clears it.
 
+`keep_words` is about runs. A film on the storyboard page and a saved template always keep their own words.
+
 With `keep_words` off, a run's page shows its settings and takes but not its words, slot words are shown as `(words 1)`, `(words 2)`, and the run cannot be upscaled or continued from the page.
 
 ## What it needs
 
 - ffmpeg on PATH: every take is written with it. A run is refused with a message if it is missing.
 - The Fantastic H3 Prompt Builder pack for the starter workflow (its media loader) and for RefMods. Any number of pictures, videos and sounds was last checked with its version 1.8.3.
-- Optional: the Minimax H3 Latent Upscaler pack for the upscale pass, and the H3 Modality LoRA Loader pack for a LoRA's picture / sound / words numbers. Without one, a run that asks for it is refused before anything renders, with the pack named.
+- Optional: the H3 Fun ControlNet model for the structure lock, the Minimax H3 Latent Upscaler pack for the upscale pass, and the H3 Modality LoRA Loader pack for a LoRA's picture / sound / words numbers. Without one, a run that asks for it is refused before anything renders, with the pack named.
+
+### If a take runs out of memory
+
+These are what set it:
+
+- `shot seconds` and `bridge seconds`: the longest piece decides the most memory a take uses.
+- `mp` and `upscale mp`: the picture size of each piece.
+- `upscaler = tiled`: polishes the upscale in 512 px tiles when the card can't hold the whole piece. Single shots only.
+- A video in the media loader is held in RAM whole while the take renders: about 7 GB a minute at 480p, 36 GB a minute at 1080p. The long videos are read a stretch at a time, so their length doesn't matter: the two picked on the box (`reference video file`, `source video file`), and a clip marked for editing in the loader.
+
+If the card runs out while decoding a piece, ComfyUI retries it in tiles by itself.
