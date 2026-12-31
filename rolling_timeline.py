@@ -3319,6 +3319,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
     if solo is not None and 0 <= solo < P and pieces[solo].get("loop"):
         notes.append(f"solo: {name(solo)} goes back into {name(0)}, so the whole film renders (the rest comes from the cache)")
         solo = None
+    names = [p["name"] for p in pieces]   # by "gi": a sound's origin counts in the whole timeline, solo run or not
     if solo is not None and 0 <= solo < P:
         on_bridge = pieces[solo]["kind"] == "bridge"
         a, b = (solo - 1, solo + 1) if on_bridge else (solo, solo)
@@ -3416,7 +3417,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
             if p["locks"]:
                 row += " (held " + ", ".join(f"{a / FPS:.2f}-{b / FPS:.2f}s" for a, b in sorted(p["locks"])) + " of the render, H3 makes the rest)"
         elif p.get("copy") and p["cps"] is not None:
-            row += f" | audio {p['copy'][0]['audio']} is copied into it" + (", along the take" if p["copy"][0].get("from") == "take" else ", from its start" if p["copy"][0].get("origin", i) == i else f", running on from {name(p['copy'][0]['origin'])}")
+            row += f" | audio {p['copy'][0]['audio']} is copied into it" + (", along the take" if p["copy"][0].get("from") == "take" else ", from its start" if p["copy"][0].get("origin", p["gi"]) == p["gi"] else f", running on from {names[p['copy'][0]['origin']]}")
         if p["cps"] is not None and (p["snd"] is None or p["snd"]["waveform"].shape[-1] < round(p["render"] / FPS * p["cps"]["sample_rate"]) - 1):
             row += (" | the copied sound " if cp is not None or p.get("copy") else " | the source video's sound ") + ("has ended: H3 makes this piece's" if p["snd"] is None else
                                              f"ends {p['snd']['waveform'].shape[-1] / p['cps']['sample_rate']:.2f}s into this piece: H3 makes the rest")
