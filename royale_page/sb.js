@@ -5930,6 +5930,7 @@ void main() {
     function frame() {
       raf = requestAnimationFrame(frame);
       if (!box || !box.isConnected) { stop(); return; }
+      if (!P) return;   // the open film is being deleted, and the next one isn't here yet
       size();
       let f = now();
       if (f >= range[1]) { if (playing && loop) { f0 = range[0]; t0 = performance.now(); f = range[0]; } else { if (playing) pause(); f = fNow = Math.max(range[0], range[1] - 1); } }
