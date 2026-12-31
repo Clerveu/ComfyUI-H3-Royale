@@ -17,7 +17,7 @@ window.H3Cards = (() => {
       how: "Select the shot to open like, then press + New, Keystone. For shot 1, tick Keystone under Whole film." },
     look: { name: "Look", does: "Styles your shots two ways: in the prompt, and after they're rendered.",
       opts: [{ name: "In the prompt", does: "Asks H3 to draw your shots in that style.", eg: "cold blue light, wet boards, handheld", use: "prompt" },
-        { name: "After rendering", does: "Recolors your finished shots, with nothing to render again.", eg: "Brightness, contrast, saturation, gamma, warmth, black and white, and over 200 LUTs: film stocks, grades, or your own.", use: "after" }],
+        { name: "After rendering", does: "Recolors your finished shots, with nothing to render again.", eg: "Brightness, contrast, saturation, gamma, warmth, black and white, and over 170 LUTs: film stocks, grades, or your own.", use: "after" }],
       grades: { pic: "barn", of: [["As rendered", {}], ["Black and white", { bw: true }], ["LUT: Polaroid PX-680, cold", { lut: { file: "gmic/film/polaroid-px-680-cold.cube" } }]] } },
     camera: { name: "Camera", does: "Sets how your shots are filmed, and moves the camera.", eg: { name: "wide", text: "Shot on 35mm film with a wide-angle lens." } },
     soundscape: { name: "Soundscape", does: "Puts background noise in: rain, traffic, a humming fridge.", eg: { name: "sounds", text: "Her physical movement, her breathing, empty room reverb." } },

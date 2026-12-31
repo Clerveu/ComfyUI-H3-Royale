@@ -1,6 +1,6 @@
 [project]
-name = "comfyui-h3-royale"
-description = "H3 Royale: one MiniMax H3 scene rendered several ways on the same seeds, with a results page to compare and rate the takes. Also long scenes from a storyboard that do not degrade as they go."
+name = "h3-royale"
+description = "A visual storyboard and timeline for MiniMax H3. Make long videos that don't degrade, joined seamlessly or with cuts, with consistent characters and places, dialogue, music videos, character swap and film looks. Change one shot and only that part renders again. Compare settings side by side. Tutorials built in."
 version = "0.9.0"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
@@ -8,6 +8,8 @@ dependencies = []
 
 [project.urls]
 Repository = "https://github.com/Clerveu/ComfyUI-H3-Royale"
+Documentation = "https://github.com/Clerveu/ComfyUI-H3-Royale/blob/main/README.md"
+"Bug Tracker" = "https://github.com/Clerveu/ComfyUI-H3-Royale/issues"
 
 [tool.comfy]
 PublisherId = ""
