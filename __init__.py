@@ -329,7 +329,7 @@ def royale(prompt, settings, storyboard, references, mods, job_graph, node_id, e
         refmod_weights=(extra.get("h3royale_base") or {}).get("refmods"),
         place={"on": bool(st["place"]), "words": st["place_prompt"] or "", "seed": int(st["place_seed"]),
                "more": st["more_places"]},
-        run_name=st["name"], canvas=extra.get("workflow"), refs=refs, models=_MODELS,
+        run_name=st["name"], canvas=extra.get("workflow"), film=extra.get("h3royale_film"), refs=refs, models=_MODELS,
         loader_edit={k: edit[k] for k in ("grow", "feather", "invert", "name", "at")} if edit is not None else None)
     return {"ui": {"text": [report]}, "result": (report, folder)}
 

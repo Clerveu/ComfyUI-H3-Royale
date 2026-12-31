@@ -136,13 +136,44 @@ If a take runs out of memory, these are what set it:
 
 ### What it keeps on disk
 
-The first time you press Run with the Royale box in a workflow, a note says this before anything is queued. In short:
+All of it is inside Comfy's own folders. Before your first render, in Comfy or on the storyboard page, a note says what and where.
 
-- **A cache of rendered pieces**, so the same piece is never rendered twice: up to 8 GB, plus up to 4 GB of masks, the oldest going first, and places for 30 days. It lives in `h3_royale_cache` in Comfy's user folder unless you point it somewhere else.
-- **A folder for each run** in `output/h3_royale`: the takes, small copies for the results page, and what is needed to reopen the run. A run writes nothing outside its folder and the cache, and deleting it on the results page removes everything it made.
-- **Your prompts and storyboards**, saved with each run so the page can show them. Turn `keep words` off and none of them is written anywhere.
+- **A cache**, so the same piece is never rendered twice: `user/h3_royale_cache`. Up to 8 GB of rendered pieces, 4 GB of prompts and references as they were read and 4 GB of masks, the oldest going first, and pictures of places for 30 days.
+- **A folder for each run**: `output/h3_royale`. The takes, small copies for the results page, what is needed to reopen the run, and your prompts (turn `keep words` off and they are left out).
+- **Storyboard films**: `user/default/h3_storyboard`, with the takes they keep in `user/h3_royale_storyboard`. The rendered pieces behind those takes stay in the cache on top of its limit. Deleting a take lets its pieces go; deleting a film deletes its takes and its runs.
+- **The pictures, videos and sounds you add** on the storyboard page or the box: `input/storyboard` and `input/h3_royale`.
+- **Films you print**: `output/h3_storyboard`.
+- **A speech model** (1.6 GB) in `models/whisper`, only if you use Find the spoken lines, which says so first.
 
-All of it is changed under **settings** at the bottom of the results page: each size (0 turns that cache off), where the cache lives, and whether words are kept. More in [Caches and privacy](docs/royale.md#caches-and-privacy).
+**On Your Disk**, in Settings on the results page and the storyboard page, shows how big each of these is, with a button to clear it.
+
+### Removing it
+
+Deleting the pack, or uninstalling it from a manager, leaves the files above where they are. To take everything:
+
+1. In Settings, under On Your Disk, press **Remove everything**. It deletes all of the above except the films you printed.
+2. Close Comfy and delete the pack's folder from `custom_nodes`.
+
+Already deleted the pack? These are the folders and files to delete, inside Comfy's folders:
+
+```
+user/h3_royale.json
+user/h3_royale_cache/
+user/h3_royale_storyboard/
+user/default/h3_storyboard/
+user/default/h3_musicvideo/
+user/default/h3_royale_cards.json
+user/default/h3_royale_templates.json
+input/storyboard/
+input/musicvideo/
+input/h3_royale/
+output/h3_royale/
+output/h3_storyboard/                     the films you printed
+output/h3_rolling/                        from earlier versions
+models/whisper/whisper-large-v3-turbo/    if no other pack of yours uses it
+```
+
+If you gave the cache, the runs or the printed films a folder of their own in Settings, they are there instead.
 
 ## Reference
 

@@ -269,7 +269,7 @@ Sound     the first take's, or none
 ## The foot of the page
 
 - **Keys** lists the keys.
-- **Logging** says what is saved with each run: Everything, or Settings Only when words are not kept. **Cache** says how much is used of what is allowed, or Off. A click on either opens Settings.
+- **Logging** says what is saved with each run: Everything, or Settings Only when words are not kept. **Cache** says how much is used, or Off. A click on either opens Settings.
 - In the middle, the open run's name (double-click, or the pencil, renames it). At the right, the three buttons that act on the run.
 - **Settings**, saved to `h3_royale.json` in Comfy's user folder; they count from the next thing that runs:
 
@@ -280,11 +280,11 @@ Play the Grid by Itself    kept in this browser
 Volume, Start Muted        shared with the storyboard page and kept in Comfy, so they follow you to any browser
 When a Run Finishes        mark the tab, play a sound, both, or nothing (a notification where the browser allows one); likewise kept in Comfy
 Keep Words                 off: nothing typed is saved or shown
-Runs Folder                where new runs are saved; runs already in Comfy's output folder stay there and stay in the list
+Runs Folder                where new runs are saved; runs already made stay where they are and stay in the list
 Cache Folder               where rendered pieces, masks and places are kept
 Rendered Pieces, Masks     the size of each cache in GB; 0 turns it off
 Keep Places                days; 0 turns it off
-Clear Cache                empties the cache, so every piece renders again the next time it is needed
+On Your Disk               how big the cache, the runs and everything else are, and where; clears each, or removes everything
 ```
 
 A run made with words not kept shows its settings and takes but not its prompt, storyboard or what its pieces were sent, and cannot be upscaled, continued or re-run from the page. Load into workflow still opens it, with the prompt and storyboard empty.

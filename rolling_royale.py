@@ -1244,7 +1244,7 @@ def _set_args(values, quiet=False):
 def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots, seed, frame_labels,
                mode, pictures, ref_video=None, ref_audio=None, job=None, origin=None, mods=None, refmod_weights=None,
                place=None, ref_audio_2=None, source_video=None, source_mask=None, control_video=None, run_name="",
-               canvas=None, refs=None, models=None, loader_edit=None):
+               canvas=None, refs=None, models=None, loader_edit=None, film=None):
     # clip, vae, audio_vae: None unless a job from before 12-12 wires them in; the node loads the files picked on
     # its panel (model_file), the baseline's kept in `models` between runs. loader_edit: the media loader's clip
     # being edited is the source video; its mask window's grow, feather and invert (source_for).
@@ -1252,6 +1252,7 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
     # sounds out of the media loader").
     # place: {"on", "words", "seed", "more": [{"words", "seed"}, ...]} from the node (see "The place" at the top
     # of this file). canvas: the workflow as Comfy has it on the canvas, saved into the run folder.
+    # film: the id of the storyboard film this renders for.
     # mods: a RefMod bundle from a RefMod Stack (rolling_refmods). refmod_weights: the weights a run started
     # from a take hands over, by name, in place of the stack's own.
     import comfy.model_management as mm
@@ -1736,6 +1737,8 @@ def run_royale(clip, vae, audio_vae, prompt, storyboard, arms_text, base, shots,
                 print(f"{TAG} couldn't copy the lock preview into the run folder ({e}); it is at {src_file}")
     if origin:
         man["origin"] = origin
+    if film:   # the storyboard film it was rendered for: the run is deleted with it
+        man["film"] = str(film)
     if job:  # the job as queued, so the results page can start a new run from one of these takes
         try:
             with open(os.path.join(folder, "job.json"), "w", encoding="utf-8") as f:

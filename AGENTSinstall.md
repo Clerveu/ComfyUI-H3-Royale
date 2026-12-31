@@ -116,7 +116,7 @@ If `H3RollingRoyale` is missing after a restart, the pack did not load: read Com
 under the pack's folder name. If ffmpeg is missing, the console says so at start in a line beginning `[H3 Royale]`,
 and a run is refused with the same message.
 
-The first time the pack loads it makes its config file, `h3_royale.json`, in Comfy's user folder. Nothing in it needs
+Its config file, `h3_royale.json` in Comfy's user folder, is made when a setting is first changed. Nothing in it needs
 changing for a test.
 
 ## 6. A first test

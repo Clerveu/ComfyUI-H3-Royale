@@ -1387,11 +1387,12 @@
 
   // ---------------------------------------------------------------- saving, undo
   let saveTimer = 0, rev = 0, savedRev = 0;   // the changes made, and how many of them are kept
+  let removed = false;   // everything was removed from the disk (disk.js): nothing is written back as this page closes
   // Autosave (Settings): each change is kept as it is made. Off: the film's file changes only on Save or Ctrl+S. Its
   // saved file still names the clips taken off it until then, so they are deleted when it is saved (drops)
   const auto = () => pref["sb.autosave"] !== false;
   let untouched = -1, drops = [];   // untouched: a new film as it started, with nothing in it to ask about
-  const unsaved = () => !!P && savedRev !== rev && rev !== untouched;
+  const unsaved = () => !!P && !removed && savedRev !== rev && rev !== untouched;
   const paintSaved = () => {   // by the film's title
     $("#saved").textContent = savedRev === rev ? "Saved" : "";
     const b = $("#bSave"); b.style.display = auto() ? "none" : ""; b.disabled = savedRev === rev;
@@ -1412,12 +1413,14 @@
     return r && !unsaved() ? "go" : "stay";
   }
   const filesOf = (p) => [...Object.values(p.takes || {}).flat().flatMap((t) => (t ? [t.file, t.fin && t.fin.file] : [])), p.film && p.film.file].filter(Boolean);
+  const filmRuns = (p) => [...new Set([...JSON.stringify(p).matchAll(/"run":"(\d{8}_\d{6})"/g)].map((m) => m[1]))];   // the runs its takes and its places' pictures came from
   async function letGo(was, gone) {   // a film left without saving: the clips its saved file doesn't name go with the changes
     const mine = [...filesOf(was), ...gone]; if (!mine.length) return;
     try {
       const r = await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${was.id}.json`)}`, { cache: "no-store" });
-      if (!r.ok && r.status !== 404) return;   // 404: it was never saved
-      const stay = new Set(r.ok ? filesOf(await r.json()) : []), files = mine.filter((f) => !stay.has(f));
+      if (r.status === 404) { await post("/h3royale/sb/drop", { project: was.id, all: true, runs: filmRuns(was) }); return; }   // it was never saved
+      if (!r.ok) return;
+      const stay = new Set(filesOf(await r.json())), files = mine.filter((f) => !stay.has(f));
       if (files.length) await post("/h3royale/sb/drop", { project: was.id, files });
     } catch (e) { /* they stay */ }
   }
@@ -1433,7 +1436,7 @@
   }
   async function saveNow() {
     clearTimeout(saveTimer);
-    if (!P) return;
+    if (!P || removed) return;
     P.edited = Date.now();
     const at = rev, id = P.id, gone = drops; drops = [];
     try { await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${P.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(job ? { ...P, job: heldJob() } : P) }); savedRev = Math.max(savedRev, at); paintSaved(); if (gone.length) post("/h3royale/sb/drop", { project: id, files: gone }).catch(() => {}); }
@@ -5128,6 +5131,7 @@
   }
   async function drawPlace(c, { more, lib: inLib }) {
     if (job) return;
+    if (!hidden && !await noted()) { makeQ = []; return; }
     c.drawSeed = more && c.drawSeed ? c.drawSeed + 4 : c.drawSeed || newSeed(); if (!inLib) save();
     const said = c.drawWords.trim();
     const S = Object.assign({}, P.settings, NODES, { name: `${P.name || "Storyboard"} · place ${c.name}`, seed: 1, seeds_per_arm: 1, arms: "", mode: "places only", shots: 1, same_seed: false,
@@ -5152,7 +5156,7 @@
     const G = { "10": { class_type: "H3RoyaleWords", inputs: { words } }, "50": { class_type: "H3RollingRoyale", inputs: { prompt: ["10", 0], storyboard: ["10", 1], settings: S } } };
     if (media.length) { G["20"] = { class_type: "MiniMaxH3MediaLoader", inputs: { media_state: JSON.stringify(media) } }; G["50"].inputs.references = ["20", 0]; }
     let pid;
-    try { pid = (await post("/prompt", { prompt: G })).prompt_id; }
+    try { pid = (await post("/prompt", { prompt: G, extra_data: { extra_pnginfo: { h3royale_film: P.id } } })).prompt_id; }
     catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
     job = { pid, place: c.id, lib: !!inLib, more: !!more, words: said, refs: [], names: [], sigs: new Map(), snaps: new Map(), busy: new Set(), t0: Date.now(), run: null };
     say(`The pictures of ${callIt(c)}: in Comfy's queue…`);
@@ -6134,11 +6138,14 @@ void main() {
   }
 
   // ---------------------------------------------------------------- rendering
+  const noted = () => H3Disk.first(async (title, lines) => {   // what is kept on disk, said once, before the first render
+    const r = await ask(`${title}:\n\n${lines.map((x) => "•  " + x).join("\n\n")}`, { yes: "OK", other: "Open settings" }); if (r === "other") settingsDialog(); return r; });
   async function render(ref, cmp, how) {
     { const open = openBlanks().filter((s) => !ref || ref === sref(s));   // an empty stretch: nothing to render there until it is filled or closed
       if (open.length) { say(`Not rendered: the empty stretch at shot ${P.shots.indexOf(open[0]) + 1} has to be filled or closed first.`, true); select("shot", sref(open[0])); return; } }
     if (job) return;
     how = how || {};
+    if (!how.agent && !await noted()) return;
     if (auto()) await saveNow();
     await replanNow();
     if (plan.error) { say(plan.error, true); return; }
@@ -6180,7 +6187,7 @@ void main() {
     const canvas = { nodes: [{ id: 10, type: "H3RoyaleWords", widgets_values: [words] }, { id: 50, type: "H3RollingRoyale", inputs: [{ name: "prompt", link: 1 }], widgets_values: [S] }],
                      links: [[1, 10, 0, 50, 0, "STRING"]] };
     let pid;
-    try { pid = (await post("/prompt", { prompt: G, extra_data: { extra_pnginfo: { workflow: canvas } } })).prompt_id; }
+    try { pid = (await post("/prompt", { prompt: G, extra_data: { extra_pnginfo: { workflow: canvas, h3royale_film: P.id } } })).prompt_id; }
     catch (e) { say("Comfy didn't take it: " + e.message, true); return; }
     const want = ref ? (ref[0] === "j" ? [C.refs[C.refs.indexOf(ref) - 1], ref, C.refs[C.refs.indexOf(ref) + 1]] : [ref]) : C.refs;
     job = { pid, refs: C.refs, names: namesOf(C.refs), sigs: new Map(sigs), full: !ref, t0: Date.now(), run: null, key: filmKey(C, S), cmp: cmp ? Object.assign({ ref }, cmp) : null,
@@ -7303,7 +7310,7 @@ void main() {
       const inp = opts.value != null ? el("input", { type: "text", style: "width:100%" }) : null;
       const end = (r) => { askEnd = null; v.classList.remove("open"); done(r); };
       askEnd = () => end(inp ? null : false);
-      d.append(...[el("p", { text, style: "margin:0 0 12px;white-space:pre-wrap" }), inp].filter(Boolean), dlgFoot(null,
+      d.append(...[el("p", { text, style: "margin:0 0 12px;white-space:pre-wrap;overflow-wrap:anywhere" }), inp].filter(Boolean), dlgFoot(null,
         opts.only ? null : el("button", { text: opts.no || "Cancel", onclick: () => end(inp ? null : false) }), opts.other ? el("button", { text: opts.other, onclick: () => end("other") }) : null, el("button", { class: "go", text: opts.yes || "OK", onclick: () => end(inp ? inp.value : true) })));
       v.classList.add("open");
       if (inp) { inp.value = opts.value; inp.focus(); inp.select(); inp.onkeydown = (e) => { if (e.key === "Enter") end(inp.value); }; } else d.querySelector("button.go").focus();
@@ -7433,7 +7440,7 @@ void main() {
   }
   let viewSig = "";
   function noteView(now) {
-    if (!P || !P.id) return;
+    if (!P || !P.id || removed) return;
     const sc = $("#tlscroll"), v = { at: player.frameNow(), sel: ["shot", "join", "card", "use"].includes(sel.type) ? { type: sel.type, ids: sel.ids.slice(0, 40) } : null, x: sc ? Math.round(sc.scrollLeft) : 0 };
     const sig = P.id + JSON.stringify(v); if (sig === viewSig) return;
     viewSig = sig; keepView(P.id, v, now);
@@ -7498,11 +7505,12 @@ void main() {
   const startOpts = (tpl) => [["last", "the last film's settings"], ["defaults", "the defaults"], ...Object.keys(tpl).map((n) => ["tpl:" + n, "template: " + n])];
   // the Films window: a click picks a film, Ctrl+click one more, Shift+click every film from the last one clicked;
   // a double-click, Enter or its Open button opens it; its ✕ or Delete takes it, with the films picked beside it
-  async function deleteFilm(id) {   // its file and the takes kept for it
+  async function deleteFilm(id) {   // its file, the takes kept for it and the runs they came from (not one another film uses)
+    const runs = filmRuns(P && P.id === id ? P : await getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`).catch(() => ({})));
     if (P && P.id === id) { clearTimeout(saveTimer); P = null; }   // or the film would be saved straight back
     const r = await fetch(`/api/userdata/${encodeURIComponent(`${PDIR}/${id}.json`)}`, { method: "DELETE" });
     if (!r.ok && r.status !== 404) throw new Error(r.status);
-    await post("/h3royale/sb/drop", { project: id, all: true }).catch(() => {});
+    await post("/h3royale/sb/drop", { project: id, all: true, runs }).catch(() => {});
   }
   async function projectsDialog(scroll) {
     const [list, tpl] = await Promise.all([listProjects(), templates()]);
@@ -7512,7 +7520,7 @@ void main() {
     let anchor = null;
     const open = async (id) => { if (await openProject(id) !== null) closeDialog(); };
     const taken = (id) => (on.has(id) ? list.filter((p) => on.has(p.id)) : list.filter((p) => p.id === id));   // what a film's ✕ deletes
-    const paint = () => { rows.classList.toggle("many", on.size > 1); for (const [id, r] of rowOf) { const n = taken(id).length; r.classList.toggle("sel", on.has(id)); $(".ib", r).title = n > 1 ? `Delete the ${n} films selected and their takes` : "Delete this film and its takes"; } };
+    const paint = () => { rows.classList.toggle("many", on.size > 1); for (const [id, r] of rowOf) { const n = taken(id).length; r.classList.toggle("sel", on.has(id)); $(".ib", r).title = n > 1 ? `Delete the ${n} films selected, their takes and their runs` : "Delete this film, its takes and its runs"; } };
     const pick = (id, e) => {
       const ids = list.map((p) => p.id), add = e.ctrlKey || e.metaKey;
       if (e.shiftKey && anchor) {
@@ -7524,7 +7532,7 @@ void main() {
     const remove = async (gone) => {
       if (!gone.length) return;
       const names = gone.slice(0, 12).map((p) => p.name).join("\n") + (gone.length > 12 ? `\nand ${gone.length - 12} more` : "");
-      if (!await ask(gone.length === 1 ? `Delete “${gone[0].name}” and the takes kept for it?` : `Delete these ${gone.length} films and the takes kept for them?\n\n${names}`, { yes: "Delete" })) { rows.focus({ preventScroll: true }); return; }
+      if (!await ask(gone.length === 1 ? `Delete “${gone[0].name}”, its takes and its runs?` : `Delete these ${gone.length} films, their takes and their runs?\n\n${names}`, { yes: "Delete" })) { rows.focus({ preventScroll: true }); return; }
       const cur = P.id, mine = gone.some((p) => p.id === cur), bad = [];
       for (const p of [...gone].sort((a, b) => (a.id === cur) - (b.id === cur))) {   // the open film last
         try { await deleteFilm(p.id); } catch (e) { bad.push(`“${p.name}” (${e.message})`); }
@@ -7718,7 +7726,6 @@ void main() {
 
   // ---------------------------------------------------------------- Settings: the person's own, kept in Comfy so they follow
   // them to any browser, each used as it changes; then this Comfy's (what is kept where), shared with the results page's
-  const sizeOf = (b) => (b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : Math.max(0, Math.round(b / 2 ** 20)) + " MB");
   // a film's takes that aren't picked: their files, and the takes left (each clip's picked one; with none picked, its newest)
   function unpicked(p) {
     const files = [], takes = {};
@@ -7751,8 +7758,8 @@ void main() {
     keepLay(); applyLay(); draw();
   }
   async function settingsDialog() {
-    let got, space, st;
-    try { [got, space, st] = await Promise.all([getJSON("/h3royale/settings"), getJSON("/h3royale/sb/space"), getJSON("/h3royale/status")]); }
+    let got;
+    try { got = await getJSON("/h3royale/settings"); }
     catch (e) { say("Comfy didn't send the settings: " + e.message, true); return; }
     const tpl = await templates(), v = got.settings, d = got.defaults;
     const pick = (key, opts, after) => {
@@ -7777,21 +7784,17 @@ void main() {
     };
     const text = (k, ph) => server(k, el("input", { type: "text", placeholder: ph }));
     const num = (k, unit) => [server(k, el("input", { type: "number", min: 0, step: "any", style: "width:80px" })), el("span", { class: "fs-w", text: unit })];
-    const now = (p) => (paths[p] = el("div", { class: "dim sm", text: "Now " + (got[p] || "") }));
+    const now = (p) => (paths[p] = el("div", { class: "dim sm", style: "overflow-wrap:anywhere", text: "Now " + (got[p] || "") }));
     const lens = GRID.filter((f) => f / FPS <= 15.1).map((f) => [f, `${(f / FPS).toFixed(1)} s · ${f} frames`]);
     const vol = slider("Volume", { min: 0, max: 100, step: 1, value: Math.round(100 * +pref.volume), rest: 80, fmt: (x) => x + "%",
       live: (x) => { pref.volume = x / 100; player.level(); }, set: (x) => { H3P.keep("volume", x / 100); player.level(); } });
-    const here = el("span", { class: "dim sm" }), all = el("span", { class: "dim sm" });
-    const sp = (s) => { here.textContent = "This film: " + sizeOf((s.films || {})[P.id] || 0); all.textContent = "All films: " + sizeOf(s.total || 0); };
-    sp(space);
     const clear = (every) => async () => {
       if (!await ask(every ? "Delete every take that isn't picked, in every film? Each clip keeps its picked take." : "Delete the takes of this film that aren't picked? Each clip keeps its picked take.", { yes: "Delete" })) return;
-      const n = await clearUnpicked(every); sp(await getJSON("/h3royale/sb/space").catch(() => space)); say([n ? `Deleted ${n} file${n === 1 ? "" : "s"}.` : "", drops.length ? "This film's are deleted when you save it." : ""].filter(Boolean).join(" ") || "Nothing to delete.");
+      const n = await clearUnpicked(every); say([n ? `Deleted ${n} file${n === 1 ? "" : "s"}.` : "", drops.length ? "This film's are deleted when you save it." : ""].filter(Boolean).join(" ") || "Nothing to delete.");
     };
-    const held = el("span", { class: "dim sm", text: sizeOf(st.cache.bytes) });
-    const cclear = el("button", { text: "Clear cache", disabled: !st.cache.files, title: "Empty the cache of rendered pieces, masks and places. Every piece renders again the next time it is needed.",
-      onclick: async () => { if (!await ask(`Empty the cache (${st.cache.files} files)? Every piece renders again the next time it is needed.`, { yes: "Empty it" })) return;
-        try { await post("/h3royale/cache/clear", {}); held.textContent = "0 MB"; cclear.disabled = true; } catch (e) { say("The cache couldn't be emptied: " + e.message, true); } } });
+    const disk = el("div", {}, el("div", { class: "dim sm", text: "Counting…" }));
+    H3Disk.fill({ empty: () => { disk.textContent = ""; }, row: (label, kids, path) => disk.append(prow(label, [el("div", { class: "fs-acts", style: "margin-top:0" }, ...kids), path ? el("div", { class: "dim sm", style: "overflow-wrap:anywhere", text: path }) : null], { cls: "fs-vid" })),
+      ask: (t, yes) => ask(t, { yes }), type: (t) => ask(t, { value: "", yes: "Remove everything" }), say, film: () => JSON.stringify(P), takes: { here: clear(false), every: clear(true) } });
     dialog(dlgHead("Settings"), err,
       part("Saving", el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, tk("Autosave", auto(), (c) => { H3P.keep("sb.autosave", c); if (savedRev !== rev) saveNow(); paintSaved(); })))),
       part("New films", [
@@ -7812,20 +7815,17 @@ void main() {
         el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, tk("Animations", motion(), (c) => { H3P.keep("sb.motion", c); applyMotion(); }, { tip: "Cards flying between a shot's words and the timeline, panels and lists easing in and out" }))),
         prow("Show time as", pick("sb.time", [["s", "seconds (5.2 s)"], ["f", "frames (124f)"], ["tc", "timecode (00:05:04)"]], () => draw())),
         prow("Layout", el("button", { text: "Reset layout", title: "Panel sizes, folded panels and sections, and lane heights as they started", onclick: resetLayout }))]),
-      part("Takes kept", [
-        prow("Space used", el("div", { class: "fs-acts" }, here, all)),
-        prow("Takes not picked", el("div", { class: "fs-acts" }, el("button", { text: "Clear this film's", onclick: clear(false) }), el("button", { text: "Clear every film's", onclick: clear(true) })))]),
       part("Print Film", [
         prow("Save to folder", [text("export_dir", "Paste a full folder path, or leave it empty for Comfy's output folder"), now("export_path")], { cls: "fs-wrap" }),
         prow("File name", text("export_name", "{film}"), { tip: "{film}, {date} and {time} are filled in. Each clip's file adds its number and name." })]),
       part("This Comfy: what is kept where", [
         el("div", { class: "pr" }, el("span", { class: "pl" }), el("div", { class: "pc" }, (() => { const i = server("keep_words", el("input", { type: "checkbox" })); return el("label", { class: "tk", title: "Off: no prompt, storyboard or arm words are saved in runs, and runs already saved show without their words. Films keep their own words." }, i, el("span", { text: "Keep words in runs" })); })())),
         prow("Runs folder", [text("runs_dir", "Paste a full folder path, or leave it empty for Comfy's output folder"), now("runs_path")], { cls: "fs-wrap" }),
-        prow("Cache folder", [text("cache_dir", "Paste a full folder path, or leave it empty for Comfy's user folder"), now("cache_path")], { cls: "fs-wrap", tip: "A new folder starts empty: what is cached now stays where it is, and those pieces render again." }),
-        prow("Rendered pieces", num("cache_gb", "GB"), { tip: `The oldest go first. 0 = off: every piece renders fresh. Starts at ${d.cache_gb}.` }),
+        prow("Cache folder", [text("cache_dir", "Paste a full folder path, or leave it empty for Comfy's user folder"), now("cache_path")], { cls: "fs-wrap", tip: "A new folder starts empty: what is cached now stays where it is until the cache is cleared, and those pieces render again." }),
+        prow("Rendered pieces", num("cache_gb", "GB"), { tip: `The oldest go first. The pieces behind films' takes are on top of this. 0 = off: every piece renders fresh. Starts at ${d.cache_gb}.` }),
         prow("Masks", num("mask_cache_gb", "GB"), { tip: `The oldest go first. 0 = off. Starts at ${d.mask_cache_gb}.` }),
-        prow("Keep places", num("places_keep_days", "days"), { tip: `Unused ones go after that. 0 = only in their run folder. Starts at ${d.places_keep_days}.` }),
-        prow("In the cache now", el("div", { class: "fs-acts" }, held, cclear))]),
+        prow("Keep places", num("places_keep_days", "days"), { tip: `Unused ones go after that. 0 = only in their run folder. Starts at ${d.places_keep_days}.` })]),
+      part("On your disk", disk),
       dlgFoot(null, el("button", { class: "go", text: "Done", onclick: closeDialog })));
   }
 
@@ -7995,10 +7995,11 @@ void main() {
   // The page as an agent works it (agent.js): everything it does goes through what is handed over here. ?agent: a page in a
   // browser nobody sees, which has no film until the agent says which
   const hidden = new URLSearchParams(location.search).has("agent");
+  H3Disk.onLeave(() => { removed = true; });
   agent = window.H3Agent({ hidden, FPS, GRID, BRIDGES, LEVELS, JOBS, HIDE, SONG, uid, sref, jref, shotOf, blockOf, cardOf, cardName, isFlow, isFile, isMod, isWords, isLora, isSubject, isBlank, isKeyId, baseOf, oneLine, oneWord, freeName,
     hasJoin, blockList, onAtRef, heldStill, heardOnly, barred, lorasAt, usesOn, putOn, rebar, rebarHere, joinBars, saysOf, freshUse, setHeard, setUse, placed, musicUse, masked, maskOf, follows, barsBefore, barsAfter, namesAt, typedIn, filmNames, filmOn, filmOff,
     rawOn, spd, fits, derive, holdIs, holdPatch, pinWhere, hasOwn, setKey, newShot, newJoin, joinsAs, clipFrames, lenFor, coverVideo, coverFirst, moveShots, deleteShots, clipOfShots, pasteClip, filmLen: () => (P.shots.length ? filmEnd({ at: screenAt(), len: (r) => (blockLen(r) ? onScreen(blockOf(r)) : 0) }) : 0),
-    refFile, refSet, mkRef, viewURL, upload, probe, getJSON, post, edit, guarded, undoOne, undos: () => undo.length, replanNow, compile, checkFilm, stateOf, takesOf, finOf, clipOf, pickTake, scopeOf, canFinish, unfinished, finishOne, finishAll, render, rollTakes, stopJob, printFilm, timeLeft,
+    refFile, refSet, mkRef, viewURL, upload, probe, getJSON, post, edit, guarded, undoOne, undos: () => undo.length, replanNow, compile, checkFilm, stateOf, takesOf, finOf, clipOf, pickTake, scopeOf, canFinish, unfinished, finishOne, finishAll, render: (ref, cmp, how) => render(ref, cmp, { ...how, agent: true }), rollTakes, stopJob, printFilm, timeLeft,
     making: () => !!makeNow || makeQ.length > 0, makePics, pickDraw, drawsOf, drawURL, setLab, panelInfo, defaults, templates, tplLoad, lutList, readMods, mods: () => modLib, readLib, loadFromLib, saveToLib, listProjects, newProject, openProject, saveNow,
     songUse, songBar, songCardAny, theSong, lyricLines, takeLyrics, analysis, makeFilm, unsaved: () => !auto() && unsaved(), status: () => ({ text: $("#status").textContent, bad: $("#status").classList.contains("bad") }),
     keepFilm: (p) => getJSON(`/api/userdata/${encodeURIComponent(`${PDIR}/${p.id}.json`)}?overwrite=true`, { method: "POST", body: JSON.stringify(p) }), letGoOfFilm: () => { clearTimeout(saveTimer); job = null; P = null; },

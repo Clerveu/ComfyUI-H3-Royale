@@ -433,7 +433,7 @@ function makePanel(node, panel) {
     up.onclick = (e) => { e.preventDefault(); pick.click(); };
     pick.onchange = async () => {
       const file = pick.files?.[0]; pick.value = ""; if (!file) return;
-      const body = new FormData(); body.append("image", file); body.append("type", "input"); body.append("overwrite", "true");
+      const body = new FormData(); body.append("image", file); body.append("type", "input"); body.append("subfolder", "h3_royale"); body.append("overwrite", "true");
       up.textContent = "uploading…";
       try {
         const resp = await api.fetchApi("/upload/image", { method: "POST", body });

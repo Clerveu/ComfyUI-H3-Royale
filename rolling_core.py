@@ -3,8 +3,7 @@ edits apply without a restart.
 
   FPS, align    24 fps; frame counts snap up to 17k+5. video_latent_t: frames -> latent frames.
   VideoFile     a video picked on the Royale box, read a stretch at a time.
-  FrameSink     frames written straight to an mp4 as they settle, so a long video never sits in memory whole
-                (_stream_path picks the file).
+  FrameSink     frames written straight to an mp4 as they settle, so a long video never sits in memory whole.
   _build_control  the drawn structure lock: SAM3 tracks a person, the rest becomes an edge drawing; its mask cache.
   _mark, _T     the phase timings printed as [H3 Rolling][t].
 """
@@ -444,28 +443,6 @@ def ride_sound(waveform, sr):
     return out.unsqueeze(0).to(waveform.dtype)
 
 
-def _stream_path(lab, F, H, W):
-    """Where to stream the output, or None to assemble it in RAM as usual."""
-    import os
-    import time
-    want = lab.get("stream")
-    need = F * H * W * 3 * 4
-    if want is None:
-        try:
-            import psutil
-            avail = psutil.virtual_memory().available
-        except Exception:
-            avail = 16 * 2**30
-        want = need > min(12 * 2**30, 0.35 * avail)
-    if not want:
-        return None
-    import folder_paths
-    d = os.path.join(folder_paths.get_output_directory(), "h3_rolling")
-    os.makedirs(d, exist_ok=True)
-    print(f"[H3 Rolling] output would need {need / 2**30:.1f} GB of RAM as one image batch; streaming it to disk instead")
-    return os.path.join(d, time.strftime("rolling_%Y%m%d_%H%M%S.mp4"))
-
-
 class DiskFrames:
     """uint8 frames kept in a file and read a stretch at a time, so a drawing as long as the film takes disk, not
     memory. One channel is stored when the three are the same (an edge drawing). It answers what is asked of a
@@ -738,13 +715,7 @@ def _mask_cache_put(key, m, budget=None):
     tmp = os.path.join(d, key + ".tmp.npz")
     np.savez_compressed(tmp, m=a)
     os.replace(tmp, os.path.join(d, key + ".npz"))
-    budget = float(royale_config.load()["mask_cache_gb"]) * 2**30 if budget is None else budget
-    files = sorted((os.path.join(d, f) for f in os.listdir(d) if f.endswith(".npz")), key=os.path.getmtime)
-    total = sum(os.path.getsize(f) for f in files)
-    while files and total > budget:
-        f = files.pop(0)
-        total -= os.path.getsize(f)
-        os.remove(f)
+    royale_config.trim(d, royale_config.size("mask_cache_gb") * 2**30 if budget is None else budget)
 
 
 def _last_people(track_data):
@@ -881,7 +852,7 @@ class _LockPreview:
         if exe is None:
             print("[H3 Rolling] no ffmpeg on PATH; skipping the structure-lock preview")
             return
-        d = folder or os.path.join(folder_paths.get_output_directory(), "h3_rolling")
+        d = folder or folder_paths.get_temp_directory()   # Comfy empties it
         os.makedirs(d, exist_ok=True)
         self.path = os.path.join(d, time.strftime("lock_preview_%Y%m%d_%H%M%S.mp4"))
         self.proc = subprocess.Popen([exe, "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{w * 2}x{h}",

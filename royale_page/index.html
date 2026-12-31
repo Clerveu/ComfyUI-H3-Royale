@@ -498,6 +498,7 @@
 <div id="modal"><div class="box"></div></div>
 
 <script src="/h3royale/page/prefs.js"></script>
+<script src="/h3royale/page/disk.js"></script>
 <script src="/h3royale/page/pick.js"></script>
 <script src="/h3royale/page/progress.js"></script>
 <script src="/h3royale/page/core.js"></script>
@@ -2008,23 +2009,21 @@ const KEYS = ["Click: pick a take (A, then B)", "Shift-click: pick B", "Double-c
   "M: the map, in compare", "I: info", "/ : search the runs"];
 async function renderFoot() {
   let s; try { s = await RY.status(); } catch (err) { return; }
-  const gb = s.cache.bytes / 2 ** 30, cap = (+CFG.cache_gb || 0) * 1.5 + (+CFG.mask_cache_gb || 0), used = gb >= 10 ? Math.round(gb) : gb.toFixed(1);
-  const cache = CFG.cache_gb == null ? `${used} GB` : +CFG.cache_gb > 0 ? `${used}/${cap} GB` : "Off";
+  const gb = s.cache.bytes / 2 ** 30, cache = CFG.cache_gb == null || +CFG.cache_gb > 0 ? `${gb >= 10 ? Math.round(gb) : gb.toFixed(1)} GB` : "Off";
   $("#foot").innerHTML = `<button id="setbtn" title="Rating, playback, what is saved and where, the cache">Settings</button><button id="keysbtn" title="${esc(KEYS.join("\n"))}">Keys</button>
     <span class="stat" title="What is saved with each run. Click to change it in Settings.">Logging: <b>${s.keep_words ? "Everything" : "Settings Only"}</b></span>
-    <span class="stat" title="Rendered pieces and masks kept for reuse: used / allowed. Click to change it in Settings.">Cache: <b>${cache}</b></span>`;
+    <span class="stat" title="Rendered pieces and masks kept for reuse. Click to change it in Settings.">Cache: <b>${cache}</b></span>`;
   $("#setbtn").onclick = settingsModal;
   for (const el of $$("#foot .stat")) el.onclick = settingsModal;
   $("#keysbtn").onclick = () => modal(`<h2 class="big">Keys</h2><div class="set" style="grid-template-columns:120px 1fr;gap:6px 18px">${KEYS.map((k) => { const i = k.indexOf(":"); return `<div class="k" style="padding:0">${esc(k.slice(0, i).trim())}</div><div class="dim">${esc(k.slice(i + 1).trim())}</div>`; }).join("")}</div><div class="row"><button onclick="closeModal()">Close</button></div>`);
 }
 
 async function settingsModal() {
-  let got, s; try { [got, s] = await Promise.all([RY.settings(), RY.status()]); } catch (err) { return toast(`Comfy didn't send the settings: ${esc(err.message)}`); }
+  let got; try { got = await RY.settings(); } catch (err) { return toast(`Comfy didn't send the settings: ${esc(err.message)}`); }
   const v = got.settings, d = got.defaults, on = (k) => v[k] && !/^(false|off|no|0)$/i.test(String(v[k]));
   const row = (label, control, hint) => `<div class="k">${label}</div><div>${control}${hint ? `<div class="h">${hint}</div>` : ""}</div>`;
   const tick = (k, label, hint) => row(label, `<input type="checkbox" data-k="${k}" ${on(k) ? "checked" : ""}>`, hint);
   const num = (k, label, unit, hint) => row(label, `<input type="number" min="0" step="any" data-k="${k}" value="${esc(v[k])}"> ${unit}`, `${hint} Starts at ${d[k]}.`);
-  const gb = s.cache.bytes / 2 ** 30, held = gb >= 0.1 ? gb.toFixed(1) + " GB" : Math.round(s.cache.bytes / 2 ** 20) + " MB";
   modal(`<h2 class="big">Settings</h2><div class="set">
     <h4>Rating</h4>
     ${row("Default Thumbs", `<input type="text" data-k="default_thumbs" value="${esc(v.default_thumbs)}" placeholder="separate, by, comma">`, "The thumbs a run starts with. Up to four. Custom Thumbs in the toolbar still changes them for one run.")}
@@ -2036,20 +2035,20 @@ async function settingsModal() {
     ${row("When a Run Finishes", `<select id="setping">${H3P.PINGS.map(([k, t]) => `<option value="${k}" ${H3P.pref.ping === k ? "selected" : ""}>${esc(t)}</option>`).join("")}</select>`, "Mark the tab puts ✓ before the tab's name until you come back to it. Renders from the storyboard page are that page's to tell.")}
     <h4>What Is Saved</h4>
     ${tick("keep_words", "Keep Words", "Off: no prompt, storyboard or arm words are saved anywhere, and runs already saved show without their words.")}
-    ${row("Runs Folder", `<input type="text" data-k="runs_dir" value="${esc(v.runs_dir)}" placeholder="Comfy's output folder">`, `New runs are saved here; now ${esc(got.runs_path || "")}. Runs already in Comfy's output folder stay there and stay in the list. Deleting a run on the page removes its folder.`)}
+    ${row("Runs Folder", `<input type="text" data-k="runs_dir" value="${esc(v.runs_dir)}" placeholder="Comfy's output folder">`, `New runs are saved here; now ${esc(got.runs_path || "")}. Runs already made stay where they are and stay in the list. Deleting a run on the page removes its folder.`)}
     <h4>Cache</h4>
-    ${row("Cache Folder", `<input type="text" data-k="cache_dir" value="${esc(v.cache_dir)}" placeholder="Comfy's user folder">`, `Now ${esc(got.cache_path || "")}. A new folder starts empty: what is cached now stays where it is, and those pieces render again.`)}
-    ${num("cache_gb", "Rendered Pieces", "GB", "The oldest go first. 0 = off: every piece renders fresh.")}
+    ${row("Cache Folder", `<input type="text" data-k="cache_dir" value="${esc(v.cache_dir)}" placeholder="Comfy's user folder">`, `Now ${esc(got.cache_path || "")}. A new folder starts empty: what is cached now stays where it is until the cache is cleared, and those pieces render again.`)}
+    ${num("cache_gb", "Rendered Pieces", "GB", "The oldest go first. The pieces behind storyboard films' takes are on top of this. 0 = off: every piece renders fresh.")}
     ${num("mask_cache_gb", "Masks", "GB", "The oldest go first. 0 = off.")}
     ${num("places_keep_days", "Keep Places", "days", "Unused ones go after that. 0 = only in their run folder.")}
-    ${row("In the Cache Now", `<span id="cheld">${held}</span> <button id="cclear" style="margin-left:8px" title="Empty the cache of rendered pieces, masks and places. Every piece renders again the next time it is needed." ${s.cache.files ? "" : "disabled"}>Clear Cache</button>`, "")}
     </div>
+    <div class="set" id="disk"><h4 style="border-top:1px solid var(--line);padding-top:12px">On Your Disk</h4><div class="dim">Counting…</div></div>
     <div class="row stick"><button id="setsave">Save</button><button id="setcancel">Cancel</button><span id="seterr" style="color:var(--bad)"></span></div>`, "tall");
   $("#setcancel").onclick = closeModal;
-  $("#cclear").onclick = async () => {
-    if (!confirm(`Empty the cache (${pl(s.cache.files, "file")})? Every piece renders again the next time it is needed.`)) return;
-    try { await RY.clearCache(); toast("The cache is empty."); renderFoot(); if ($("#cheld")) { $("#cheld").textContent = "0 MB"; $("#cclear").disabled = true; } } catch (err) { toast(`The cache couldn't be emptied: ${esc(err.message)}`); }
-  };
+  const disk = $("#disk"), head = disk.firstElementChild;
+  H3Disk.fill({ empty: () => disk.replaceChildren(head), row: (label, kids, path) => { const k = document.createElement("div"), d = document.createElement("div"), acts = document.createElement("div"); k.className = "k"; k.textContent = label;
+      acts.style.cssText = "display:flex;gap:8px;align-items:center;flex-wrap:wrap"; acts.append(...kids); d.append(acts); if (path) { const h = document.createElement("div"); h.className = "h"; h.textContent = path; d.append(h); } disk.append(k, d); },
+    ask: async (t) => confirm(t), type: async (t) => prompt(t), say: (t) => { toast(esc(t)); renderFoot(); } });
   $("#setsave").onclick = async () => {
     RY.pref("gridAutoplay", $("#setauto").checked);
     vol = +$("#setvol").value; applyAudio(); H3P.keep("start_muted", $("#setmute").checked); H3P.keep("ping", $("#setping").value);

@@ -19,6 +19,7 @@ import threading
 import uuid
 
 REPO = "openai/whisper-large-v3-turbo"
+OURS = "from_h3_royale.txt"   # beside the model when this downloaded it: only then do the pages offer to delete it
 NAME = "whisper-large-v3-turbo"
 SIZE = 1.62e9
 RATE = 16000
@@ -53,6 +54,12 @@ def _found():
 
 def have():
     return _found() is not None
+
+
+def ours():
+    """The folder of the speech model, if this downloaded it."""
+    p = _found()
+    return p if p and os.path.isfile(os.path.join(p, OURS)) else None
 
 
 def busy():
@@ -108,6 +115,9 @@ def _download(job):
     finally:
         done.set()
     p = _found()
+    if p == to:
+        with open(os.path.join(to, OURS), "w", encoding="utf-8") as f:
+            f.write("Downloaded by H3 Royale, to read the speech in a recording.\n")
     if p is None:
         raise RuntimeError(f"The speech model's download is incomplete. Try again, or put {REPO} from huggingface.co in {to}")
     return p

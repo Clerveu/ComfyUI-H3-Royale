@@ -25,7 +25,7 @@ import numpy as np
 import torch
 
 from . import rolling_refmods, royale_config, royale_loader
-from .rolling_core import FPS, FrameSink, _mark, _stream_path, _T, align, read_volume, video_latent_t
+from .rolling_core import FPS, FrameSink, _mark, _T, align, read_volume, video_latent_t
 from .storyboard import nearest_length, ref_sounds   # ref_sounds: the loader's sounds in its own numbering
 
 PIN = 5       # frames a bridge shares with the shot on each side (one 1-frame latent + one 4-frame latent)
@@ -1031,13 +1031,13 @@ def post_film(sink, audio, sr, pieces, starts, stream_to, tag, reader=None):
     the looks on it, its fades and volume, and the dissolves between shots. Each block is worked out from its own
     frames and sound only, the way the storyboard page's player plays the blocks' kept clips, with the same
     formulas. -> (a sink holding the film, its sound [1, C, S], its length in frames)."""
-    from .rolling_core import FrameSink, _stream_path
+    from .rolling_core import FrameSink
     spans = block_spans(pieces, starts)
     plan, F2 = shown_plan(pieces, starts)
     spf = sr / FPS
     H, W = sink.H, sink.W
     reader = reader or _RawReader(sink)
-    new = FrameSink(F2, (H, W), sink.path if sink.path is not None else _stream_path({}, F2, H, W), proxy=sink.keep_proxy)
+    new = FrameSink(F2, (H, W), sink.path, proxy=sink.keep_proxy)
     C = audio.shape[1]
     snd = torch.zeros((1, C, round(F2 * spf)), dtype=torch.float32)
     env = torch.ones(snd.shape[-1])   # the fades to and from black, for a sound laid under the film afterwards
@@ -1819,7 +1819,7 @@ def check_lock(lk, upscaler, upscale_pass):
 
 def lock_control(lk, control_video, source_video, preview_dir=None):
     """The control video a lock steers by -> (frames [N, H, W, 3], uint8 or float; the tracking's check list; the
-    preview file, written in preview_dir, or output/h3_rolling). The last four drawn are kept, so the arms and takes
+    preview file, written in preview_dir, or Comfy's temp folder). The last four drawn are kept, so the arms and takes
     of a run share them. A drawn one is on disk (rolling_core.DiskFrames) and read a piece's stretch at a time."""
     if lk["from"] == "wire":
         return control_video, "", None
@@ -1842,7 +1842,18 @@ def sweep_drawn():
     """Takes away the drawings and masks on disk that nothing kept here reads: what a Comfy that was stopped left."""
     from . import rolling_core
     had = [x for t in _LOCK_MEMO.get("drawn", {}).values() for x in t] + [getattr(x, "disk", None) for t in _LOCK_MEMO.get("prepared", {}).values() for x in t]
-    rolling_core.DiskFrames.sweep(royale_config.cache_dir("lock"), {getattr(x, "path", None) for x in had})
+    rolling_core.DiskFrames.sweep(royale_config.cache_path("lock"), {getattr(x, "path", None) for x in had})
+
+
+def drop_drawn():
+    """Lets go of every drawing and prepared clip kept between runs, and of its file (Clear on the pages; never while
+    something renders: a take reads from them)."""
+    for k in ("drawn", "prepared"):
+        for t in _LOCK_MEMO.pop(k, {}).values():
+            for x in t:
+                if hasattr(x, "close"):
+                    x.close()
+    sweep_drawn()
 
 
 def lock_patch():
@@ -2182,38 +2193,10 @@ def cache_put(fp, v, a, budget=None):
 
 def _prune(budget):
     """Rendered pieces stay under the budget, and readings (read_put) under half of it again, in a folder of their
-    own: the oldest of each go first. (Sharing the one budget doesn't work: the pieces fill theirs and stay there.)"""
-    d = _cache_dir()
-    try:  # pieces a storyboard project keeps a take of (royale_server, /h3royale/sb/keep): never pruned
-        with open(os.path.join(d, "held.txt"), encoding="utf-8") as f:
-            held = set(f.read().split())
-    except OSError:
-        held = set()
-
-    def listed(folder, skip=()):   # a file that went away meanwhile (the cache cleared from the page during a render): nothing to count
-        out = []
-        try:
-            names = os.listdir(folder)
-        except OSError:
-            return out
-        for f in names:
-            if f.endswith(".pt") and f[:-3] not in skip:
-                try:
-                    st = os.stat(os.path.join(folder, f))
-                    out.append((st.st_mtime, st.st_size, os.path.join(folder, f)))
-                except OSError:
-                    pass
-        return sorted(out)
-
-    for files, room in ((listed(d, held), budget), (listed(_read_dir()), budget / 2)):
-        total = sum(x[1] for x in files)
-        while files and total > room:
-            _, size, f = files.pop(0)
-            total -= size
-            try:
-                os.remove(f)
-            except OSError:
-                pass
+    own: the oldest of each go first. (Sharing the one budget doesn't work: the pieces fill theirs and stay there.)
+    The pieces behind a film's takes stay whatever the budget."""
+    royale_config.trim(_cache_dir(), budget, royale_config.held())
+    royale_config.trim(_read_dir(), budget / 2)
 
 
 # What a piece's words and references were read as (the text encoder's and the VAEs' work, some 10 to 15 s a piece),
@@ -4306,7 +4289,7 @@ def run_timeline(model, clip, vae, audio_vae, timeline, prompt, beat, shot_frame
         _mark(f"{nm} decode")
         if st["sink"] is None:
             hh, ww = imgs.shape[1], imgs.shape[2]
-            st["sink"] = FrameSink(F, (hh, ww), stream_to or _stream_path({}, F, hh, ww), proxy=not stream_to)  # stream_to: the caller has the file
+            st["sink"] = FrameSink(F, (hh, ww), stream_to, proxy=not stream_to)  # stream_to: the caller has the file
             st["sr"] = sr
             st["audio"] = torch.zeros((1, wf.shape[1], round(F / FPS * sr)), dtype=torch.float32)
         seg = imgs[:max(0, min(imgs.shape[0], r["len"], F - s))]

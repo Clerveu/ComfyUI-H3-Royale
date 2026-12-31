@@ -59,7 +59,11 @@
                                       (royale_page/agent.js), in a browser someone sees or a hidden one; {do: help} lists them
   GET  /h3royale/agent                the same as {do: help}
   GET  /h3royale/status               {keep_words, cache: {files, bytes}}
-  POST /h3royale/cache/clear          empties the piece, mask and place caches
+  GET  /h3royale/disk                 [{what, path, files, bytes, n}]: everything the pack keeps on disk (royale_disk.py)
+  POST /h3royale/disk/clear           {what: cache, runs, added or speech; days: runs older than that (0 = every one); look: true =
+                                      only count it; open: the film open on the page, as text} -> {files, bytes, left}
+  POST /h3royale/disk/remove          all of it, but for the printed films -> {left: [paths], pack: the pack's own folder}
+  POST /h3royale/cache/clear          empties the cache
   GET  /h3royale/where                {root, sep}: the folder the runs are saved in, for the pages' Copy path
 """
 import asyncio
@@ -76,7 +80,7 @@ from aiohttp import web
 
 import folder_paths
 
-from . import royale_config, royale_proxy, royale_speech
+from . import royale_config, royale_disk, royale_proxy, royale_speech
 
 PAGE_DIR = os.path.join(os.path.dirname(__file__), "royale_page")
 RUN_ID = re.compile(r"^[0-9]{8}_[0-9]{6}$")
@@ -85,7 +89,6 @@ SB_ID = re.compile(r"^[A-Za-z0-9_-]{1,40}$")
 SB_FILE = re.compile(r"^[A-Za-z0-9_-]{1,80}\.mp4$")
 PAGE_FILE = re.compile(r"^[a-z0-9_.-]+\.(js|css|jpg|mp4|mp3|wav)$")
 BOOT = time.time()
-CACHES = ("pieces", "read", "masks", "places")   # read: what pieces' words and references were read as, under the pieces' limit
 
 _index = {}                 # run id -> {sig, man, row, hay, body, etag}; man None = not a v2 run
 _state = {"rev": 0, "listed": 0.0, "ids": []}
@@ -99,10 +102,8 @@ def _root():
 
 
 def _roots():
-    """Every folder runs are listed from: the one in Settings, and Comfy's output folder, where runs made before
-    the folder was set still are."""
-    a, b = _root(), royale_config.default_runs_dir()
-    return [a] if os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)) else [a, b]
+    """Every folder runs are listed from: the one in Settings, Comfy's output folder, and those it was set to before."""
+    return royale_config.runs_dirs()
 
 
 def _dir(rid):
@@ -479,16 +480,25 @@ def _export(d, files, labels, w, h, lh, pos, canvas, sound, out):
 
 
 def _cache_size():
-    files = size = 0
-    for sub in CACHES:
+    got = royale_disk.cache_files()
+    return {"files": len(got), "bytes": sum(f[1] for f in got)}
+
+
+def _held(d, change=None):
+    """The pieces a film's kept clips are made of, {clip: [names in the cache]}, in its folder (royale_config.held);
+    change(that) is written back."""
+    p = os.path.join(d, "held.json")
+    got = _read_json(p)
+    got = got if isinstance(got, dict) else {}
+    if change is not None:
+        change(got)
         try:
-            for e in os.scandir(os.path.join(royale_config.cache_dir(), sub)):
-                if e.is_file():
-                    files += 1
-                    size += e.stat().st_size
-        except OSError:
-            pass
-    return {"files": files, "bytes": size}
+            with open(p + ".tmp", "w", encoding="utf-8") as f:
+                json.dump(got, f)
+            os.replace(p + ".tmp", p)
+        except OSError as e:
+            print(f"[H3 Royale] couldn't note which pieces a take is made of ({e}): they may be rendered again")
+    return got
 
 
 def register(routes):
@@ -501,6 +511,7 @@ def register(routes):
     routes.get("/h3royale")(static("index.html", "text/html"))
     routes.get("/h3royale/musicvideo")(static("musicvideo.html", "text/html"))
     routes.get("/h3royale/storyboard")(static("storyboard.html", "text/html"))
+    routes.get("/h3royale/removed")(static("removed.html", "text/html"))
 
     def sb_dir(project):
         if not isinstance(project, str) or not SB_ID.match(project):
@@ -688,17 +699,8 @@ def register(routes):
         if not await asyncio.get_running_loop().run_in_executor(None, cut):
             return _fail("couldn't cut that stretch out of the take", 500)
         names = [n for n in b.get("cache") or [] if isinstance(n, str) and re.match(r"^[0-9a-f]{8,128}$", n)]
-        if names:   # these pieces stay in the piece cache whatever its size (rolling_timeline.cache_put)
-            held = os.path.join(royale_config.cache_dir("pieces"), "held.txt")
-            try:
-                with open(held, encoding="utf-8") as f:
-                    have = set(f.read().split())
-            except OSError:
-                have = set()
-            new = [n for n in names if n not in have]
-            if new:
-                with open(held, "a", encoding="utf-8") as f:
-                    f.write("".join(n + "\n" for n in new))
+        if names:   # these pieces stay in the cache, whatever its size, for as long as the clip is kept
+            _held(d, lambda h: h.update({clip: names}))
         return _json({"file": clip})
 
     def in_input(name):
@@ -864,15 +866,31 @@ def register(routes):
             d = sb_dir(b.get("project"))
         except (ValueError, TypeError, AttributeError):
             return _fail("the request isn't in the shape expected")
-        if b.get("all"):
+        if b.get("all"):   # the film is gone: its clips, and its runs but for those another film has a take or a picture of
             shutil.rmtree(d, ignore_errors=True)
-        for name in b.get("files") or []:
-            if isinstance(name, str) and SB_FILE.match(name):
-                for f in (name, name[:-4] + "_rev.mp4", name[:-4] + "_px.mp4", name[:-4] + "_rev_px.mp4"):   # and its copies backwards and for scrubbing
-                    try:
-                        os.remove(os.path.join(d, f))
-                    except OSError:
-                        pass
+            mine = {r for r in b.get("runs") or [] if isinstance(r, str) and RUN_ID.match(r)}
+
+            def its_runs():
+                mine.update(e["man"]["id"] for e in _list() if e["man"].get("film") == b["project"])
+                others = royale_disk.named_runs(royale_disk.film_texts())
+                for rid in mine - others:
+                    if os.path.isdir(_dir(rid)) and (_entry(rid)["man"] or {}).get("status") != "running":
+                        royale_disk.delete_run(_dir(rid))
+                    _forget(rid)
+            try:
+                await asyncio.get_running_loop().run_in_executor(None, its_runs)
+            except OSError as e:
+                print(f"[H3 Royale] the film's runs were left: a film couldn't be read, so they may be another's too ({e})")
+            return _json({"ok": True})
+        names = [n for n in b.get("files") or [] if isinstance(n, str) and SB_FILE.match(n)]
+        if names and os.path.isfile(os.path.join(d, "held.json")):
+            _held(d, lambda h: [h.pop(n, None) for n in names])
+        for name in names:
+            for f in (name, name[:-4] + "_rev.mp4", name[:-4] + "_px.mp4", name[:-4] + "_rev_px.mp4"):   # and its copies backwards and for scrubbing
+                try:
+                    os.remove(os.path.join(d, f))
+                except OSError:
+                    pass
         return _json({"ok": True})
 
     @routes.post("/h3royale/sb/copy")
@@ -895,6 +913,8 @@ def register(routes):
                         os.link(os.path.join(a, n), os.path.join(z, n))
                     except OSError:
                         shutil.copyfile(os.path.join(a, n), os.path.join(z, n))
+            if os.path.isfile(os.path.join(a, "held.json")):
+                shutil.copyfile(os.path.join(a, "held.json"), os.path.join(z, "held.json"))
         await asyncio.get_running_loop().run_in_executor(None, go)
         return _json({"ok": True})
 
@@ -1183,8 +1203,8 @@ def register(routes):
 
     @routes.get("/h3royale/settings")
     async def settings_get(request):
-        return _json({"settings": royale_config.load(), "defaults": royale_config.DEFAULTS, "cache_path": royale_config.cache_dir(),
-                      "runs_path": _root(), "export_path": royale_config.export_dir()})
+        return _json({"settings": royale_config.load(), "defaults": royale_config.DEFAULTS, "cache_path": royale_config.cache_path(),
+                      "runs_path": _root(), "export_path": royale_config.export_dir(), "note": royale_disk.note()})
 
     @routes.post("/h3royale/settings")
     async def settings_set(request):
@@ -1196,22 +1216,55 @@ def register(routes):
 
     @routes.post("/h3royale/cache/clear")
     async def cache_clear(request):
-        def clear():
-            gone = 0
-            for sub in CACHES:
-                try:
-                    for e in os.scandir(os.path.join(royale_config.cache_dir(), sub)):
-                        if e.is_file():
-                            try:
-                                os.remove(e.path)
-                                gone += 1
-                            except OSError:
-                                pass
-                except OSError:
-                    pass
-            return gone
-        gone = await asyncio.get_running_loop().run_in_executor(None, clear)
+        gone = (await asyncio.get_running_loop().run_in_executor(None, royale_disk.clear_cache))[0]
         return _json({"ok": True, "removed": gone, "cache": _cache_size()})
+
+    @routes.get("/h3royale/disk")
+    async def disk(request):
+        return _json(await asyncio.get_running_loop().run_in_executor(None, royale_disk.sizes))
+
+    @routes.post("/h3royale/disk/clear")
+    async def disk_clear(request):
+        try:
+            b = await request.json()
+            what, look, days = b["what"], bool(b.get("look")), float(b.get("days") or 0)
+        except (ValueError, KeyError, TypeError):
+            return _fail("the request isn't in the shape expected")
+
+        def go():
+            if what == "runs":
+                them = [r for r in royale_disk.older(days) if (_entry(r[0][:15])["man"] or {}).get("status") != "running"]
+                fs = royale_disk._files(*(p for _, p in them))
+                n, left = len(them), []
+                if not look:
+                    left = [p for _, p in them if not royale_disk.delete_run(p)]
+                    _forget()
+                return n - len(left), sum(f[1] for f in fs if not f[0].startswith(tuple(p + os.sep for p in left))), left
+            if what == "cache" and not look:
+                return royale_disk.clear_cache()
+            if what == "speech" and not look:
+                return royale_disk.remove_speech()
+            fs = (royale_disk.unused(str(b.get("open") or "")) if what == "added" else royale_disk.cache_files() if what == "cache"
+                  else royale_disk._files(royale_speech.ours() or ""))
+            if look:
+                return len(fs), sum(f[1] for f in fs), []
+            return royale_disk._remove([f[0] for f in fs])
+        if what not in ("cache", "runs", "added", "speech"):
+            return _fail(f"there is no {what} to clear")
+        try:
+            n, size, left = await asyncio.get_running_loop().run_in_executor(None, go)
+        except OSError as e:
+            return _fail(f"a film or workflow couldn't be read, so what it uses isn't known: {e.filename or e}", 500)
+        return _json({"files": n, "bytes": size, "left": len(left)})
+
+    @routes.post("/h3royale/disk/remove")
+    async def disk_remove(request):
+        if royale_disk.busy() or royale_speech.busy():
+            return _fail("Something is rendering. Wait for it to finish, or stop it.", 409)
+        left = await asyncio.get_running_loop().run_in_executor(None, royale_disk.remove_all)
+        _index.clear()
+        _forget()
+        return _json({"left": left, "pack": os.path.dirname(os.path.abspath(__file__))})
 
     @routes.get("/h3royale/run/{run}/{file}")
     async def run_file(request):
@@ -1401,7 +1454,7 @@ def register(routes):
                     return _fail("A file of this run is open somewhere (a player, or Comfy still writing it). Close it and delete again.", 503)
                 await asyncio.sleep(0.3)
         _forget(rid)
-        await asyncio.get_running_loop().run_in_executor(None, lambda: shutil.rmtree(gone, ignore_errors=True))
+        await asyncio.get_running_loop().run_in_executor(None, royale_disk.delete_run, gone)
         return _json({"ok": True})
 
     @routes.post("/h3royale/run/{run}/queue")
@@ -1453,6 +1506,8 @@ def register(routes):
                 return fail(f"don't know how to start '{what}'")
         except (ValueError, KeyError, TypeError, AttributeError, OverflowError) as e:
             return fail(str(e) if isinstance(e, ValueError) else f"this run's saved job or royale.json isn't in the shape expected ({type(e).__name__}: {e})")
+        if man.get("film"):
+            extra["h3royale_film"] = man["film"]
         url = f"http://127.0.0.1:{request.url.port or 8188}/prompt"
         try:
             async with aiohttp.ClientSession() as s:

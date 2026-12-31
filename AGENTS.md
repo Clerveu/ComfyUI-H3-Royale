@@ -204,6 +204,7 @@ GET  /h3royale/status                     {"keep_words", "cache": {"files", "byt
 GET  /h3royale/loader                     {"ok", "why", "version", "checked", "told"}: can the media loader hand over more
                                           than 9 pictures, 3 videos and 3 sounds
 POST /h3royale/cache/clear                empties the caches
+GET  /h3royale/disk                       everything the pack keeps on disk: [{what, path, files, bytes, n}]
 GET  /h3royale/where                      {"root", "sep"}: the folder the runs are in, on the Comfy machine
 GET  /h3royale/settings                   {"settings", "defaults", "cache_path", "runs_path"}: the config file (below)
 POST /h3royale/settings                   {<config key>: value, …}: only known keys are written; a bad value is

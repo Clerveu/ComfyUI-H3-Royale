@@ -1,10 +1,11 @@
-"""The one config file: h3_royale.json in Comfy's user folder, made with its defaults the first time.
+"""The one config file: h3_royale.json in Comfy's user folder, made when a setting is first changed.
 
     keep_words        true     false = no prompt, storyboard, arm words, place words or plan text is written
                                anywhere (run folders, saved jobs, the console); every setting still is
     cache_dir         ""       where rendered pieces, masks and places are kept; empty = <user folder>/h3_royale_cache
     cache_gb          8        rendered pieces; the oldest go first. 0 = off: nothing is kept, every piece renders fresh.
-                               Half as much again holds what pieces' words and references were read as
+                               Half as much again holds what pieces' words and references were read as. The pieces behind
+                               a storyboard film's takes are on top of it, until the take or the film is deleted (held)
     mask_cache_gb     4        0 = off
     places_keep_days  30       0 = off: a place is kept only in its run folder
     runs_dir          ""       where new runs are saved; empty = <Comfy's output folder>/h3_royale. Runs already in
@@ -14,7 +15,9 @@
     told_cache        false    the first Run in Comfy has shown what is kept where, and it was acknowledged
     export_dir        ""       where the storyboard page's Download saves; empty = <Comfy's output folder>/h3_storyboard
     export_name       "{film}" the name of what Export saves or downloads: {film}, {date} and {time} are filled in
+    cache_dirs_was, runs_dirs_was   folders these were set to before, so what is in them can still be listed and deleted
 """
+import glob
 import json
 import os
 import re
@@ -22,7 +25,7 @@ import time
 
 DEFAULTS = {"keep_words": True, "cache_dir": "", "cache_gb": 8, "mask_cache_gb": 4, "places_keep_days": 30,
             "told_cache": False, "runs_dir": "", "default_thumbs": "", "blind_new": False,
-            "blind_new_at": 0, "export_dir": "", "export_name": "{film}"}
+            "blind_new_at": 0, "export_dir": "", "export_name": "{film}", "cache_dirs_was": [], "runs_dirs_was": []}
 _state = {"at": 0.0, "cfg": None}
 
 
@@ -45,11 +48,7 @@ def load():
             got = json.load(f)
         cfg.update({k: v for k, v in got.items() if k in DEFAULTS})
     except FileNotFoundError:
-        try:
-            with open(p, "w", encoding="utf-8") as f:
-                json.dump(DEFAULTS, f, indent=1)
-        except OSError:
-            pass
+        pass
     except (OSError, ValueError) as e:
         print(f"[H3 Royale] {p} can't be read ({e}); using the defaults")
     _state.update(at=time.time(), cfg=cfg)
@@ -64,7 +63,7 @@ def save(values):
     """Write the settings the results page sends; only known keys, each checked. -> the settings as now saved."""
     cur = dict(load())
     for k, v in (values or {}).items():
-        if k not in DEFAULTS or k == "blind_new_at":
+        if k not in DEFAULTS or k in ("blind_new_at", "cache_dirs_was", "runs_dirs_was"):
             continue
         if k in ("keep_words", "told_cache"):
             v = bool(v)
@@ -103,11 +102,25 @@ def save(values):
             if v < 0:
                 raise ValueError("A cache size can't be below 0 GB (0 = off).")
             v = int(v) if v == int(v) else v
+        if k in ("cache_dir", "runs_dir"):
+            was, own = str(cur.get(k) or "").strip(), cache_dirs if k == "cache_dir" else runs_dirs
+            cur[k + "s_was"] = [x for x in dict.fromkeys([*own()[1:], was]) if x and not _same(x, v)]
         cur[k] = v
     with open(path(), "w", encoding="utf-8") as f:
         json.dump(cur, f, indent=1)
     _state.update(at=0.0, cfg=None)
+    if {"cache_gb", "mask_cache_gb", "places_keep_days"} & set(values or {}):
+        fit()
     return load()
+
+
+def forget():
+    """The file taken away, and every setting back to its default."""
+    try:
+        os.remove(path())
+    except FileNotFoundError:
+        pass
+    _state.update(at=0.0, cfg=None)
 
 
 def keep_words():
@@ -146,11 +159,96 @@ def export_dir():
     return str(load().get("export_dir") or "").strip() or os.path.join(folder_paths.get_output_directory(), "h3_storyboard")
 
 
-def cache_dir(sub=""):
+def _same(a, b):
+    return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b)) if a and b else a == b
+
+
+def _each(first, *more):
+    out = []
+    for x in (first, *more):
+        if x and not any(_same(x, y) for y in out):
+            out.append(x)
+    return out
+
+
+def _was(k):
+    v = load().get(k)
+    return [str(x) for x in v if x] if isinstance(v, list) else []
+
+
+def runs_dirs():
+    """Every folder runs are in: where new ones go, Comfy's output folder, and those it was set to before."""
+    return _each(runs_dir(), default_runs_dir(), *_was("runs_dirs_was"))
+
+
+def cache_dirs():
+    """The cache's folder, then the ones it had before."""
+    return _each(cache_path(), os.path.join(_user_dir(), "h3_royale_cache"), *_was("cache_dirs_was"))
+
+
+def cache_path(sub=""):
     root = str(load()["cache_dir"] or "").strip() or os.path.join(_user_dir(), "h3_royale_cache")
-    d = os.path.join(root, sub) if sub else root
+    return os.path.join(root, sub) if sub else root
+
+
+def cache_dir(sub=""):
+    """cache_path, made if it isn't there: for writing to."""
+    d = cache_path(sub)
     os.makedirs(d, exist_ok=True)
     return d
+
+
+def takes_dir():
+    """The clips kept for the storyboard page's films, a folder for each film."""
+    return os.path.join(_user_dir(), "h3_royale_storyboard")
+
+
+def held():
+    """The pieces behind the takes films keep, by their names in the cache: each film's folder says which its clips are
+    made of (held.json, royale_server's sb_keep), so they are let go with the take or the film."""
+    out = set()
+    for p in glob.glob(os.path.join(glob.escape(takes_dir()), "*", "held.json")):
+        try:
+            with open(p, encoding="utf-8") as f:
+                out.update(n for names in json.load(f).values() for n in names)
+        except (OSError, ValueError, AttributeError, TypeError):
+            pass
+    return out
+
+
+def trim(folder, room, keep=()):
+    """The files of a cache's folder brought under `room` bytes, the longest unused going first. keep: names (without
+    their ending) that stay and aren't counted."""
+    files = []
+    try:
+        for e in os.scandir(folder):
+            try:
+                if e.is_file() and ".tmp" not in e.name and e.name.split(".")[0] not in keep:
+                    st = e.stat()
+                    files.append((st.st_mtime, st.st_size, e.path))
+            except OSError:   # gone meanwhile (the cache cleared from a page during a render)
+                pass
+    except OSError:
+        return
+    total = sum(x[1] for x in files)
+    for _, size_, p in sorted(files):
+        if total <= room:
+            break
+        total -= size_
+        try:
+            os.remove(p)
+        except OSError:
+            pass
+
+
+def fit():
+    """Every cache brought to what Settings says now: one that was turned off is emptied, not just left."""
+    gb = size("cache_gb") * 2**30
+    for d in cache_dirs():
+        trim(os.path.join(d, "pieces"), gb, held() if gb else ())
+        trim(os.path.join(d, "read"), gb / 2)
+        trim(os.path.join(d, "masks"), size("mask_cache_gb") * 2**30)
+        trim_days(os.path.join(d, "places"), size("places_keep_days"))
 
 
 def trim_days(folder, days):
