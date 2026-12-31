@@ -151,7 +151,7 @@ All of it is changed under **settings** at the bottom of the results page: each 
 - [Long scenes and storyboards](docs/long-scenes.md)
 - [Cheat sheet](ROYALE_CHEATSHEET.md): every line an arm can take, with an example for each
 - [Storyboard cheat sheet](STORYBOARD_GUIDE.md) and [a full storyboard, explained](STORYBOARD_EXAMPLE.md)
-- For agents: [installing and a first test](AGENTSinstall.md), and [driving the pack through ComfyUI's API](AGENTS.md)
+- For agents: [installing and a first test](AGENTSinstall.md), [making films on the storyboard page](AGENTSstoryboard.md) (beta), and [driving the pack through ComfyUI's API](AGENTS.md)
 
 ## Credits and related work
 
@@ -173,7 +173,8 @@ for you and stands on its own.
 |---|---|
 | install this, set it up, or check that it works | [`AGENTSinstall.md`](AGENTSinstall.md) |
 | run a comparison, queue a run, read or rate results, or use the results page | [`AGENTS.md`](AGENTS.md), Part 1 |
-| make a long video or a storyboard | [`AGENTS.md`](AGENTS.md), Part 2 (it builds on Part 1's queueing) |
+| make a film or a long video | [`AGENTSstoryboard.md`](AGENTSstoryboard.md) (beta): the storyboard page, worked by commands |
+| make a long video with the Royale box, from a storyboard written as text | [`AGENTS.md`](AGENTS.md), Part 2 (it builds on Part 1's queueing) |
 | write a storyboard's lines | [`STORYBOARD_GUIDE.md`](STORYBOARD_GUIDE.md) and [`STORYBOARD_EXAMPLE.md`](STORYBOARD_EXAMPLE.md) |
 | write arm lines | [`ROYALE_CHEATSHEET.md`](ROYALE_CHEATSHEET.md) |
 

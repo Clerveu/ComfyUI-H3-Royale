@@ -101,11 +101,11 @@ window.H3Agent = (A) => {
   const BRIDGE = [
     ["type", '"bridge" or "cut"', "bridge: a clip of its own that starts on the last frame of the shot before and ends on the first frame of the shot after. cut: no clip, the next shot starts.", (b) => (b.kind === "cut" ? "cut" : null),
       (b, ref, v) => { const k = one(v, { bridge: "flow", cut: "cut" }, "type"), n = A.P.shots[A.P.shots.findIndex((s) => s.join === b) + 1]; if (k === "cut" && n && b.kind !== "cut") n.dis = null; b.kind = k; A.derive(); }],
-    ["joins_as", '"smooth", "quick" or "carry"', "How much of each shot it overlaps. smooth: 22 frames. quick: 5 frames. carry: 22 frames, and the shot before renders 17 more, never seen, for it to go on from.", (b) => { const h = [0, 5, 22].find((x) => A.holdIs(b, x)); return h ? word(h, HOLDS) : h === 0 ? null : "its own amounts"; },
+    ["joins_as", '"smooth", "quick" or "carry"', "How many frames of each shot it is given. quick: 5, where everything is but too few to see how fast it moves. smooth: 22, enough to carry the movement on; 5 of a shot too short for that. carry: 22 and a tail handle, for movement that has to keep its pace.", (b) => { const h = [0, 5, 22].find((x) => A.holdIs(b, x)); return h ? word(h, HOLDS) : h === 0 ? null : "its own amounts"; },
       (b, ref, v) => { Object.assign(b, A.holdPatch(one(v, HOLDS, "joins_as"))); A.derive(); }],
     ["overlaps", '"both", "before" or "after"', "Which of its shots it is joined to. On the other side it is a cut.", (b) => (b.ends === "both" ? null : word(b.ends, ENDS)), (b, ref, v) => { b.ends = one(v, ENDS, "overlaps"); A.derive(); }],
     ["overlap_frames", "[of the shot before, of the shot after]: 5, 22, 39 ...", "Its own amounts, in place of joins_as.", (b) => (b.auto || [0, 5, 22].some((x) => A.holdIs(b, x)) ? null : [b.hin, b.hout]), (b, ref, v) => { const [x, y] = pair(v, "overlap_frames") || [5, 5]; Object.assign(b, { hin: x, hout: y, auto: null }); A.derive(); }],
-    ["tail_handle", "frames: 0, 17, 34 ...", "How many frames the shot before renders past its end for it, never seen.", (b) => ([0, 5, 22].some((x) => A.holdIs(b, x)) ? null : b.drop), (b, ref, v) => { b.drop = Math.round(num(v, "tail_handle")); b.auto = null; A.derive(); }],
+    ["tail_handle", "frames: 0, 17, 34 ...", "The last frames of a clip tend to be stiff: the shot before renders this many past its end, never seen, and the bridge draws them again itself.", (b) => ([0, 5, 22].some((x) => A.holdIs(b, x)) ? null : b.drop), (b, ref, v) => { b.drop = Math.round(num(v, "tail_handle")); b.auto = null; A.derive(); }],
     ...BOTH,
   ];
   const FILM = [

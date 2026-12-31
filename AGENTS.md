@@ -11,6 +11,7 @@ What a person types is in the sheets, one item per row, and is not repeated here
 setting an arm line can change) and `STORYBOARD_GUIDE.md` (the storyboard). The pages under `docs/` explain the same
 things for people.
 
+Making a film on the storyboard page, with cards and a timeline the person can open, is in `AGENTSstoryboard.md` (beta).
 Installing the pack and proving it works is in `AGENTSinstall.md`; this file assumes that is done.
 
 `<comfy>` below is the address of the Comfy you are driving, for example `http://127.0.0.1:8188`.
@@ -367,3 +368,6 @@ that exact seed.
   storyboard text for the Royale node. `spec/STORYBOARD_PAGE.md` is its working document: what was decided, an
   inventory of every mechanic in the engine (sections 6 to 8), and how the first build works (section 16).
   Development notes, not a guide to using the pack.
+- What an agent can do on that page is `royale_page/agent.js`, a row for each command and setting; its help is made from
+  the rows. A new control on the page gets its row there. Nothing about how to prompt is added to it or to
+  `AGENTSstoryboard.md`: that is MiniMax's guide, which it links.

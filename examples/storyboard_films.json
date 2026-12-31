@@ -1,0 +1,186 @@
+[
+ {
+  "name": "Your first shot",
+  "seconds": 5.17,
+  "cards": [
+    {"card": "zara", "kind": "character", "is": "a clown woman with red pigtails and a rainbow striped top", "pictures": ["zaraflat.jpg"], "referred_to_as": "she"},
+    {"card": "circus", "kind": "place", "is": "a circus tent with a popcorn cart and a teal ring", "pictures": ["circus.jpg"]}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "Zara walks in and says \"First tip - make sure you give characters enough to say or do, or they'll babble.\"", "seconds": 5.17, "cards": ["zara", "circus"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "Fixing a shot",
+  "seconds": 5.17,
+  "cards": [
+    {"card": "zara", "kind": "character", "is": "a clown woman in a white short-sleeved shirt, a black tie, grey pants, glasses, and a headset", "pictures": ["zaracontrol.jpg"], "referred_to_as": "she"},
+    {"card": "control", "kind": "place", "is": "a mission control room with a big red button on a console", "pictures": ["control.jpg"], "used_as": "frame"}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "Zara hits the button with her hand and all hell breaks loose.", "seconds": 5.17, "cards": ["zara", "control"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "One long take",
+  "seconds": 15.79,
+  "cards": [
+    {"card": "zara", "kind": "character", "is": "a clown woman wearing a tunic and chainmail", "pictures": ["zarasquire.jpg"], "referred_to_as": "she"},
+    {"card": "beach", "kind": "place", "is": "a stony beach with two stools and a short table with a scythe stuck in the ground", "pictures": ["beach.jpg"], "used_as": "frame"}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "Zara walks on beach and stops right of center. Zara says \"Bridges automatically start on the last frame from their lead in shot.\"", "seconds": 5.17, "cards": ["zara", "beach"]},
+    {"bridge": 1, "prompt": "Zara stands in front of a table on beach and says \"Their last frame is forced to the start of your next shot, blending between them.\"", "seconds": 5.46, "cards": ["zara", "beach"]},
+    {"shot": 2, "prompt": "Zara already stands in front of a table on beach and says \"As long as H-3 can draw from shot 1 to 2, it should be smooth.\"", "seconds": 5.17, "cards": ["zara", "beach"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "Continuous motion",
+  "every_shot": "Zara sits on a wooden stool in barn and smiles while churning butter in a tall wooden butter churn that sits on the floor between her knees.",
+  "keystone": true,
+  "seconds": 26.42,
+  "cards": [
+    {"card": "sounds", "kind": "soundscape", "is": "Her physical movement, her breathing, empty room reverb."},
+    {"card": "zara", "kind": "character", "is": "a clown woman wearing a dirndl", "pictures": ["zara.jpg"], "referred_to_as": "she"},
+    {"card": "barn", "kind": "place", "is": "an old barn", "pictures": ["barn.jpg"], "used_as": "frame"},
+    {"card": "churn", "kind": "thing", "pictures": ["churn.jpg"]}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Alright then class, gather round.\" She pumps the handle up and down.", "seconds": 5.17, "cards": ["sounds", "zara", "barn", "churn"]},
+    {"bridge": 1, "prompt": "Zara pumps the churn's wooden handle up and down with both hands at a fast pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"I think it should be pretty obvious how this works\" She pumps the handle up and down.", "seconds": 5.46, "cards": ["sounds", "zara", "barn", "churn"]},
+    {"shot": 2, "prompt": "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Just paste the same prompt in every shot and add little variations.\" She pumps the handle up and down.", "seconds": 5.17, "cards": ["sounds", "zara", "barn", "churn"]},
+    {"bridge": 2, "prompt": "Zara pumps the churn's wooden handle up and down with both hands at a slow pace, looking down at the churn. She pumps the handle up and down, stroke after stroke. Then she looks up at the camera and says \"Claude asked me what this would be most useful for while making this tutorial.\" She pumps the handle up and down.", "seconds": 5.46, "cards": ["sounds", "zara", "barn", "churn"]},
+    {"shot": 3, "prompt": "Zara pumps the churn's wooden handle up and down with both hands at a steady pace, looking down at the churn. She stops churning, then she looks up at the camera with a blank look on her face and says \"I did not extrapolate.\" She starts to pump the handle up and down.", "seconds": 5.17, "cards": ["sounds", "zara", "barn", "churn"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "Location change",
+  "seconds": 20.75,
+  "cards": [
+    {"card": "zara", "kind": "character", "is": "a clown woman in a sweater, glasses, and brown skirt", "pictures": ["zaraoffice.jpg"], "keep": "her appearance and clothing", "referred_to_as": "she"},
+    {"card": "magicforest", "kind": "place", "is": "a magical forest at night with a door standing in the middle of it", "pictures": ["magicforest.jpg"]},
+    {"card": "office", "kind": "place", "is": "an office with cubicle and door", "pictures": ["office.jpg"]}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "Zara sits on a chair in office. She stands up, faces the camera and says \"So the neat thing about bridges is they let you be real real lazy.\". ", "seconds": 5.17, "cards": ["zara", "office"]},
+    {"bridge": 1, "prompt": "Zara turns towards the door in office and says \"All you need to do is prompt something that'll get you from one shot to the next, and you're golden.\" as she opens the door. The camera follows behind her as she takes a step through the door into a magical forest at night, nothing but trees, fireflies, and mist visible.  Zara says \"Helps to give tricky transitions a little direction.\"  She turns around to face the door she just stepped through, the camera rotating behind her, causing the door to show onscreen, open into the magicforest, the office still visible inside. She steps towards the door, grabs the door handle with her hand and pushes the door closed, looks back at the camera and says \"See? Easy.\" ", "seconds": 10.42, "cards": ["zara", "magicforest", "office"]},
+    {"shot": 2, "prompt": "zara stands in front of a closed door in magicforest while looking at the camera and smiling. She says \"Now we can stay here as long as we like with more bridges or shots!\" The camera moves with her as she begins to explore the magicforest. ", "seconds": 5.17, "cards": ["zara", "magicforest"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "Wardrobe change",
+  "seconds": 21.46,
+  "cards": [
+    {"card": "castle", "kind": "place", "is": "a medieval castle with large window and weapon racks", "pictures": ["castle.jpg"], "used_as": "frame"},
+    {"card": "zara", "kind": "character", "is": "a clown woman in armor with a long red cloak", "pictures": ["zaraknight.jpg"], "keep": "her appearance and clothing", "referred_to_as": "she", "voice_description": "an old english accent spoken in a hoarse, tired tone"},
+    {"card": "zara.burnt", "kind": "character", "is": "a clown woman with scorched and burnt armor and cloak", "pictures": ["zaraburnt.jpg"]}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "zara stands in castle and says \"Bridges let you transition smoothly between versions of cards.\" ", "seconds": 5.88, "cards": ["castle", "zara"]},
+    {"bridge": 1, "prompt": "zara says \"Just prompt the change in the bridge and use the new reference in the next shot\". A dragon enters frame right, only it's massive head in frame. It breathes a torrential jet of fire all over Zara. Zara screams as she is engulfed in flames. The dragon stops breathing fire and leaves the shot, leaving zara standing alone, her armor and cloak now scorched and burnt, tendrils of smoke rising off of her. She stares at the camera with an annoyed look on her face.", "seconds": 10.42, "cards": ["castle", "zara", "zara.burnt"]},
+    {"shot": 2, "prompt": "zara stands in castle with tendrils of smoke rising off of her and says. \"Jesus Christ, are you serious?\" before storming off the left side of the screen. ", "seconds": 5.17, "cards": ["castle", "zara.burnt"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "Character swap",
+  "seconds": 12.96,
+  "cards": [
+    {"card": "zara", "kind": "character", "is": "a clown woman with a blue shirt, grey pants, and bandanas around her neck and waist", "pictures": ["zaratap.jpg"], "keep": "her appearance and clothing", "referred_to_as": "she"},
+    {"card": "tapdancing", "kind": "video", "file": "tapdancing.mp4"}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "zara performs a short tap dancing routine.", "seconds": 12.96, "cards": ["zara"]}
+  ],
+  "bars": [
+    {"card": "tapdancing", "from": "shot 1", "to": "shot 1", "used_as": "put someone in it", "who_goes_in": ["zara"], "who_they_replace": "the man dancing"}
+  ],
+  "settings": {"aspect_ratio": "4:3 (Standard)"}
+ },
+ {
+  "name": "Dialogue and voiceovers",
+  "seconds": 18.33,
+  "cards": [
+    {"card": "zara", "kind": "character", "is": "a clown woman in a purple dress and hat", "pictures": ["zaratrain.jpg"], "referred_to_as": "she"},
+    {"card": "zarathoughts", "kind": "character", "referred_to_as": "she", "narrator": true},
+    {"card": "nun", "kind": "character", "is": "an old nun", "pictures": ["nun.jpg"], "referred_to_as": "she", "voice": "nunvoice.mp3", "voice_description": "a very old, kind grandmother's creaking but warm voice"},
+    {"card": "cabin", "kind": "place", "is": "a cozy cabin in a train", "pictures": ["cabin.jpg"]},
+    {"card": "train", "kind": "soundscape", "is": "The train wheels produce a steady metallic rhythm as the wooden walls creak softly. Wind blows outside and continues throughout the video."}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "An exterior shot of a vintage passenger steam train rolling along train tracks through the countryside at night.", "seconds": 3.04, "cards": ["cabin", "train"]},
+    {"cut": 1},
+    {"shot": 2, "prompt": "Zara sits on the left in cabin at night, across from nun. The dark landscape behind them passes to the left. Zara smiles and says \"Where are you heading? I only ask because...\" and cuts herself off abruptly. Zarathoughts says \"Wow, I'm sure glad I didn't say that out loud.\" Zara's lips remain completely closed. The nun, still smiling at her, says \"Oh, just home to see my nieces and nephews.\"", "seconds": 10.13, "cards": ["zara", "zarathoughts (heard, not seen)", "nun", "cabin", "train"]},
+    {"cut": 2},
+    {"shot": 3, "prompt": "A closeup of nun riding on the right seat of cabin at night. The dark landscape behind her passes to the left.  Nun says \"Holy hell this chick won't stop talking, Lord, please take this clown right now.\"", "seconds": 5.17, "cards": ["nun", "cabin", "train"]}
+  ],
+  "bars": []
+ },
+ {
+  "name": "Your own audio",
+  "keystone": true,
+  "seconds": 36.75,
+  "cards": [
+    {"card": "dialogue", "kind": "sound", "file": "dialogue.mp3"},
+    {"card": "ambience", "kind": "sound", "file": "ambience.wav"},
+    {"card": "strings", "kind": "sound", "file": "strings.wav"},
+    {"card": "footsteps", "kind": "sound", "file": "footsteps.wav"},
+    {"card": "moan", "kind": "sound", "file": "moan.wav", "part": [0, 1.69]},
+    {"card": "clap", "kind": "sound", "file": "clap.mp3"},
+    {"card": "johnny", "kind": "character", "is": "a clean shaven man with short hair, glasses, a suit, and black leather driving gloves", "pictures": ["johnny.jpg"], "referred_to_as": "he"},
+    {"card": "zombie", "kind": "character", "is": "a male zombie in a suit", "pictures": ["zombie.jpg"], "referred_to_as": "he"},
+    {"card": "zara", "kind": "character", "is": "a clown woman in a tan double breasted raincoat", "pictures": ["zaranight.jpg"], "referred_to_as": "she"},
+    {"card": "graveyard", "kind": "place", "is": "a gravel road in a graveyard", "pictures": ["graveyard.jpg"]}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "medium shot of Johnny on the left and zara on the right walking along the path amongst tombstones in graveyard. Johnny says \"Well, you used to really be scared here.\" Zara says \"Johnny.\" with an annoyed look on her face.", "seconds": 5.17, "cards": ["johnny", "zara", "graveyard"]},
+    {"cut": 1},
+    {"shot": 2, "prompt": "Closeup shot of Johnny walking slowly along the path amongst tombstones in graveyard speaking with someone offscreen. Johnny looks to the right and says \"You're still afraid.\". Cut to Zara, walking slowly along the path. She looks to her left and says \"Stop it now. I mean. it.\"", "seconds": 5.17, "keystone": "off", "cards": ["johnny", "zara", "graveyard"]},
+    {"cut": 2},
+    {"shot": 3, "prompt": "medium shot of Johnny on the left and zara on the right walking along the path amongst tombstones in graveyard. Johnny leans in and with a gaunt look on his face says \"They're coming to get you, Barbara.\". Zara pulls back a bit, annoyed. She says \"Stop it. You're ignorant.\" Johnny keeps pace with her and leans in saying \"They're coming for you, Barbara.\".  Zara turns off the path and begins walking  on the grass up through the tombstones in graveyard with Johnny following after her. The camera follows close behind them. ", "seconds": 11.54, "cards": ["johnny", "zara", "graveyard"]},
+    {"bridge": 3, "prompt": "The camera follows zara and johnny as they walk through the tombstones in graveyard walking up the hill through the graves, zombie appears from offscreen, ambling towards them slowly. Zara looks back over her shoulder and says \"Stop it. You're acting like a child.\" Johnny says \"Look, they're coming for you.\" Johnny points at zombie and says \"Look, there comes one of them now.\".", "seconds": 7.58, "cards": ["johnny", "zombie", "zara", "graveyard"]},
+    {"shot": 4, "prompt": "The camera follows behind zara on the left and johnny trailing behind her on the right as they walk on the grass through the tombstones in graveyard walking up the hill through the graves, zombie ambling towards them slowly.  Zombie nears Zara, stepping through some leaves. Zombie makes a gutteral screech as it lunges at zara. Zombie clamps its mouth around zara's neck as Johnny stands by chuckling silently to himself and clapping politely. ", "seconds": 7.29, "keystone": "off", "cards": ["johnny", "zombie", "zara", "graveyard"]}
+  ],
+  "bars": [
+    {"card": "dialogue", "from": "shot 1", "to": "shot 4", "used_as": "direct copy", "starts": 0},
+    {"card": "ambience", "from": "shot 1", "to": "shot 4", "used_as": "ambience", "starts": 0, "level": -12},
+    {"card": "strings", "from": "bridge 3", "to": "shot 4", "used_as": "overlay", "starts": 4.21, "level": 0},
+    {"card": "footsteps", "from": "bridge 3", "to": "shot 4", "used_as": "direct copy", "starts": 6.88, "level": 10},
+    {"card": "moan", "from": "shot 4", "to": "shot 4", "used_as": "direct copy", "starts": 2.88},
+    {"card": "clap", "from": "shot 4", "to": "shot 4", "used_as": "direct copy", "starts": 5.42, "starts_at": 14.54, "level": 5}
+  ]
+ },
+ {
+  "name": "Silent Film Tutorial",
+  "every_shot": "A black and white 1920's silent film",
+  "seconds": 28.17,
+  "cards": [
+    {"card": "zaravoyage", "kind": "character", "is": "a clown woman wearing a vintage tweed explorer's outfit with a leather aviator cap and goggles.", "pictures": ["zaravoyage.jpg"], "keep": "her face, makeup, clown nose, hair, aviator cap, goggles, and explorer's outfit", "referred_to_as": "she"},
+    {"card": "moonman", "kind": "character", "is": "a man in a blue velvet robe with stars with a moon hat on his head and a silver painted face", "pictures": ["moonman.jpg"], "referred_to_as": "he"},
+    {"card": "stage2", "kind": "place", "is": "a stage featuring large mushrooms, a throne, and starry backdrop with an earth and stars hung by thin ropes. ", "pictures": ["moonstage.jpg"]},
+    {"card": "pianomusic", "kind": "sound", "file": "piano.mp3"},
+    {"card": "silentfilm", "kind": "look", "is": "1920's black and white film", "gamma": 0.9, "lut": "gmic/bw/rollei-ortho-25.cube"}
+  ],
+  "timeline": [
+    {"shot": 1, "prompt": "static locked-off shot of Zaravoyage walks up to moonman who is sleeping in the throne on stage2 and yells at him loudly. \"HELLO? HELLO? WAKE UP\". moonman continues sleeping, snoring loudly.  Zaravoyage slaps moonman and he wakes up, startled and confused. He regains his bearings as Zaravoyage asks \"What the hell you deaf or something?\" ", "seconds": 8, "no_sound_from_h3": true, "fade": [26, 0], "cards": ["zaravoyage", "moonman", "stage2", "silentfilm"]},
+    {"cut": 1},
+    {"shot": 2, "prompt": "A full-screen intertitle card from a 1920s silent film: white serif lettering\ncentered on a black background, framed by a thin ornamental white border.\nThe card reads \"What the hell, you deaf or something?\"", "seconds": 3.04, "no_sound_from_h3": true, "cards": ["silentfilm"]},
+    {"cut": 2},
+    {"shot": 3, "prompt": "static locked off medium shot of moonman sitting on a throne on stage2. With an annoyed looked on his face he points up and to the left. Moonman says \"Read the tutorial title idiot.\" ", "seconds": 5.17, "no_sound_from_h3": true, "cards": ["moonman", "stage2", "silentfilm"]},
+    {"cut": 3},
+    {"shot": 4, "prompt": "A full-screen intertitle card from a 1920s silent film: white serif lettering\ncentered on a black background, framed by a thin ornamental white border.\nThe card reads \"Read the tutorial title, idiot.\"", "seconds": 3.04, "no_sound_from_h3": true, "cards": ["silentfilm"]},
+    {"cut": 4},
+    {"shot": 5, "prompt": "static locked off medium shot of Zaravoyage already standing on stage2 next to moonman sitting in a throne. Zaravoyage has an annoyed look on her face. Zaravoyage shrugs and says \"Well good, H 3 sucks at audio anyway.\" ", "seconds": 5.17, "no_sound_from_h3": true, "cards": ["zaravoyage", "moonman", "stage2", "silentfilm"]},
+    {"cut": 5},
+    {"shot": 6, "prompt": "A full-screen intertitle card from a 1920s silent film: white serif lettering\ncentered on a black background, framed by a thin ornamental white border.\nThe card reads \"Well good, H3 sucks at audio anyway.\"", "seconds": 3.75, "no_sound_from_h3": true, "cards": ["silentfilm"]}
+  ],
+  "bars": [
+    {"card": "pianomusic", "from": "shot 1", "to": "shot 6", "used_as": "overlay", "starts": 0.88, "level": 0}
+  ]
+ }
+]
