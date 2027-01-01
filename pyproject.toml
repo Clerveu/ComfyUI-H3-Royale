@@ -1,7 +1,7 @@
 [project]
 name = "h3-royale"
 description = "A visual storyboard and timeline for MiniMax H3. Make long videos that don't degrade, joined seamlessly or with cuts, with consistent characters and places, dialogue, music videos, character swap and film looks. Change one shot and only that part renders again. Compare settings side by side. Tutorials built in."
-version = "0.9.0"
+version = "0.9.1"
 license = { file = "LICENSE" }
 requires-python = ">=3.10"
 dependencies = []
